@@ -12,12 +12,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/windowsinput"
 )
 
-type KeyReceipt struct {
-	Key      string `json:"key"`
-	Backend  string `json:"backend"`
-	ScanCode uint16 `json:"scanCode"`
-	Extended bool   `json:"extended"`
-}
+type KeyReceipt = windowsinput.KeyReceipt
 
 func (r DirectPressRequest) validateOperation() error {
 	switch r.Operation {
@@ -114,7 +109,7 @@ func (c *Controller) gestureLocked(ctx context.Context, r DirectPressRequest) (o
 		if downErr != nil {
 			return out, directError("INPUT_INJECTION_FAILED", "injecting-input", fmt.Errorf("press %s: %w", key, downErr))
 		}
-		out.Keys = append(out.Keys, KeyReceipt{key, e.Backend, e.ScanCode, e.Extended})
+		out.Keys = append(out.Keys, KeyReceipt{Key: key, Backend: e.Backend, ScanCode: e.ScanCode, Extended: e.Extended})
 		if out.Backend == "" {
 			out.Backend = e.Backend
 		} else if out.Backend != e.Backend {

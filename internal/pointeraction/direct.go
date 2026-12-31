@@ -16,16 +16,17 @@ const OperationClickScreen = "click"
 // DirectClickRequest is the direct pointer v1 request (including gestures). Coordinates
 // are native primary-monitor pixels, never Rule reference coordinates.
 type DirectClickRequest struct {
-	SchemaVersion      uint32              `json:"schemaVersion"`
-	ExpectedForeground foreground.Identity `json:"expectedForeground"`
-	Operation          string              `json:"operation"`
-	X                  *int                `json:"x,omitempty"`
-	Y                  *int                `json:"y,omitempty"`
-	HoldMS             uint32              `json:"holdMs,omitempty"`
-	ToX                *int                `json:"toX,omitempty"`
-	ToY                *int                `json:"toY,omitempty"`
-	DurationMS         uint32              `json:"durationMs,omitempty"`
-	Notches            int                 `json:"notches,omitempty"`
+	SchemaVersion      uint32                   `json:"schemaVersion"`
+	ExpectedForeground foreground.Identity      `json:"expectedForeground"`
+	Operation          string                   `json:"operation"`
+	X                  *int                     `json:"x,omitempty"`
+	Y                  *int                     `json:"y,omitempty"`
+	HoldMS             uint32                   `json:"holdMs,omitempty"`
+	ToX                *int                     `json:"toX,omitempty"`
+	ToY                *int                     `json:"toY,omitempty"`
+	DurationMS         uint32                   `json:"durationMs,omitempty"`
+	Notches            int                      `json:"notches,omitempty"`
+	Chord              *windowsinput.ClickChord `json:"chord,omitempty"`
 }
 
 func (request DirectClickRequest) Validate() error {
@@ -35,8 +36,12 @@ func (request DirectClickRequest) Validate() error {
 	if err := request.ExpectedForeground.Validate(); err != nil {
 		return err
 	}
+	if (request.Operation == windowsinput.PointerModifiedClickOperation) != (request.Chord != nil) ||
+		request.Chord != nil && !request.Chord.Valid() {
+		return errors.New("modified-click requires an exact button, logical modifiers and ordered physical modifier keys")
+	}
 	switch request.Operation {
-	case OperationClickScreen, OperationClickCurrentPosition, windowsinput.PointerRightClickOperation:
+	case OperationClickScreen, OperationClickCurrentPosition, windowsinput.PointerRightClickOperation, windowsinput.PointerModifiedClickOperation:
 		if request.HoldMS < 1 || request.HoldMS > 2000 {
 			return errors.New("direct pointer holdMs must be between 1 and 2000")
 		}
@@ -73,20 +78,21 @@ func (request DirectClickRequest) Validate() error {
 }
 
 type DirectClickResult struct {
-	SchemaVersion   uint32                     `json:"schemaVersion"`
-	Operation       string                     `json:"operation"`
-	Foreground      foreground.Identity        `json:"foreground"`
-	Button          string                     `json:"button,omitempty"`
-	CoordinateSpace string                     `json:"coordinateSpace"`
-	Backend         string                     `json:"backend"`
-	ScreenX         int                        `json:"screenX"`
-	ScreenY         int                        `json:"screenY"`
-	ScreenWidth     int                        `json:"screenWidth"`
-	ScreenHeight    int                        `json:"screenHeight"`
-	HoldMS          int64                      `json:"holdMs,omitempty"`
-	DurationMS      uint32                     `json:"durationMs,omitempty"`
-	Notches         int                        `json:"notches,omitempty"`
-	Observed        *windowsinput.PointerState `json:"observed,omitempty"`
+	SchemaVersion   uint32                         `json:"schemaVersion"`
+	Operation       string                         `json:"operation"`
+	Foreground      foreground.Identity            `json:"foreground"`
+	Button          string                         `json:"button,omitempty"`
+	CoordinateSpace string                         `json:"coordinateSpace"`
+	Backend         string                         `json:"backend"`
+	ScreenX         int                            `json:"screenX"`
+	ScreenY         int                            `json:"screenY"`
+	ScreenWidth     int                            `json:"screenWidth"`
+	ScreenHeight    int                            `json:"screenHeight"`
+	HoldMS          int64                          `json:"holdMs,omitempty"`
+	DurationMS      uint32                         `json:"durationMs,omitempty"`
+	Notches         int                            `json:"notches,omitempty"`
+	Observed        *windowsinput.PointerState     `json:"observed,omitempty"`
+	Modified        *windowsinput.ModifierEvidence `json:"modified,omitempty"`
 }
 
 func (c *Controller) ClickDirect(ctx context.Context, request DirectClickRequest) (DirectClickResult, error) {
@@ -144,10 +150,18 @@ func (c *Controller) ClickDirect(ctx context.Context, request DirectClickRequest
 		case windowsinput.PointerRightClickOperation:
 			button = "RIGHT"
 			gesture.Duration = time.Duration(request.HoldMS) * time.Millisecond
+		case windowsinput.PointerModifiedClickOperation:
+			button = request.Chord.Button
+			gesture.Chord = request.Chord
+			gesture.Duration = time.Duration(request.HoldMS) * time.Millisecond
 		default:
 			button = ""
 		}
-		evidence, err = c.driver.Gesture(ctx, gesture)
+		if gesture.Chord != nil {
+			evidence, err = c.modifiedClick(ctx, gesture)
+		} else {
+			evidence, err = c.driver.Gesture(ctx, gesture)
+		}
 	}
 	if err != nil {
 		code, stage := "INPUT_INJECTION_FAILED", "injecting-input"
@@ -164,5 +178,38 @@ func (c *Controller) ClickDirect(ctx context.Context, request DirectClickRequest
 	}
 	return DirectClickResult{SchemaVersion: DirectSchemaVersion, Operation: request.Operation, Foreground: foreground.IdentityOf(current),
 		Button: button, CoordinateSpace: "native-primary-screen", Backend: evidence.Backend, ScreenX: evidence.ScreenX, ScreenY: evidence.ScreenY,
-		ScreenWidth: evidence.ScreenWidth, ScreenHeight: evidence.ScreenHeight, HoldMS: int64(request.HoldMS), DurationMS: request.DurationMS, Notches: request.Notches, Observed: evidence.Observed}, nil
+		ScreenWidth: evidence.ScreenWidth, ScreenHeight: evidence.ScreenHeight, HoldMS: int64(request.HoldMS), DurationMS: request.DurationMS, Notches: request.Notches, Observed: evidence.Observed, Modified: evidence.Modified}, nil
+}
+
+// The caller holds the pointer lock. This order matches the internal Rule
+// gestures and prevents a concurrent key operation between move and release.
+func (c *Controller) modifiedClick(ctx context.Context, g windowsinput.PointerGesture) (windowsinput.PointerEvidence, error) {
+	var evidence windowsinput.PointerEvidence
+	conflict := func(err error) error {
+		return &windowsinput.Error{Code: "INPUT_KEY_CONFLICT", Stage: "preflighting-input", Cause: err}
+	}
+	if c.keyboard == nil {
+		return evidence, conflict(errors.New("modified click needs an idle keyboard guard"))
+	}
+	entered := false
+	err := c.keyboard.WithIdleKeyboard(func() error {
+		entered = true
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var cause error
+		evidence, cause = c.driver.Gesture(ctx, g)
+		return cause
+	})
+	if !entered {
+		return evidence, conflict(errors.Join(errors.New("modified click could not acquire keyboard"), err))
+	}
+	if err != nil {
+		return evidence, err
+	}
+	if evidence.Backend != windowsinput.BackendSendInputPointer || evidence.ScreenX != g.X || evidence.ScreenY != g.Y ||
+		evidence.HoldMS != g.Duration.Milliseconds() || !evidence.Modified.Matches(*g.Chord) {
+		return evidence, &windowsinput.Error{Code: "INPUT_MODIFIER_MISMATCH", Stage: "verifying-modified-click", Cause: errors.New("missing or mismatched modified click evidence")}
+	}
+	return evidence, verifyScreenReadback(g.Operation, g.X, g.Y, evidence)
 }

@@ -13,6 +13,32 @@ var getAsyncKeyStateProc = user32DLL.NewProc("GetAsyncKeyState")
 
 type nativePointer struct{}
 
+type nativeModifiedDevice struct {
+	nativePointer
+	WindowsDriver
+}
+
+func (nativeModifiedDevice) modifiers() modifierMask {
+	down := func(vk uintptr) bool {
+		state, _, _ := getAsyncKeyStateProc.Call(vk)
+		return state&0x8000 != 0
+	}
+	var mask modifierMask
+	if down(0x11) {
+		mask |= ctrlMask
+	}
+	if down(0x10) {
+		mask |= shiftMask
+	}
+	if down(0x12) {
+		mask |= altMask
+	}
+	if down(0x5b) || down(0x5c) {
+		mask |= winMask
+	}
+	return mask
+}
+
 func (nativePointer) sample() (PointerState, error) {
 	var p screenPoint
 	ok, _, err := getCursorPosProc.Call(uintptr(unsafe.Pointer(&p)))
@@ -61,5 +87,8 @@ func (WindowsDriver) Gesture(ctx context.Context, request PointerGesture) (Point
 	defer restore()
 	w, _, _ := getSystemMetricsProc.Call(smCXScreen)
 	h, _, _ := getSystemMetricsProc.Call(smCYScreen)
+	if request.Operation == PointerModifiedClickOperation {
+		return runModifiedClick(ctx, nativeModifiedDevice{}, int(w), int(h), request)
+	}
 	return runGesture(ctx, nativePointer{}, int(w), int(h), request)
 }

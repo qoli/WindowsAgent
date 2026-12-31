@@ -62,8 +62,10 @@ WIN_AS_CTRL with a Rule-owned anchored fieldPattern. This gesture has no
 direct HTTP or generic clipboard-read adapter. It runs under the key lock,
 rejects an active lease, pins foreground PID, checks cursor and released
 buttons, and samples logical left Ctrl three times before pressing C.
-Only private copy and Ctrl-click gestures can use an explicit Windows-key
-remap. All exits after modifier down attempt release, including cancellation.
+Only private copy and Ctrl-click gestures use the Rule-specific
+`WIN_AS_CTRL` selector. Direct modified clicks bind explicit physical keys
+to logical modifiers separately. All exits after modifier down attempt
+release, including cancellation.
 
 The system clipboard is shared. Callers must exclude concurrent writers.
 One copy overwrites it. Never read a pre-existing value. Poll a changed
@@ -304,6 +306,7 @@ coordinates are nonnegative integers in native primary-monitor pixels.
 | `operation` | Additional request fields |
 | --- | --- |
 | `click`, `right-click` | `x`, `y`, `holdMs` (1–2000) |
+| `modified-click` | `x`, `y`, `holdMs` (1–2000), one exact `chord` |
 | `click-current-position` | `holdMs` (1–2000) |
 | `state` | None |
 | `move` | `x`, `y` |
@@ -346,6 +349,41 @@ requested duration covers movement only. Every successful down schedules
 release even on cancellation, foreground loss or movement failure. No API
 returns a caller-owned button hold. Scroll sends a single vertical wheel
 event with `notches * 120` as the signed delta.
+
+### Modified clicks
+
+Send one `operation: "modified-click"` through the same direct pointer
+endpoint. In addition to the normal native point, button hold and foreground,
+specify e.g. `"chord":{"button":"LEFT","modifiers":"CTRL+SHIFT","keys":["Key_LeftControl","Key_LeftShift"]}`.
+The button is `LEFT` or `RIGHT`. Join one to four distinct logical
+modifiers (`CTRL`, `SHIFT`, `ALT`, `WIN`) with `+`. For each, supply its
+physical `Key_Left` or `Key_Right` Control, Shift, Alt or Win key in
+press order, at most once per physical family. The caller must describe
+any local remapping explicitly. No ordinary click accepts a chord. A host
+without this operation rejects the request.
+
+The pointer controller acquires the pointer lock, then the idle keyboard
+guard. It rejects active key leases, pins every scan code and requires
+released modifiers and buttons. After one move and the normal 40 ms settle,
+each physical down must yield the specified cumulative logical state.
+Check the cursor, foreground and buttons before any down. A mismatch stops
+the gesture before a click. The host releases the button first, then its
+own keys in reverse order even on partial failure or cancellation. A
+missing or failed release check is an input release failure. Completed
+output adds `modified.modifiers`, ordered `modified.keys` scan-code
+receipts and `modified.released=true` to the button and pointer readback.
+
+**Threat model.** A modifier can turn an ordinary click into a destructive
+shortcut. A held user key, an unexpected OS remap, cursor drift or focus
+change can redirect the effect. This operation stays on the existing trusted
+private input surface with its PID, path and executable checks. It grants no
+background targeting, caller-owned down state, programmatic gesture sequence
+or new listener. Logical keyboard sampling is best effort and cannot exclude
+concurrent human input. Reserve the desktop for the operation. The caller
+must authorize the combined effect, inspect fresh evidence and never
+replay an uncertain submission. Release does not undo a click.
+
+### Lifecycle and composition
 
 The host-owned identity is `windows/direct-pointer-input` with the existing
 `windows-pointer-action-v1` runtime and common status, watch, stop, replay, and

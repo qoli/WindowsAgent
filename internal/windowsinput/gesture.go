@@ -18,6 +18,7 @@ const (
 )
 
 type PointerGesture struct {
+	Chord           *ClickChord
 	Operation       string
 	X, Y, ToX, ToY  int
 	Duration        time.Duration
