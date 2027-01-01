@@ -63,6 +63,9 @@ func (r *run) execute(spec Spec, op Operation) {
 	cancelled := r.ctx.Err() != nil && !r.handoff && !(spec.KeepReceipt && err == nil)
 	r.mu.Unlock()
 	kind, payload := terminal(r.action.Execution.Lifecycle, output, err, cancelled)
+	if len(spec.Diagnostics) > 0 {
+		payload["diagnostics"] = spec.Diagnostics
+	}
 	r.finish(kind, payload, spec.OversizedCode)
 	r.manager.retire(r)
 }

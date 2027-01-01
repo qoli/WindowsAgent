@@ -62,6 +62,7 @@ type StopTarget struct {
 }
 
 type Invocation struct {
+	Diagnostics  json.RawMessage       `json:"diagnostics,omitempty"`
 	RuleVersion  *rules.Version        `json:"ruleVersion,omitempty"`
 	InvocationID string                `json:"invocationId"`
 	ActionID     string                `json:"actionId"`
@@ -97,6 +98,7 @@ type Manager struct {
 }
 
 type run struct {
+	diagnostics                      json.RawMessage
 	manager                          *Manager
 	action                           rules.Action
 	identity                         string
@@ -243,6 +245,9 @@ func (m *Manager) Finite(ctx context.Context, action rules.Action, execute func(
 }
 
 type Spec struct {
+	// Diagnostics belongs to the operation until it returns. It is journaled
+	// separately from output even on cancellation or failure.
+	Diagnostics           map[string]any
 	Action                rules.Action
 	Foreground            foreground.Info
 	ForegroundUnavailable bool
@@ -384,6 +389,7 @@ func (m *Manager) Close() error {
 
 func (r *run) snapshotLocked() Invocation {
 	response := Invocation{
+		Diagnostics:  append(json.RawMessage(nil), r.diagnostics...),
 		InvocationID: r.identity, ActionID: r.action.ID, RuleID: r.action.RuleID,
 		Runtime: r.action.Runtime, State: r.state, Execution: r.action.Execution,
 		Error: r.errorText, ErrorCode: r.errorCode, ErrorStage: r.errorStage,

@@ -118,3 +118,37 @@ func TestDirectPointerReleaseFailureOverridesCancellation(t *testing.T) {
 		t.Fatalf("terminal=%+v", last)
 	}
 }
+
+func TestDragDiagnosticsSurviveTerminal(t *testing.T) {
+	for _, mode := range []string{"completed", "failed", "cancelled"} {
+		t.Run(mode, func(t *testing.T) {
+			f := &fakeExecutor{}
+			if mode == "failed" {
+				f.directErr = &windowsinput.Error{Code: "INPUT_RELEASE_FAILED", Stage: "releasing-input", Cause: errors.New("failed")}
+			}
+			if mode == "cancelled" {
+				f.directStarted = make(chan struct{})
+				f.directRelease = make(chan struct{})
+			}
+			m, _ := newTestManager(t, f)
+			x, y := 1, 2
+			req := pointeraction.DirectClickRequest{SchemaVersion: 1, Operation: windowsinput.PointerDragOperation, ExpectedForeground: testDirectKeyRequest().ExpectedForeground, X: &x, Y: &y, ToX: &y, ToY: &x, DurationMS: 275}
+			v, err := m.InvokeDirectPointer(context.Background(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "cancelled" {
+				<-f.directStarted
+				if _, err := m.Stop(v.InvocationID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			events := collectUntilTerminal(t, m, v.InvocationID, v.Watch.AfterCursor)
+			last := events[len(events)-1]
+			status, err := m.Get(v.InvocationID)
+			if err != nil || last.Type != "action."+mode || !strings.Contains(string(last.Payload), "leftUp") || !strings.Contains(string(status.Diagnostics), "leftUp") || (mode != "completed" && len(status.Output) > 0) {
+				t.Fatal(err, status, string(last.Payload))
+			}
+		})
+	}
+}

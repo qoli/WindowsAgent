@@ -210,40 +210,86 @@ func handler(host, base string, episodes []episode) http.Handler {
 		guarded.ServeHTTP(w, r)
 	})
 }
+
+// A login-launched viewer must retain its URL across restarts. The key
+// stays out of argv and launcher logs. Interactive launches remain ephemeral.
+type serviceConfig struct {
+	Port     int
+	Key      string
+	Episodes []string
+}
+
+func readService(path string) (serviceConfig, error) {
+	var cfg serviceConfig
+	st, err := os.Lstat(path)
+	if err != nil {
+		return cfg, err
+	}
+	if !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 {
+		return cfg, fmt.Errorf("service config must be an owner-only regular file")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return cfg, err
+	}
+	if json.Unmarshal(data, &cfg) != nil || cfg.Port < 1 || cfg.Port > 65535 || !regexp.MustCompile("^[0-9a-f]{40}$").MatchString(cfg.Key) {
+		return cfg, fmt.Errorf("invalid Inspector service configuration")
+	}
+	return cfg, nil
+}
+
 func main() {
-	flag.Usage = func() { fmt.Fprintln(os.Stderr, "qwen4-inspector [EPISODE_DIR ...]") }
+	service := flag.String("service", "", "owner-only JSON configuration for a login-launched viewer")
 	flag.Parse()
 	var episodes []episode
-	if flag.NArg() == 0 {
-		if latest, ok := recent(); ok {
-			episodes = append(episodes, latest)
+	cfg := serviceConfig{Episodes: flag.Args()}
+	if *service != "" {
+		if flag.NArg() != 0 {
+			log.Fatal("-service cannot be combined with episode arguments")
 		}
+		var err error
+		cfg, err = readService(*service)
+		if err != nil {
+			log.Fatal(err)
+		}
+	} else {
+		var key [20]byte
+		if _, err := rand.Read(key[:]); err != nil {
+			log.Fatal(err)
+		}
+		cfg.Key = fmt.Sprintf("%x", key)
 	}
-	for _, dir := range flag.Args() {
+	for _, dir := range cfg.Episodes {
 		e, err := load(dir)
 		if err != nil {
+			if *service != "" && os.IsNotExist(err) {
+				continue
+			}
 			log.Fatal(err)
 		}
 		episodes = append(episodes, e)
 	}
-	listener, err := net.Listen("tcp4", "0.0.0.0:0")
+	if len(episodes) == 0 && *service == "" {
+		if latest, ok := recent(); ok {
+			episodes = append(episodes, latest)
+		}
+	}
+	listener, err := net.Listen("tcp4", net.JoinHostPort("0.0.0.0", strconv.Itoa(cfg.Port)))
 	if err != nil {
 		log.Fatal(err)
 	}
-	var key [20]byte
-	if _, err = rand.Read(key[:]); err != nil {
-		log.Fatal(err)
-	}
-	base := fmt.Sprintf("/%x", key)
+	base := "/" + cfg.Key
 	host := listener.Addr().String()
-	_, port, _ := net.SplitHostPort(host)
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		log.Fatal(err)
-	}
-	for _, addr := range addrs {
-		if n, ok := addr.(*net.IPNet); ok && n.IP.To4() != nil && n.IP.IsGlobalUnicast() {
-			fmt.Printf("http://%s%s/\n", net.JoinHostPort(n.IP.String(), port), base)
+	if *service == "" {
+		_, port, _ := net.SplitHostPort(host)
+		addrs, err := net.InterfaceAddrs()
+		if err != nil {
+			log.Fatal(err)
+		}
+		for _, addr := range addrs {
+			if n, ok := addr.(*net.IPNet); ok && n.IP.To4() != nil && n.IP.IsGlobalUnicast() {
+				fmt.Printf("http://%s%s/\n", net.JoinHostPort(n.IP.String(), port), base)
+			}
 		}
 	}
 	server := http.Server{Handler: handler(host, base, episodes), ReadHeaderTimeout: 5 * time.Second}

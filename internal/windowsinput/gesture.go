@@ -18,6 +18,7 @@ const (
 )
 
 type PointerGesture struct {
+	DragTrace       *DragTrace
 	Chord           *ClickChord
 	Operation       string
 	X, Y, ToX, ToY  int
@@ -96,6 +97,9 @@ func runGesture(ctx context.Context, dev pointerDevice, width, height int, g Poi
 	case PointerDragOperation:
 		if !inBounds(g.ToX, g.ToY) || g.Duration < 32*time.Millisecond || g.Duration > 2*time.Second {
 			return out, errors.New("invalid drag destination or duration")
+		}
+		if g.DragTrace != nil {
+			dev = tracePointer(dev, g.DragTrace, g.Duration)
 		}
 		backend = BackendSendInputPointer
 	case PointerRightClickOperation:

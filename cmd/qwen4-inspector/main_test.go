@@ -86,3 +86,21 @@ func TestLANHost(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "service.json")
+	key := strings.Repeat("a", 40)
+	for _, tt := range []struct {
+		port int
+		key  string
+		ok   bool
+	}{{8080, key, true}, {0, key, false}, {65536, key, false}, {8080, "../", false}} {
+		if err := os.WriteFile(path, []byte(fmt.Sprintf(`{"port":%d,"key":%q}`, tt.port, tt.key)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := readService(path)
+		if (err == nil) != tt.ok || tt.ok && (cfg.Port != tt.port || cfg.Key != tt.key) {
+			t.Fatal(tt.port, err)
+		}
+	}
+}

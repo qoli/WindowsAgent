@@ -109,11 +109,16 @@ func (m *Manager) InvokeDirectPointer(ctx context.Context, request pointeraction
 	}
 
 	digest := sha256.Sum256(encoded)
-	return m.lifecycle.Start(m.inputSpec(DirectPointerInputActionID, rules.WindowsPointerActionRuntimeV1, map[string]any{
+	spec := m.inputSpec(DirectPointerInputActionID, rules.WindowsPointerActionRuntimeV1, map[string]any{
 		"operation": request.Operation, "x": request.X, "y": request.Y, "holdMs": request.HoldMS,
 		"toX": request.ToX, "toY": request.ToY, "durationMs": request.DurationMS, "notches": request.Notches,
 		"expectedForeground": request.ExpectedForeground, "requestDigest": hex.EncodeToString(digest[:]),
-	}), func(ctx context.Context, _ lifecycle.Reporter) (json.RawMessage, error) {
+	})
+	if cloned.Operation == windowsinput.PointerDragOperation {
+		cloned.DragTrace = &windowsinput.DragTrace{}
+		spec.Diagnostics = map[string]any{"drag": cloned.DragTrace}
+	}
+	return m.lifecycle.Start(spec, func(ctx context.Context, _ lifecycle.Reporter) (json.RawMessage, error) {
 		return inputResult(m.executor.RunDirectPointer(ctx, cloned))
 	})
 }

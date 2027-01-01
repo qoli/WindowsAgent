@@ -237,18 +237,55 @@ function drawTargets(points, width, height, w, h) {
       <path d="M10 0 H${length - 10}" stroke-dasharray="5 4"/>
       <path d="M-6 -5 L1 0 L-6 5" transform="translate(${length / 2} 0)"/></g>`;
   }
+  const labels = [];
   return (
     arrow +
     xy
-      .map(
-        (
-          [x, y],
-          i,
-        ) => `<g class="aim" transform="translate(${x} ${y})" stroke="currentColor">
-    <circle r="9"/><path d="M-15 0H-4 M4 0H15 M0 -15V-4 M0 4V15"/>
-    <circle r="1.5" fill="currentColor" stroke="none"/>
-  </g>`,
-      )
+      .map(([x, y], i) => {
+        const shape =
+          i === 0 ? '<circle r="9"/>' : '<path d="M0 -12L12 0L0 12L-12 0Z"/>';
+        let label = "";
+        if (xy.length === 2) {
+          const [a, b] = xy[1 - i];
+          const dx = x < a ? -1 : 1,
+            dy = y < b ? -1 : 1;
+          // Put labels away from the drag path and keep them inside the viewport.
+          const offsets = [
+            [0, 32 * dy],
+            [44 * dx, 0],
+            [0, -32 * dy],
+            [-44 * dx, 0],
+            [44 * dx, 32 * dy],
+            [-44 * dx, 32 * dy],
+            [44 * dx, -32 * dy],
+            [-44 * dx, -32 * dy],
+          ];
+          const choices = offsets.map(([u, v]) => [
+            Math.max(25, Math.min(w - 25, x + u)),
+            Math.max(15, Math.min(h - 15, y + v)),
+          ]);
+          const [cx, cy] =
+            choices.find(
+              ([u, v]) =>
+                xy.every(
+                  ([px, py]) =>
+                    Math.abs(px - u) >= 40 || Math.abs(py - v) >= 29,
+                ) &&
+                labels.every(
+                  ([px, py]) =>
+                    Math.abs(px - u) >= 48 || Math.abs(py - v) >= 28,
+                ),
+            ) || choices[0];
+          labels.push([cx, cy]);
+          label = `<g class="aim-label" transform="translate(${cx - x} ${cy - y})">
+        <rect x="-22" y="-12" width="44" height="24" rx="5"/>
+        <text text-anchor="middle" y="5">${i ? "終點" : "起點"}</text></g>`;
+        }
+        return `<g class="aim" transform="translate(${x} ${y})" stroke="currentColor">
+    ${shape}<path d="M-15 0H-4 M4 0H15 M0 -15V-4 M0 4V15"/>
+    <circle r="1.5" fill="currentColor" stroke="none"/>${label}
+  </g>`;
+      })
       .join("")
   );
 }

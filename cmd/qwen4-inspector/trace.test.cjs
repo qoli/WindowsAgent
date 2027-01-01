@@ -173,6 +173,11 @@ test("AT maps both drag endpoints to native pixels and honors letterboxing", () 
   assert.match(svg, /translate\(79.75 270.75\)/);
   assert.match(svg, /translate\(299.75 473.75\)/);
   assert.match(svg, /rotate/);
+  assert.match(svg, /<circle r="9".*起點.*M0 -12L12 0L0 12L-12 0Z.*終點/s);
+  assert.doesNotMatch(
+    drawTargets(points.slice(0, 1), 2560, 1440, 390, 220),
+    /aim-label/,
+  );
   for (const op of ["RIGHT", "MOVE", "CLICK"]) {
     const [p] = pointerTargets({ op, target: "AT (0，999)" }, 640, 480);
     assert.deepEqual([p.x, p.y], [0, 479]);

@@ -207,12 +207,13 @@ function changePage(p) {
   render();
 }
 function choose(i) {
-  expanded = false;
   page = "Replay";
   stop();
   follow = false;
   selected = Math.max(0, Math.min(i, turns.length - 1));
-  stage = Math.max(0, (turns[selected]?.steps.length || 1) - 1);
+  const count = turns[selected]?.steps.length ?? 0;
+  stage = Math.max(0, count - 1);
+  expanded = count > 0;
   render();
 }
 function trace(t) {

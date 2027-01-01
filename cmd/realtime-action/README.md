@@ -251,6 +251,35 @@ with `end=model_done`. `HANDOFF` reports `end=handoff`. Both exit without reques
 the original goal against a fresh screen and execution record after exit.
 The Harness does not release the PC recording itself.
 
+### Drag diagnostics
+
+Match the `submission` invocation ID to `input.result` or `input.stopped`.
+The submission's `call.frame` and `call.guard` identify the decision and
+pre-dispatch images. Compare those with the first subsequent observation
+and a fresh capture after exit. The Windows and Harness clocks may differ.
+
+```sh
+jq -c 'select((.event=="input.result" or .event=="input.stopped") and .data.diagnostics.drag != null)
+  | .data | {invocationId,state,errorCode,drag:.diagnostics.drag}' "$OUT/events.jsonl"
+```
+
+Read `steps` in order. `startUs` and `endUs` are monotonic microseconds
+from Windows UTC `startedAt`. The first `move` positions the cursor before
+`leftDown`. Later moves are attempted interpolation points. Compare each
+`target` with the subsequent `afterMove.observed`. `ok` describes only
+the individual API call. Check `afterDown`, `beforeRelease`, `leftUp`
+and `afterRelease` separately. Subtract the last successful held move's
+`endUs` from `leftUp.startUs` to measure the interval before release.
+Verify the position in the samples before inferring dwell at the endpoint.
+An early release can be cleanup after a failure or cancellation.
+
+The ordinary `sample` entries are required by the gesture. Extra diagnostic
+reads take time, may fail independently and never authorize another input.
+Cursor and button reads are sequential. A released Windows button cannot
+prove that the game dropped an item. Missing traces (including older builds),
+empty steps and failed samples provide no evidence of the missing state.
+Both WindowsAgent and the Go Harness need builds that carry diagnostics.
+
 ### Token usage
 
 Each live decision uses `maxTokens=1500` for reasoning and the command

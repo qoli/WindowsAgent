@@ -106,11 +106,12 @@ func (r *run) readTerminal() (eventstream.Event, error) {
 
 func (r *run) publishTerminal(event eventstream.Event, err error) {
 	var result struct {
-		State  string          `json:"state"`
-		Output json.RawMessage `json:"output"`
-		Error  string          `json:"error"`
-		Code   string          `json:"errorCode"`
-		Stage  string          `json:"errorStage"`
+		Diagnostics json.RawMessage `json:"diagnostics"`
+		State       string          `json:"state"`
+		Output      json.RawMessage `json:"output"`
+		Error       string          `json:"error"`
+		Code        string          `json:"errorCode"`
+		Stage       string          `json:"errorStage"`
 	}
 	if err == nil {
 		err = json.Unmarshal(event.Payload, &result)
@@ -126,6 +127,7 @@ func (r *run) publishTerminal(event eventstream.Event, err error) {
 	if err != nil {
 		return
 	}
+	r.diagnostics = result.Diagnostics
 	r.state, r.output = result.State, result.Output
 	r.errorText, r.errorCode, r.errorStage = result.Error, result.Code, result.Stage
 	r.lastSequence, r.lastEventID = event.Sequence, event.EventID

@@ -1131,6 +1131,12 @@ gestures except for read-only `state`. A drag rechecks foreground while moving
 and attempts release even on cancellation or failure. A fresh capture is
 needed to verify any application effect.
 
+Direct drag terminal statuses also carry optional `diagnostics.drag` in
+the journal and HTTP response. This evidence survives failure and cancellation
+independently of successful output. The bounded trace records Windows calls
+and cursor/button samples. It cannot establish which events an application
+processed. See [drag diagnostics](cmd/realtime-action/README.md#drag-diagnostics).
+
 For a bounded sequence of literal inputs and waits, a caller-authored
 `windows-starlark-action-v1` package can use `windows.input.press`,
 `windows.input.chord`, `windows.input.hold`, `windows.input.text`,

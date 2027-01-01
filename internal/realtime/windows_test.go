@@ -120,6 +120,7 @@ func TestWindowsDispatchContract(t *testing.T) {
 						out.Operation, out.Backend, out.Button, out.HoldMS = "move", "setcursorpos", "", 0
 					}
 					if c.Op == Drag {
+						v.Diagnostics = json.RawMessage(`{"drag":{"steps":[{"event":"leftUp","ok":true}]}}`)
 						out.Operation, out.Button, out.DurationMS, out.HoldMS = "drag", "LEFT", 275, 0
 						out.ScreenX, out.ScreenY = end.X, end.Y
 						out.Observed.X, out.Observed.Y = end.X, end.Y
@@ -185,6 +186,13 @@ func TestWindowsDispatchContract(t *testing.T) {
 			})
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
+			var terminal invocation.Invocation
+			w.record = func(event string, data any) error {
+				if event == "input.result" {
+					terminal = data.(invocation.Invocation)
+				}
+				return nil
+			}
 			accepted := 0
 			result, err := w.Dispatch(ctx, p.Header, c, func(a Submission) error {
 				if a.Call != c || a.Invocation != "act_fixture" {
@@ -196,6 +204,9 @@ func TestWindowsDispatchContract(t *testing.T) {
 				}
 				return nil
 			})
+			if c.Op == Drag && (!strings.Contains(string(terminal.Diagnostics), "leftUp") || (err != nil && terminal.Output != nil)) {
+				t.Fatal(terminal)
+			}
 			if posts.Load() != 1 {
 				t.Fatalf("input sent %d times", posts.Load())
 			}

@@ -25,6 +25,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/streamaction"
 	"github.com/qoli/WindowsAgent/internal/windowsautomation"
 	"github.com/qoli/WindowsAgent/internal/windowsexec"
+	"github.com/qoli/WindowsAgent/internal/windowsinput"
 )
 
 var errTerminalSeen = errors.New("terminal event seen")
@@ -83,6 +84,9 @@ type fakeExecutor struct {
 }
 
 func (f *fakeExecutor) RunDirectPointer(ctx context.Context, request pointeraction.DirectClickRequest) (pointeraction.DirectClickResult, error) {
+	if request.DragTrace != nil {
+		request.DragTrace.Steps = []windowsinput.DragStep{{Event: "leftUp", OK: f.directErr == nil}}
+	}
 	if f.directStarted != nil {
 		f.directOnce.Do(func() { close(f.directStarted) })
 	}

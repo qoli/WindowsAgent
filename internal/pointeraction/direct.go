@@ -16,6 +16,7 @@ const OperationClickScreen = "click"
 // DirectClickRequest is the direct pointer v1 request (including gestures). Coordinates
 // are native primary-monitor pixels, never Rule reference coordinates.
 type DirectClickRequest struct {
+	DragTrace          *windowsinput.DragTrace  `json:"-"` // Host-owned, never supplied over HTTP.
 	SchemaVersion      uint32                   `json:"schemaVersion"`
 	ExpectedForeground foreground.Identity      `json:"expectedForeground"`
 	Operation          string                   `json:"operation"`
@@ -145,6 +146,7 @@ func (c *Controller) ClickDirect(ctx context.Context, request DirectClickRequest
 		}
 		switch request.Operation {
 		case windowsinput.PointerDragOperation:
+			gesture.DragTrace = request.DragTrace
 			gesture.ToX, gesture.ToY = *request.ToX, *request.ToY
 			gesture.Duration = time.Duration(request.DurationMS) * time.Millisecond
 		case windowsinput.PointerRightClickOperation:
