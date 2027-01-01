@@ -262,8 +262,8 @@ type memory struct {
 	Receipt  string `json:"receipt"`
 }
 
-// As in the Python actor, the guide opens with a standalone visual
-// question. Keep history, the goal and the remaining instructions out.
+// Observe receives only the guide's first line. Keep the goal, history
+// and remaining instructions out of this visual question.
 func observePrompt(guide string) string {
 	question, _, _ := strings.Cut(guide, "\n")
 	return "Use ONLY this latest screenshot. " + strings.TrimSpace(question)
@@ -312,8 +312,8 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool, extra ...stri
 	if read != "" {
 		current += "LATEST SCREEN NOW: " + strconv.Quote(read)
 	}
-	// Drop only the oldest context when the actual worker cannot encode
-	// the prompt. Keep the guide and latest reading intact.
+	// When the stream reports a capacity limit, trim the oldest context
+	// first. Preserve the guide and latest reading.
 	fits := func(p qwen4.DecisionPrompt) bool {
 		if model, ok := s.stream.(interface {
 			FitsDecision(qwen4.DecisionPrompt, int) bool

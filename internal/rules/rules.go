@@ -1,5 +1,5 @@
-// Package rules resolves foreground executables and registered scripts from
-// executable workspaces and versioned installations.
+// Package rules resolves foreground executables, Actions and observation
+// scripts from executable workspaces and versioned installations.
 package rules
 
 import (

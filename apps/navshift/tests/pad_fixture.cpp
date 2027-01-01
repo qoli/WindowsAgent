@@ -6,7 +6,7 @@ namespace {
 constexpr ULONG ok = 0x20000000;
 XINPUT_STATE current{};
 bool attached = false;
-} // namespace
+}
 
 extern "C" {
 __declspec(dllexport) void* vigem_alloc() {

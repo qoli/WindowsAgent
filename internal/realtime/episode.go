@@ -82,7 +82,7 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 	if err := e.check(ctx); err != nil {
 		return err
 	}
-	// Only parsed decisions count toward an explicit decision limit.
+	// Count Stability WAIT and parsed decisions, including proposals later vetoed.
 	switch stage {
 	case Stability:
 		if a.Op == Wait {
@@ -92,7 +92,6 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 	case Observe, Inspect, Zoom, Baseline:
 		return nil
 	case Decide:
-		// Count parsed decisions, including proposals later vetoed.
 		e.result.Decisions++
 		if !a.Op.input() {
 			return nil
@@ -104,7 +103,7 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 			return nil
 		}
 	case Locate, Refine:
-		// A pointer decision now has its coordinates.
+		// Each endpoint belongs to the decision already counted at Decide.
 	default:
 		return ErrOutput
 	}

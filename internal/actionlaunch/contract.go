@@ -14,7 +14,8 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-// Contract is the package-backed model and validation contract for one Action.
+// Contract exposes both package schemas and compiles the input schema
+// for validation before dispatch.
 type Contract struct {
 	Action       rules.Action
 	Title        string

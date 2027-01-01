@@ -12,9 +12,8 @@ import (
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
 
-// ProjectLegacy is used only during the coordinated v6 upgrade. Re-use
-// installed Action files after proving that the only descriptor changes
-// are the schema bump and removal of the old Skill publication field.
+// ProjectLegacy reuses installed Action files during the v6 to v7 migration.
+// The descriptor may change only its schema version and drop the skills field.
 func ProjectLegacy(dir string, descriptor []byte, m Manifest) (map[string][]byte, error) {
 	if err := m.Validate(); err != nil {
 		return nil, err

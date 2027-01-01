@@ -19,7 +19,8 @@ func stabilityPrompt(guide string) string {
 	return "Shared guide (context for stability only):\n" + guide + "\n\nStability check:\n" + stabilityInstructions
 }
 
-// Collect only fresh captures. Begin will pin the last one for the entire turn.
+// Collect the earlier frames in sequence order. Begin supplies a newer
+// frame for the final slot before inference starts.
 func (s *Session) startWindow(ctx context.Context, frames *qwen4.StabilityWindow, after uint64) (uint64, error) {
 	for i := range len(frames) - 1 {
 		p, err := s.stream.Latest(ctx, after)

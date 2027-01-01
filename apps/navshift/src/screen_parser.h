@@ -8,4 +8,4 @@ namespace navshift {
 bool DecodeScan(const std::string& reply, unsigned long long sequence, int width, int height, UiSnapshot* result,
                 std::wstring* error);
 
-} // namespace navshift
+}

@@ -1,4 +1,5 @@
-// Package inputaction loads and executes finite, Rule-owned keyboard Actions.
+// Package inputaction executes Rule-owned keyboard Actions and direct key
+// requests. Only internal Actions can use the clipboard copy gesture.
 package inputaction
 
 import (

@@ -439,7 +439,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		return infer(stage, prompt, region, nil)
 	}
 	decide := func(extra ...string) (string, error) {
-		// Select before trimming history so FitsDecision uses this tokenizer.
+		// Select Decide before trimming so native plans use their own tokenizer.
 		if err := s.selectTool(Decide); err != nil {
 			return "", err
 		}
@@ -712,8 +712,9 @@ func (s *Session) block(id, feedback string) error {
 	return s.remember(feedback)
 }
 
-// Advance records only Qwen4's latest summary. It cannot change the guide,
-// authorize input, or establish that the completion condition is true.
+// Advance records the turn in history and clears the pending decision.
+// It updates progress only after the frame barrier succeeds. Progress cannot
+// change the guide, authorize input or prove completion.
 func (s *Session) Advance(id string) error {
 	if err := s.expect(id); err != nil {
 		return err

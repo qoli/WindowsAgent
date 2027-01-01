@@ -9,4 +9,4 @@ struct NormalizedRect {
     float bottom;
 };
 
-}  // namespace navshift
+}

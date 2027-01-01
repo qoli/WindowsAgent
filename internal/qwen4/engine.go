@@ -8,8 +8,8 @@ import (
 	"github.com/qoli/WindowsAgent/internal/evidencereader"
 )
 
-// Engine owns inference for one episode. Both implementations use the same
-// Stream for binding checks, frame handles, barriers and cancellation.
+// Engine owns inference for one episode. Implementations share Stream's
+// binding checks, frame handles, barriers and cancellation.
 type Engine interface {
 	OpenStream(context.Context, *evidencereader.Reader, StreamOptions, evidencereader.ValidateBinding) (*Stream, error)
 	Close()

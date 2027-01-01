@@ -13,8 +13,8 @@ import (
 
 const wordPrompt = "Read the single word in the colored rectangle. Return only START, NEXT, PASS, FAIL or UNKNOWN."
 
-// Use the same archived screens as the Go episode replay. Only these
-// opt-in, offline tests may feed multiple images into one GENI request.
+// Replay the archived episode screens with up to seven images per GENI
+// request. Live multi-image requests use the fixed Stability window.
 func nativePanels(t *testing.T) (context.Context, *Native, [][]byte) {
 	t.Helper()
 	return nativePanelsWithLog(t, os.Stderr)

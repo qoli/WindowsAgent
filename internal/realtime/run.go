@@ -20,8 +20,8 @@ const Protocol = "windowsagent-realtime-episode-v1"
 // InferencePlan is resolved once by the trusted launcher, never by an episode.
 type InferencePlan = qwen4.EnginePlan
 
-// Runtime identifies one existing recorder run and one private worker plan.
-// The Harness is never given recorder-owner credentials.
+// Runtime binds an existing recorder run to a private inference plan,
+// which may select different workers per tool. The Harness gets no owner credentials.
 type Runtime struct {
 	EpisodePath    string
 	Plan           InferencePlan

@@ -1,5 +1,5 @@
-// Package qwen4 runs one resident, image-conditioned Qwen4 inference session.
-// It has no authority to select targets, issue input, or judge task success.
+// Package qwen4 runs image-conditioned inference with native or external
+// engines. The caller interprets replies, authorizes input and assesses success.
 package qwen4
 
 import (

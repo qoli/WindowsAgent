@@ -350,11 +350,10 @@ func (e *Engine) ask(ctx context.Context, q Request) (Response, error) {
 	return e.exchange(ctx, q.ID, q.At, q.League, q)
 }
 
-// On Windows a newly renamed response or a query being read can still be
-// locked. Retry ERROR_SHARING_VIOLATION on the same operation, and also
-// ERROR_ACCESS_DENIED on replacement. A remote reader can hold query.json
-// across both retirement and the next publication. Bound delays at 455 ms
-// for updates and 140 ms for reads. A caller deadline always wins.
+// A Windows reader can hold query.json across retirement and publication.
+// Retry sharing violations on the same file operation and access denial only
+// on publish. Retry waits total at most 455 ms for updates and 140 ms for reads.
+// Cancellation stops retries but cannot interrupt a file operation in progress.
 // Never rerun a lookup, republish a successful rename or create a new ID.
 func queryFileOp(ctx context.Context, phase, id string, op func() error) error {
 	for attempt := 1; ; attempt++ {

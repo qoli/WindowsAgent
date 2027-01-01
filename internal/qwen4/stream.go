@@ -96,10 +96,9 @@ func (s *Stream) drop() {
 	s.session.invalidate()
 }
 
-// previous is populated only after a successful, current answer. The
-// reader verified the full native digest, the binding and both capture
-// clocks. Reuse is limited to the one resident SVE1 buffer and its key.
-// Neither the pixels nor any response text are held here.
+// Only a successful, current answer can seed reuse. The reader verified
+// the digest, binding and capture clocks. previous retains the frame metadata
+// and key, while each worker owns its cached image or visual features.
 func sameImage(before, now *observation) bool {
 	if before == nil || !before.warm || before.key == 0 || before.pixels != nil || now == nil {
 		return false
@@ -163,8 +162,9 @@ func (s *Stream) check() error {
 	}
 }
 
-// FitsDecision uses the exact text-first template and output reservation
-// used for inference. The current image counts even on a cache hit.
+// FitsDecision checks the native plan's text-first template and output budget.
+// The image counts even on cache hits. Without a native plan, true means
+// the stream skipped the local capacity check.
 func (s *Stream) FitsDecision(prompt DecisionPrompt, limit int) bool {
 	var plan *Plan
 	switch engine := s.session.engine.(type) {
@@ -189,8 +189,8 @@ func (s *Stream) Ask(ctx context.Context, prompt string, limit int) (Result, err
 	return s.ask(ctx, branch{prompt: prompt, limit: limit})
 }
 
-// AskDecision reuses the current visual features, but places the image
-// after the text so a different frame can extend the same history.
+// AskDecision places the pinned image after the text so the next frame
+// can extend the same history.
 func (s *Stream) AskDecision(ctx context.Context, prompt DecisionPrompt, limit int) (Result, error) {
 	return s.ask(ctx, branch{decision: &prompt, limit: limit})
 }
@@ -218,8 +218,8 @@ func (s *Stream) ask(ctx context.Context, b branch) (Result, error) {
 		if !ok {
 			return Result{}, ErrRequest
 		}
-		// A warm observation belongs to one frame, but the selected worker
-		// may not have encoded it yet. Always return to the native pixels.
+		// A different worker may have warmed this frame. Restore the pinned
+		// pixels only if the selected worker lacks the matching key.
 		if o.warm && slot.worker.key != o.key {
 			o.pixels = s.active.Pixels
 			o.warm = false

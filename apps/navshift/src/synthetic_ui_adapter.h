@@ -9,4 +9,4 @@ public:
     bool Capture(UiSnapshot* snapshot, std::wstring* error) override;
 };
 
-}  // namespace navshift
+}

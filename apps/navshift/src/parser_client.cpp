@@ -16,7 +16,7 @@ void Close(HANDLE& handle) {
     if (handle)
         CloseHandle(std::exchange(handle, nullptr));
 }
-} // namespace
+}
 
 ParserClient::~ParserClient() {
     Stop();

@@ -10,7 +10,7 @@ long Dimension(long start, long end) {
     return std::max(1L, end - start);
 }
 
-}  // namespace
+}
 
 PixelPoint TargetCenter(const NormalizedRect& bounds, const PixelRect& screen) {
     const double center_x = (static_cast<double>(bounds.left) + static_cast<double>(bounds.right)) * 0.5;
