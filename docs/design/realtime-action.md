@@ -128,7 +128,10 @@ immutable goal and guide, and one visible completion condition.
 1. **Observe** asks only the guide's first line about the pinned full image.
 2. **Decide** sees the full guide, goal, completion condition, quoted reading,
    earlier observations, actions and delivery status. It chooses one command.
-   Pointer arguments describe visible targets. The host adds no recovery policy.
+   Decide describes each pointer target using its label or name, color,
+   approximate screen position and nearby landmarks when visible. Each
+   drag endpoint stands alone. The host passes these descriptions through
+   unchanged.
 3. **Locate** asks for just the center of one described target in 0–999
    coordinates. It receives no guide, history or prior answers. A drag needs
    two requests, source first. Keyboard and non-input commands skip this stage.

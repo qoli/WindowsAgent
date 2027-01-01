@@ -413,6 +413,41 @@ func (m *synthetic) Snapshot() (*evidencereader.Sample, <-chan struct{}, error) 
 	return nil, nil, nil
 }
 
+func TestPointerDescriptionPolicyOnlyInPointerDecisions(t *testing.T) {
+	for _, op := range []Operation{Click, Right, Move, Drag, Press} {
+		s := Session{task: fixtureTask, scope: Scope{Operations: []Operation{op}, FullScreen: true}}
+		if op == Press {
+			s.scope = keysConfig().Scope
+		}
+		for _, readOnly := range []bool{false, true} {
+			s.observeOnly = readOnly
+			prompt, err := s.decisionPrompt("visible")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, cue := range []string{"exact label", "color", "rough screen position", "nearby landmark", "No coordinates."} {
+				if strings.Contains(prompt, cue) != (op.Pointer() && !readOnly) {
+					t.Fatalf("op=%s readOnly=%t cue=%q: %s", op, readOnly, cue, prompt)
+				}
+			}
+		}
+	}
+}
+
+func TestDecideDescribesEachDragEndpointForLocate(t *testing.T) {
+	const source = "blue tile at upper left below the toolbar"
+	const dest = "empty gray slot on the right next to Save"
+	s, m := fixtureSession(t, "two matching tiles", "DRAG "+source+" | "+dest, "100,200", "900,800")
+	s.legacyInference = false
+	s.scope = DesktopScope()
+	turn, err := s.Next(context.Background(), allowBoundary)
+	if err != nil || turn.Target != source || turn.Destination != dest || len(m.prompts) != 4 ||
+		m.prompts[0] != observePrompt(fixtureTask.Guide) || !strings.Contains(m.prompts[1], pointerTargetPolicy) ||
+		m.prompts[2] != locatePrompt(source) || m.prompts[3] != locatePrompt(dest) {
+		t.Fatal(err, m.prompts)
+	}
+}
+
 func TestPromptKeepsOnlyTargetDescriptions(t *testing.T) {
 	s, _ := fixtureSession(t)
 	tr := Turn{Sample: fixtureSample(2, 1, nil)}

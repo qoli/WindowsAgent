@@ -104,8 +104,10 @@ The full native image must match even inside a decorative motion region.
 
 ## Pointer targets
 
-In Decide, describe the visible target in words. A separate Locate request
-receives only the same image and one target description. Qwen4 returns
+Decide describes each target in a short phrase using the exact
+label or object name, color, rough screen position and relation to a nearby
+landmark when visible. Each drag endpoint needs its own description.
+Locate receives only the same image and one description. Qwen4 returns
 `X,Y` from 0 to 999 inclusive, left to right and top to bottom. If Qwen4
 adds an explanation, Locate accepts a single coordinate pair at the end
 of the final paragraph, including parenthesized or Markdown-formatted

@@ -273,6 +273,10 @@ func (s *Session) decisionPrompt(read string, extra ...string) (string, error) {
 	return s.renderDecisionPrompt(read, false, extra...)
 }
 
+const pointerTargetPolicy = "\nLocate sees only the screenshot and one target description at a time." +
+	" Describe each pointer target in a short, self-contained phrase. Keep its exact label or object name." +
+	" Include its color, rough screen position and relation to a nearby landmark when visible. No coordinates."
+
 func (s *Session) renderDecisionPrompt(read string, debugDone bool, extra ...string) (string, error) {
 	scope := s.scope
 	if s.observeOnly {
@@ -285,7 +289,7 @@ func (s *Session) renderDecisionPrompt(read string, debugDone bool, extra ...str
 		instructions += "\nYour latest progress (unverified, check against screen): " + string(note)
 	}
 	if scope.hasPointer() {
-		instructions += "\nDescribe each visible pointer target in words. No coordinates."
+		instructions += pointerTargetPolicy
 	}
 	if r := scope.Region; r != nil {
 		instructions += normalizedBounds(*r, s.frameWidth, s.frameHeight)
