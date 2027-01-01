@@ -112,9 +112,9 @@ function stepRow(t, s, i, open) {
   return (
     button +
     `<div class="panels" id="panels-${i}">
+ ${responsePanel(t, s, i)}
  ${thinkingPanel(s)}
  <section class="prompt"><h3>Prompt · 提示詞</h3><pre>${esc(s.prompt ?? "此紀錄未保存該次提示詞。")}</pre></section>
- ${responsePanel(t, s, i)}
  ${details("Inference metrics", json({ ...s, thinking: undefined, prompt: undefined, label: undefined }))}
  </div>`
   );
@@ -178,4 +178,77 @@ function finishInference(turns, row) {
     complete.events = prev.events;
     turns[turns.length - 1] = complete;
   } else turns.push(complete);
+}
+
+// AT spans the whole frame, inclusive at both ends (realtime.nativeAxis).
+function pointerTargets(turn, width, height) {
+  if (!["DRAG", "CLICK", "RIGHT", "MOVE"].includes(turn.op)) return [];
+  const endpoints = [[turn.target, turn.point]];
+  if (turn.op === "DRAG") endpoints.push([turn.destination, turn.to]);
+  const points = [];
+  for (const [target, recorded] of endpoints) {
+    let point = recorded;
+    if (/^AT /i.test(target)) {
+      const pair = target
+        .slice(3)
+        .trim()
+        .replace(/^\[(.*)\]$|^\((.*)\)$/, "$1$2")
+        .trim();
+      const match = /^(\d{1,3})[ \t]*[,，][ \t]*(\d{1,3})$/.exec(pair);
+      if (!match) return [];
+      const axis = (v, size) => Math.floor(((size - 1) * v + 499) / 999);
+      const x = axis(+match[1], width),
+        y = axis(+match[2], height);
+      if (!point) point = { x, y };
+    } else if (
+      !turn.steps?.some((s) => s.stage === "locate" && s.answer) ||
+      turn.events?.some((e) => e.event === "discard")
+    )
+      return [];
+    if (
+      !point ||
+      !Number.isInteger(point.x) ||
+      !Number.isInteger(point.y) ||
+      point.x < 0 ||
+      point.y < 0 ||
+      point.x >= width ||
+      point.y >= height
+    )
+      return [];
+    points.push(point);
+  }
+  return points;
+}
+
+// Match object-fit: contain, including letterboxing in fullscreen.
+function drawTargets(points, width, height, w, h) {
+  const scale = Math.min(w / width, h / height);
+  const xy = points.map((p) => [
+    (w - width * scale) / 2 + (p.x + 0.5) * scale,
+    (h - height * scale) / 2 + (p.y + 0.5) * scale,
+  ]);
+  let arrow = "";
+  if (xy.length === 2) {
+    const [[x, y], [a, b]] = xy;
+    const length = Math.hypot(a - x, b - y);
+    const angle = (Math.atan2(b - y, a - x) * 180) / Math.PI;
+    if (length > 26)
+      arrow = `<g transform="translate(${x} ${y}) rotate(${angle})" stroke="white">
+      <path d="M10 0 H${length - 10}" stroke-dasharray="5 4"/>
+      <path d="M-6 -5 L1 0 L-6 5" transform="translate(${length / 2} 0)"/></g>`;
+  }
+  return (
+    arrow +
+    xy
+      .map(
+        (
+          [x, y],
+          i,
+        ) => `<g class="aim" transform="translate(${x} ${y})" stroke="currentColor">
+    <circle r="9"/><path d="M-15 0H-4 M4 0H15 M0 -15V-4 M0 4V15"/>
+    <circle r="1.5" fill="currentColor" stroke="none"/>
+  </g>`,
+      )
+      .join("")
+  );
 }

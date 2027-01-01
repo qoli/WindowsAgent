@@ -218,13 +218,13 @@ function choose(i) {
 function trace(t) {
   const b = t.steps[stage];
   const rows = t.steps.map((s, i) => stepRow(t, s, i, expanded && stage === i));
-  if (page === "Live" && t.inProgress) rows.reverse();
+  if (page === "Live") rows.reverse();
   return `<div class="bar"><h2>Inference Trace</h2>${copyButton(reference(episode.manifest, t, b?.label ?? b?.stage), "複製此步 ID")}<div class="row"><small>${t.proof ? "Proof" : "Turn " + num(selected)}</small><button id="prev" ${selected ? "" : "disabled"}>‹</button><button id="next" ${selected + 1 < turns.length ? "" : "disabled"}>›</button></div></div>
  ${t.inProgress ? `<div class="meta mint">第 ${t.steps.length} 次推理 · ${esc(t.steps.at(-1)?.label.toUpperCase())}</div>` : ""}
  ${proofTrace?.id === t.id && proofTrace ? `<div class="panels proof-thinking">${thinkingPanel(proofTrace.steps[0])}</div>` : ""}
  <div class="steps">${rows.join("")}</div>
  ${proofPrompt && !turns.at(-1)?.proof && t === turns.at(-1) ? details("Proof prompt", proofPrompt.prompt) : ""}
- ${details("Action & events · " + t.events.length, json({ proposal: t.op, target: t.target, point: t.steps.some((s) => s.stage === "locate" && s.answer) ? t.point : undefined, events: t.events }))}
+ ${details("Action & events · " + t.events.length, json({ proposal: t.op, target: t.target, point: t.point, to: t.to, events: t.events }))}
  ${details("Frame · 來源", json(t.source))}
  ${result ? details("Assessment", json(result)) : ""}`;
 }
@@ -281,19 +281,17 @@ function replay() {
         .filter(Boolean)
         .join(" · ")
     : "";
-  const point =
-    t.steps.some((s) => s.stage === "locate" && s.answer) &&
-    !t.events.some((e) => e.event === "discard") &&
-    t.point;
-  return `<div class="grid"><section><div class="screen"><span class="muted" id="missing">${frame ? "" : "等待 Runner 寫入第 " + esc(t.frame.sequence) + " 幀"}</span>${frame}${point ? `<span class="cross">＋</span>` : ""}</div>
- <div class="controls"><button id="play">${play ? "Ⅱ" : "▶"}</button><small>${fmt(t.at)}</small><input aria-label="Turn" id="seek" type="range" min="0" max="${turns.length - 1}" value="${selected}"><button id="full">⛶</button></div>
- ${timing}<div class="meta">Frame ${esc(t.frame.sequence)}　·　${esc(t.source?.width ?? "—")} × ${esc(t.source?.height ?? "—")}　→　Vision ${esc(m.runtime.width)} × ${esc(m.runtime.height)}　·　${esc(t.source?.foregroundExecutable)} ${point ? "　⌖ " + esc(point.x) + ", " + esc(point.y) : ""}</div><div class="meta mint">${esc(summary)}</div></section>
- <section class="trace">${trace(t)}</section></div>
- <section class="timeline"><div class="bar"><h2>Timeline　<small>${turns.length} frames</small></h2><div class="row"><small>${msg}</small><button id="follow" class="${follow ? "active" : ""}">${follow ? "● 跟隨最新" : "回到最新"}</button></div></div>
+  return `<section class="timeline"><div class="bar"><h2>Timeline　<small>${turns.length} frames</small></h2><div class="row"><small>${msg}</small><button id="follow" class="${follow ? "active" : ""}">${follow ? "● 跟隨最新" : "回到最新"}</button></div></div>
  <div class="rail">${turns.map((v, i) => `<button data-turn="${i}" class="${v.steps.some((s) => s.truncated) || v.events.some((e) => ["veto", "discard"].includes(e.event)) ? "warn" : ""} ${i === selected ? "active" : ""}"><b>${v.proof ? "Proof" : num(i)}</b><span>${esc(v.steps.some((s) => s.truncated) ? "截斷" : v.proof ? v.steps[0].verdict : v.inProgress ? "推理中" : v.op || "未派發")}</span><small>${fmt(v.at)}</small></button>`).join("")}</div></section>
+ <div class="grid"><section><div class="screen"><span class="muted" id="missing">${frame ? "" : "等待 Runner 寫入第 " + esc(t.frame.sequence) + " 幀"}</span>${frame}<svg class="targets" aria-hidden="true"></svg></div>
+ <div class="controls"><button id="play">${play ? "Ⅱ" : "▶"}</button><small>${fmt(t.at)}</small><input aria-label="Turn" id="seek" type="range" min="0" max="${turns.length - 1}" value="${selected}"><button id="full">⛶</button></div>
+ <div class="target-key" hidden></div>
+ ${timing}<div class="meta">Frame ${esc(t.frame.sequence)}　·　${esc(t.source?.width ?? "—")} × ${esc(t.source?.height ?? "—")}　→　Vision ${esc(m.runtime.width)} × ${esc(m.runtime.height)}　·　${esc(t.source?.foregroundExecutable)}</div><div class="meta mint">${esc(summary)}</div></section>
+ <section class="trace">${trace(t)}</section></div>
 
  ${details("Episode events · " + events.length, json(events.map((e) => [e.sequence, e.at, e.event])))}`;
 }
+let targetObserver;
 function wire() {
   if (!$("#prev")) return;
   $("#prev").onclick = () => choose(selected - 1);
@@ -333,21 +331,46 @@ function wire() {
   const rail = $(".rail"),
     active = $(".rail .active");
   rail.scrollLeft = active.offsetLeft - rail.clientWidth / 2;
-  const img = $("img"),
-    p = turns[selected].point;
+  const img = $(".screen img");
   if (!img) return;
   img.onerror = () => {
     if (img !== $("img")) return;
-    $("#missing").textContent = "找不到此幀影像";
+    img.hidden = true;
+    $("#missing").textContent = turns[selected].inProgress
+      ? "等待 Runner 寫入此幀影像…"
+      : "找不到此幀影像";
   };
   img.onload = () => {
     if (img !== $("img")) return;
     const screen = $(".screen");
     screen.style.aspectRatio = img.naturalWidth + "/" + img.naturalHeight;
-    if (p && $(".cross")) {
-      $(".cross").style.left = (100 * p.x) / img.naturalWidth + "%";
-      $(".cross").style.top = (100 * p.y) / img.naturalHeight + "%";
-    }
+    const t = turns[selected];
+    const points = pointerTargets(t, img.naturalWidth, img.naturalHeight);
+    if (!points.length) return;
+    const key = $(".target-key");
+    key.hidden = false;
+    key.innerHTML =
+      esc(t.op) +
+      " · 提案 " +
+      points
+        .map(
+          ({ x, y }, i) =>
+            `<b>${points.length === 1 ? "目標" : i ? "終點" : "起點"} (${x}, ${y})</b>`,
+        )
+        .join(" → ") +
+      " px";
+    const overlay = $(".targets");
+    targetObserver = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      overlay.innerHTML = drawTargets(
+        points,
+        img.naturalWidth,
+        img.naturalHeight,
+        width,
+        height,
+      );
+    });
+    targetObserver.observe(screen);
   };
   if (!img.hasAttribute("src")) img.src = img.dataset.src;
   else if (img.complete) {
@@ -439,10 +462,9 @@ function performancePage() {
           set.length && set.every((s) => typeof s.truncated === "boolean")
             ? set.filter((s) => s.truncated).length
             : "—",
-          ...[
-            (s) => s.nextLimit > s.limit,
-            (s) => s.limit > s.base,
-          ].map((f) => (known ? set.filter(f).length : "—")),
+          ...[(s) => s.nextLimit > s.limit, (s) => s.limit > s.base].map((f) =>
+            known ? set.filter(f).length : "—",
+          ),
           set.filter((s) => s.reusedImageSequence).length,
         ]
           .map((x) => "<td>" + esc(x) + "</td>")
@@ -498,6 +520,7 @@ function render() {
   document
     .querySelectorAll("nav button")
     .forEach((b) => b.classList.toggle("active", b.dataset.page === page));
+  targetObserver?.disconnect();
   const priorImage = $(".screen img");
   $("#page").innerHTML =
     page === "Guide"
@@ -506,7 +529,12 @@ function render() {
         ? performancePage()
         : replay();
   const nextImage = $(".screen img");
-  if (nextImage && priorImage?.dataset.src === nextImage.dataset.src)
+  // During inference the PNG may not exist yet. Retry on the completed turn.
+  if (
+    nextImage &&
+    priorImage?.dataset.src === nextImage.dataset.src &&
+    (priorImage.naturalWidth || turns[selected].inProgress)
+  )
     nextImage.replaceWith(priorImage);
   if (page === "Replay" || live) wire();
   if ($("#compare"))
@@ -537,19 +565,11 @@ document.onclick = (e) => {
     const top = b.getBoundingClientRect().top;
     render();
     const active = $('.step[data-stage="' + stage + '"]');
-    const box = $(".trace");
     active.focus({ preventScroll: true });
-    if (box.scrollHeight > box.clientHeight) {
-      box.scrollTop =
-        active.getBoundingClientRect().top -
-        box.getBoundingClientRect().top -
-        8;
-    } else {
-      window.scrollBy(
-        0,
-        active.getBoundingClientRect().top - (expanded ? 12 : top),
-      );
-    }
+    window.scrollBy(
+      0,
+      active.getBoundingClientRect().top - (expanded ? 12 : top),
+    );
   }
 };
 $("#catalog").onchange = (e) => {

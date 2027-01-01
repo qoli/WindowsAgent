@@ -143,3 +143,45 @@ test("Thinking follows the exact request from Live through Replay", () => {
   assert.match(stepRow(turns[0], b, 1, true), /未完成.*丙/s);
   assert.match(stepRow(turns[0], data, 0, true), /未保存 Thinking 原文/);
 });
+
+test("the answer comes before long Thinking and Prompt panels", () => {
+  const step = {
+    stage: "decide",
+    prompt: "guide ".repeat(500),
+    thinking: { text: "", tokens: 0, state: "complete" },
+    answer: { text: "MOVE AT 100,200" },
+  };
+  const html = stepRow({ steps: [step] }, step, 0, true);
+  assert.match(html, /MOVE AT 100,200.*Thinking.*Prompt/s);
+});
+
+test("AT maps both drag endpoints to native pixels and honors letterboxing", () => {
+  const { pointerTargets, drawTargets } = vm.runInNewContext(
+    fs.readFileSync(__dirname + "/trace.js", "utf8") +
+      "\n;({pointerTargets,drawTargets})",
+  );
+  const drag = { op: "DRAG", target: "AT 62,181", destination: "AT 234,463" };
+  const points = pointerTargets(drag, 2560, 1440);
+  assert.deepEqual(
+    Array.from(points, (p) => [p.x, p.y]),
+    [
+      [159, 261],
+      [599, 667],
+    ],
+  );
+  const svg = drawTargets(points, 2560, 1440, 1280, 1000);
+  assert.match(svg, /translate\(79.75 270.75\)/);
+  assert.match(svg, /translate\(299.75 473.75\)/);
+  assert.match(svg, /rotate/);
+  for (const op of ["RIGHT", "MOVE", "CLICK"]) {
+    const [p] = pointerTargets({ op, target: "AT (0，999)" }, 640, 480);
+    assert.deepEqual([p.x, p.y], [0, 479]);
+  }
+  for (const invalid of [
+    { op: "DONE" },
+    { destination: "AT 1000,0" },
+    { target: "AT -1,9" },
+    { point: { x: 5000, y: 0 } },
+  ])
+    assert.equal(pointerTargets({ ...drag, ...invalid }, 2560, 1440).length, 0);
+});
