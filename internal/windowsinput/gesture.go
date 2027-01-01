@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/qoli/WindowsAgent/internal/pointermotion"
 )
 
 // All points use native pixels on the primary monitor. No operation leaves
@@ -253,7 +255,7 @@ func heldGesture(ctx context.Context, dev pointerDevice, g PointerGesture, check
 	if right || g.Operation == PointerLeftClickOperation {
 		return waitPointer(ctx, g.Duration)
 	}
-	steps := int(g.Duration / (16 * time.Millisecond))
+	steps := pointermotion.DragSteps(g.Duration)
 	start := time.Now()
 	for i := 1; i <= steps; i++ {
 		if err = waitPointer(ctx, time.Until(start.Add(g.Duration*time.Duration(i)/time.Duration(steps)))); err != nil {
@@ -262,14 +264,10 @@ func heldGesture(ctx context.Context, dev pointerDevice, g PointerGesture, check
 		if err = check(); err != nil {
 			return err
 		}
-		x := g.X + (g.ToX-g.X)*i/steps
-		y := g.Y + (g.ToY-g.Y)*i/steps
-		if g.SpringDrag {
-			x, y = springPoint(g.X, g.Y, g.ToX, g.ToY, float64(i)/float64(steps))
-		}
+		x, y := pointermotion.DragStep(g.X, g.Y, g.ToX, g.ToY, i, steps, g.SpringDrag)
 		if err = dev.move(x, y); err != nil {
 			return err
 		}
 	}
-	return waitPointer(ctx, 16*time.Millisecond)
+	return waitPointer(ctx, pointermotion.DragDwell)
 }

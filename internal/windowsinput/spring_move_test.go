@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/qoli/WindowsAgent/internal/pointermotion"
 )
 
 func TestSpringMoveReach(t *testing.T) {
@@ -15,8 +17,8 @@ func TestSpringMoveReach(t *testing.T) {
 		{0, 0, 0}, {80, 0, 178}, {-360, 480, 228}, {1919, 1079, 326},
 	} {
 		for _, scale := range []int{1, 2} {
-			got := approachDuration(tc.dx*scale, tc.dy*scale, 1920*scale, 1080*scale)
-			if got.Milliseconds() != tc.ms || got.Milliseconds() >= int64(SpringDragMS(tc.dx, tc.dy, 1920, 1080)) {
+			got := pointermotion.ApproachDuration(tc.dx*scale, tc.dy*scale, 1920*scale, 1080*scale)
+			if got.Milliseconds() != tc.ms || got.Milliseconds() >= int64(pointermotion.SpringDragMS(tc.dx, tc.dy, 1920, 1080)) {
 				t.Fatal(tc, scale, got)
 			}
 		}

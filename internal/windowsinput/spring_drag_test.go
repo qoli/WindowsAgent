@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/qoli/WindowsAgent/internal/pointermotion"
 )
 
 func TestSpringDragReach(t *testing.T) {
@@ -14,7 +16,7 @@ func TestSpringDragReach(t *testing.T) {
 		{0, 0, 206}, {80, 0, 246}, {-360, 480, 333}, {1919, 1079, 516},
 	} {
 		for _, scale := range []int{1, 2} {
-			if got := SpringDragMS(tc.dx*scale, tc.dy*scale, 1920*scale, 1080*scale); got != tc.want {
+			if got := pointermotion.SpringDragMS(tc.dx*scale, tc.dy*scale, 1920*scale, 1080*scale); got != tc.want {
 				t.Errorf("%+v at scale %d: %d", tc, scale, got)
 			}
 		}
@@ -24,7 +26,7 @@ func TestSpringDragReach(t *testing.T) {
 func TestSpringDragPlayback(t *testing.T) {
 	g, d := drag(), &fakePointer{}
 	g.X, g.ToY, g.SpringDrag = 600, 800, true
-	g.Duration = time.Duration(SpringDragMS(-600, 800, 1920, 1080)) * time.Millisecond
+	g.Duration = time.Duration(pointermotion.SpringDragMS(-600, 800, 1920, 1080)) * time.Millisecond
 	if _, err := runGesture(context.Background(), d, 1920, 1080, g); err != nil {
 		t.Fatal(err)
 	}

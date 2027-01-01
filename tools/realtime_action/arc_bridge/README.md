@@ -1,7 +1,7 @@
 # Standalone Arc device
 
 This Python process binds one existing **https://winxp.si/** tab in Arc on
-macOS. It serves [frame-stream-v1 and input-action-v1](../../../cmd/realtime-action/device-protocol.md).
+macOS. It serves [frame-stream-v1 and input-action-v2](../../../cmd/realtime-action/device-protocol.md).
 It runs without Go, a Windows PC, a model profile or a task file. Any
 client implementing these two protocols can attach. The included Go CLI
 uses the same episode loop for a local device and for WindowsAgent.
@@ -16,6 +16,21 @@ uses the same episode loop for a local device and for WindowsAgent.
   the session. The event trace never decides whether to retry.
 - The Go CLI owns profiles, inference, 0–999 conversion, task links and the
   journal. Switching model or effort only changes its private `--config`.
+
+## Pointer playback
+
+The bridge reports a virtual CSS cursor in each READY reply. Each session
+starts at the viewport center. Subsequent gestures start at the last
+position delivered to CDP. Preflight never injects a move. The Go client
+sends timestamped approach and held paths plus button delays in one
+dispatch. The bridge validates the complete gesture before playing it,
+skips stale samples and releases on cancellation. Upgrade the client and
+bridge together when moving from input-action-v1.
+
+CDP injects events in the bound tab. The physical Mac pointer stays in
+place. The bridge draws no cursor on captured pixels. Compare READY and
+dispatch records in `device.jsonl` with the separate DOM event trace to
+inspect timing. Event delivery alone cannot verify a drop.
 
 ## Setup
 
@@ -88,6 +103,6 @@ REALTIME_ACTION="$D/realtime-action" python3 -B -m unittest discover -s tools/re
 
 A separate process test uses a synthetic CDP server and a Python client
 without Go. The CLI tests use synthetic surfaces and a local scripted HTTP
-model. They
-exercise the real CLI, concurrent transport, cancellation and journal
+model. They exercise the real CLI, continuous MOVE → CLICK → DRAG playback,
+button timing, concurrent transport, cancellation and the journal
 without connecting to Arc or a live inference provider.

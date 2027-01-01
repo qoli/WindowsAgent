@@ -86,7 +86,7 @@ func TestPairedHandshake(t *testing.T) {
 						h.Operations = []realtime.Operation{realtime.Drag}
 						switch kind {
 						case "bad protocol":
-							h.Protocol = "input-action-v2"
+							h.Protocol = "input-action-v1"
 						case "different device":
 							h.Device = "other"
 						case "different reader":
@@ -207,7 +207,7 @@ func TestInputReceipt(t *testing.T) {
 			go func() {
 				defer peer.Close()
 				var q command
-				if json.NewDecoder(peer).Decode(&q) != nil || q.Motion != "spring" || q.ID != 1 || q.From == nil || q.To == nil || *q.To != [2]int{800, 0} {
+				if json.NewDecoder(peer).Decode(&q) != nil || len(q.Approach) < 3 || len(q.Drag) != 20 || q.ID != 1 || q.From == nil || q.To == nil || *q.To != [2]int{800, 0} {
 					return
 				}
 				fmt.Fprintln(peer, `{"id":1,"state":"ACCEPTED"}`)
@@ -216,7 +216,9 @@ func TestInputReceipt(t *testing.T) {
 				}
 			}()
 			n := 0
-			c := realtime.Call{ID: "call", Protocol: realtime.ToolProtocol, Guard: ref, Op: realtime.Drag, To: realtime.Point{X: 800}, DurationMS: 310, SpringDrag: true}
+			first := realtime.FrameRef{Run: "run", Reader: "reader", Epoch: 1, Sequence: 2, Digest: "first"}
+			a.pending = &preflight{frame: first, op: realtime.Drag, width: 900, height: 400, cursor: [2]int{400, 200}}
+			c := realtime.Call{ID: "call", Protocol: realtime.ToolProtocol, Frame: first, Guard: ref, Op: realtime.Drag, To: realtime.Point{X: 800}, DurationMS: 310, SpringDrag: true}
 			receipt, err := a.Dispatch(context.Background(), h, c, func(realtime.Submission) error { n++; return nil })
 			if test.name == "cancel" && !errors.Is(err, ErrCancelled) {
 				t.Fatal(err)

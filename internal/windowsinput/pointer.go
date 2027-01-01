@@ -3,11 +3,13 @@ package windowsinput
 import (
 	"context"
 	"time"
+
+	"github.com/qoli/WindowsAgent/internal/pointermotion"
 )
 
 // Give message-driven input consumers a position/hover update before pressing
 // the button. The button hold starts only after this movement phase completes.
-const pointerMoveSettleTime = 40 * time.Millisecond
+const pointerMoveSettleTime = pointermotion.PressDelay
 
 func clickAfterPointerMove(ctx context.Context, beforeButtonDown, click func() error) error {
 	timer := time.NewTimer(pointerMoveSettleTime)

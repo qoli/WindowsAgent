@@ -4,7 +4,6 @@ import base64
 import io
 import itertools
 import json
-import math
 import secrets
 import time
 import urllib.request
@@ -52,13 +51,13 @@ def address(target):
 EVENT_TAP = r"""target => {
     const stop = new AbortController();
     const options = {capture:true, passive:true, signal:stop.signal};
-    // The longest drag has 125 movement samples plus button and capture events.
+    // Allow both motion phases plus button and capture events.
     let active = false, mouse = [], pointers = [], dropped = 0;
     const reset = () => {mouse = []; pointers = []; dropped = 0};
     for (const type of ["mousemove", "mousedown", "mouseup", "click"]) {
         target.addEventListener(type, e => {
             if (!active) return;
-            if (mouse.length >= 160) {dropped++; return}
+            if (mouse.length >= 512) {dropped++; return}
             mouse.push([e.type, e.clientX, e.clientY, e.buttons, e.isTrusted]);
         }, options);
     }
@@ -66,7 +65,7 @@ EVENT_TAP = r"""target => {
                         "gotpointercapture", "lostpointercapture"]) {
         target.addEventListener(type, e => {
             if (!active) return;
-            if (pointers.length >= 160) {dropped++; return}
+            if (pointers.length >= 512) {dropped++; return}
             // Read defaultPrevented at drain time, after target handlers ran.
             pointers.push(e);
         }, options);
@@ -217,6 +216,38 @@ class Page:
         )
         return x, y
 
+    # CDP injects page-local events without controlling the Mac cursor. Keep
+    # this virtual position separate from the passive DOM event diagnostics.
+    last_move = None
+
+    @property
+    def cursor(self):
+        if self.last_move is None:
+            return [self.w // 2, self.h // 2]
+        return list(self.last_move)
+
+    def validate_path(self, path, origin, target, *, held=False):
+        check(isinstance(path, list) and 1 <= len(path) <= 192, "invalid path")
+        last = -1
+        previous = origin
+        for step in path:
+            check(isinstance(step, list) and len(step) == 3, "invalid path sample")
+            us = step[0]
+            check(type(us) is int and last < us <= 2_000_000, "invalid sample time")
+            point = step[1:]
+            self.point(point)
+            check(
+                all(
+                    min(a, b) <= v <= max(a, b)
+                    for a, b, v in zip(previous, target, point)
+                ),
+                "path reverses or overshoots",
+            )
+            last, previous = us, point
+        check(path[0] == [0, *origin] and previous == target, "path endpoint mismatch")
+        if held:
+            check(last >= 32_000, "invalid drag duration")
+
     def validate(self, c):
         check(c["op"] in POINTER_OPS, "unsupported operation")
         self.guard()
@@ -224,36 +255,64 @@ class Page:
             return
         check(c["type"] == "dispatch", "invalid request")
         self.point(c.get("from"))
+        self.validate_path(c.get("approach"), self.cursor, c["from"])
+        if c["op"] != "MOVE":
+            for field in ("pressDelayMs", "releaseDelayMs"):
+                delay = c.get(field)
+                check(type(delay) is int and 1 <= delay <= 1000, "invalid button delay")
         if c["op"] == "DRAG":
             self.point(c.get("to"))
-            duration = c.get("durationMs")
-            check(
-                type(duration) is int and 32 <= duration <= 2000,
-                "invalid DRAG durationMs",
+            self.validate_path(c.get("drag"), c["from"], c["to"], held=True)
+
+    def wait_until(self, deadline, check_active):
+        while True:
+            check_active()
+            check(not self.changed, "document changed during gesture")
+            remaining = deadline - time.monotonic_ns()
+            if remaining <= 0:
+                return
+            time.sleep(min(remaining, 8_000_000) / 1e9)
+
+    def play(self, path, check_active, *, held=False):
+        # The zero sample establishes the starting point, already occupied
+        # except on the first use of a new virtual device.
+        i = 0 if self.last_move is None else 1
+        start = time.monotonic_ns()
+        while i < len(path):
+            self.wait_until(start + path[i][0] * 1000, check_active)
+            elapsed = (time.monotonic_ns() - start) // 1000
+            # Late CDP replies can skip intermediate samples, never the endpoint.
+            while i + 1 < len(path) and path[i + 1][0] <= elapsed:
+                i += 1
+            _, x, y = path[i]
+            self.call(
+                "Input.dispatchMouseEvent",
+                type="mouseMoved",
+                x=x,
+                y=y,
+                button="left" if held else "none",
+                buttons=int(held),
             )
-            check(c.get("motion") in ("linear", "spring"), "unsupported motion")
-        else:
-            check(
-                not {"durationMs", "to", "motion"}.intersection(c),
-                "durationMs and path apply only to DRAG",
-            )
+            self.last_move = (x, y)
+            i += 1
 
     def project(self, c, check_active):
         """Play one validated dispatch. Events are recorded for diagnostics only."""
         check(c["type"] == "dispatch", "not a dispatch")
         self.validate(c)
-        x, y = c["from"]
         self.js("tap.begin()", contextId=self.realm)
-        dispatch = "Input.dispatchMouseEvent"
         check_active()
-        self.call(dispatch, type="mouseMoved", x=x, y=y, buttons=0)
-        if c["op"] in ("CLICK", "DRAG"):
-            px, py = x, y
+        self.play(c["approach"], check_active)
+        if c["op"] != "MOVE":
+            self.wait_until(
+                time.monotonic_ns() + c["pressDelayMs"] * 1_000_000, check_active
+            )
             self.guard()
             check_active()
+            x, y = c["from"]
             try:
                 self.call(
-                    dispatch,
+                    "Input.dispatchMouseEvent",
                     type="mousePressed",
                     x=x,
                     y=y,
@@ -262,44 +321,17 @@ class Page:
                     clickCount=1,
                 )
                 if c["op"] == "DRAG":
-                    tx, ty = c["to"]
-                    duration = c["durationMs"]
-                    steps = duration // 16
-                    seconds = duration / 1000
-                    start = time.monotonic()
-                    i = 0
-                    while i < steps:
-                        i += 1
-                        time.sleep(
-                            max(0, start + seconds * i / steps - time.monotonic())
-                        )
-                        check_active()
-                        check(not self.changed, "document changed during drag")
-                        # Skip stale samples when CDP stalls. Never send a catch-up burst.
-                        i = min(
-                            steps,
-                            max(i, int((time.monotonic() - start) * steps / seconds)),
-                        )
-                        f = i / steps
-                        if c["motion"] == "spring" and i < steps:
-                            u = 5.83392170191739 * f
-                            f = (1 - (1 + u) * math.exp(-u)) / 0.98
-                        px, py = round(x + (tx - x) * f), round(y + (ty - y) * f)
-                        self.call(
-                            dispatch,
-                            type="mouseMoved",
-                            x=px,
-                            y=py,
-                            button="left",
-                            buttons=1,
-                        )
-                    time.sleep(0.016)
+                    self.play(c["drag"], check_active, held=True)
+                self.wait_until(
+                    time.monotonic_ns() + c["releaseDelayMs"] * 1_000_000, check_active
+                )
             finally:
+                x, y = self.cursor
                 self.call(
-                    dispatch,
+                    "Input.dispatchMouseEvent",
                     type="mouseReleased",
-                    x=px,
-                    y=py,
+                    x=x,
+                    y=y,
                     button="left",
                     buttons=0,
                     clickCount=1,

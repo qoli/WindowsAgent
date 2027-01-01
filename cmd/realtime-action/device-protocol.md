@@ -1,4 +1,4 @@
-# Local device protocols v1
+# Local device protocols
 
 A device runs independently. It supplies fresh full frames and, if authorized,
 performs literal native-pixel input. The ordinary Go [episode runner](README.md)
@@ -72,17 +72,19 @@ digest is for four zero bytes.
   revokes outstanding work. A change of pixels alone is recorded. A barrier
   after a receipt or WAIT discards the old slot and any in-flight capture.
 
-## input-action-v1
+## input-action-v2
 
 The client opens the second connection at the same path. Input must also
-be enabled at the device.
+be enabled at the device. Upgrade both ends for input. The v1 action
+format lacks the approach trajectory and button timing, so a v2 client
+rejects a v1 peer. Read-only devices still use frame-stream-v1 alone.
 
 ```json
-{"protocol":"input-action-v1","session":"run_example","readerId":"reader_xyz"}
-{"protocol":"input-action-v1","session":"run_example","device":"sample","readerId":"reader_xyz","operations":["CLICK","MOVE","DRAG"]}
+{"protocol":"input-action-v2","session":"run_example","readerId":"reader_xyz"}
+{"protocol":"input-action-v2","session":"run_example","device":"sample","readerId":"reader_xyz","operations":["CLICK","MOVE","DRAG"]}
 ```
 
-Advertise only supported operations. V1 supports a nonempty subset of
+Advertise only supported operations. V2 supports a nonempty subset of
 `MOVE`, `CLICK`, `RIGHT`, `DRAG`. No keyboard or modifiers. An implicit
 desktop grant becomes exactly the advertised set on the visible surface.
 An explicit scope remains unchanged and must be completely supported.
@@ -91,29 +93,59 @@ connection and cannot establish device capabilities.
 
 Each request has a new positive integer ID, starting at 1. Echo it in every
 reply. The following example alternates client requests and device replies.
-The independent frame channel has advanced through frame 7.
+The independent frame channel has advanced through frame 7. This small
+example uses a short approach and a 32 ms linear drag.
 
 ```json
 {"type":"preflight","id":1,"op":"DRAG","epoch":1,"sequence":4}
-{"id":1,"state":"READY"}
-{"type":"dispatch","id":2,"op":"DRAG","epoch":1,"sequence":7,"from":[120,80],"to":[400,210],"durationMs":350,"motion":"spring"}
+{"id":1,"state":"READY","cursor":[110,80],"cursorSource":"virtual"}
+{"type":"dispatch","id":2,"op":"DRAG","epoch":1,"sequence":7,"from":[120,80],"approach":[[0,110,80],[8000,115,80],[16000,120,80]],"pressDelayMs":40,"to":[400,210],"drag":[[0,120,80],[16000,260,145],[32000,400,210]],"releaseDelayMs":16}
 {"id":2,"state":"ACCEPTED"}
 {"id":2,"state":"COMPLETED"}
 ```
 
-Preflight checks capability and binding without sending input. Dispatch
-requires a matching preflight and a newer frame on the same epoch. Check
-the live binding again immediately before input. The cited frame must have
-been delivered, but newer frames can already have arrived. Consume a
-preflight at most once. Report acceptance before playback.
+Preflight checks capability and binding without sending input. READY
+includes the current released cursor and its source. A `native` device
+samples the actual cursor. A `virtual` device owns a session-local position
+and documents its initial value. All positions are integer frame pixels
+with top-left origin and exclusive bounds (width, height).
 
-- `from` is a pair of integer pixels with top-left origin and exclusive
-  bounds (width, height). MOVE moves there, CLICK presses and releases the
-  left button there, RIGHT uses the right button.
-- Only DRAG includes `to`, `durationMs` (32–2000) and `motion` (linear or
-  spring). Press at the source, play the motion while held, arrive at the
-  exact destination, then release. Spring uses critically damped motion
-  normalized to the endpoint at 2% settling. The device owns sample timing.
+Dispatch requires a matching preflight and a newer frame on the same
+epoch. The cited frame must have been delivered, but newer frames can
+already have arrived. Consume the preflight once. Validate all fields,
+both paths, the cursor origin and the live binding before playback. Abort
+on a stale origin or binding. Report ACCEPTED before sending input.
+
+### Playback
+
+Go samples the [shared pointer motion](../../internal/pointermotion/motion.go)
+and sends one complete gesture. Devices play the supplied samples and
+delays using a local monotonic clock. No spring solver or model-specific
+timing setting is needed on the device.
+
+- Every dispatch has `from` and an unpressed `approach` from the READY
+  cursor to `from`. MOVE ends there with the buttons up.
+- CLICK, RIGHT and DRAG wait `pressDelayMs` after the approach, then press
+  at `from`. RIGHT uses the right button. The others use the left button.
+- CLICK and RIGHT hold for `releaseDelayMs` from button down and release
+  in place. The current Go defaults are 40 ms before pressing and 60 ms held.
+- Only DRAG includes `to` and a held `drag` from `from` to `to`. The held
+  clock starts after button down. Wait `releaseDelayMs` (currently 16 ms)
+  after reaching the destination, then release there. Both button delays
+  are integers in 1–1000 ms. Omit both for MOVE.
+- Each path contains 1–192 `[elapsedUs,x,y]` samples. Integer microseconds
+  are relative to the start of that phase. The first sample is the origin
+  at zero. Subsequent times increase strictly through at most 2,000,000 µs.
+  Each axis stays between its previous coordinate and the requested end.
+  The last position must equal the requested end. A stationary approach
+  needs only the origin. A held path lasts at least 32,000 µs even for a
+  stationary drag. Its final timestamp encodes the resolved travel time.
+- Skip expired intermediate samples when late, always deliver the endpoint,
+  and preserve press and release delays. Keep processing cancellation during
+  motion and waits. One gesture has one acceptance and one terminal reply.
+
+### Receipts and cancellation
+
 - A terminal reply is COMPLETED, CANCELLED or FAILED. A failure can report
   a short stable identifier such as `{"id":2,"state":"FAILED","code":"ACTION_FAILED"}`.
   Completion means delivery only. Go checks the effect on subsequent frames.

@@ -1,6 +1,7 @@
 """Run the bridge in its own process with synthetic CDP and a non-Go client."""
 
 import base64
+from contextlib import ExitStack
 import hashlib
 import io
 import json
@@ -18,7 +19,7 @@ from PIL import Image
 from websockets.sync.server import serve
 
 
-def cdp(ws):
+def cdp(ws, events):
     data = io.BytesIO()
     Image.new("RGB", (6, 4), (11, 22, 33)).save(data, "PNG")
     frame = dict(
@@ -30,6 +31,8 @@ def cdp(ws):
     viewport = dict(scale=1, offsetX=0, offsetY=0, clientWidth=3, clientHeight=2)
     replies = {
         "Page.enable": {},
+        "Page.createIsolatedWorld": {"executionContextId": 5},
+        "Input.dispatchMouseEvent": {},
         "Page.getFrameTree": {"frameTree": {"frame": frame}},
         "Page.getLayoutMetrics": {"cssVisualViewport": viewport},
         "Runtime.evaluate": {"result": {"value": 2}},
@@ -37,14 +40,36 @@ def cdp(ws):
     }
     for msg in ws:
         req = json.loads(msg)
+        if req["method"] == "Input.dispatchMouseEvent":
+            events.append(req["params"])
         ws.send(json.dumps(dict(id=req["id"], result=replies[req["method"]])))
+
+
+def connect(stack, path):
+    sock = stack.enter_context(socket.socket(socket.AF_UNIX))
+    sock.settimeout(3)
+    sock.connect(str(path))
+    reader = stack.enter_context(sock.makefile("rb"))
+
+    def request(**data):
+        sock.sendall(json.dumps(data).encode() + b"\n")
+        return json.loads(reader.readline())
+
+    return request, reader
 
 
 class StandaloneTests(unittest.TestCase):
     def test_independent_read_only_client(self):
+        self.run_client(False)
+
+    def test_independent_input_client(self):
+        self.run_client(True)
+
+    def run_client(self, enable_input):
+        events = []
         with (
             tempfile.TemporaryDirectory() as folder,
-            serve(cdp, "127.0.0.1", 0) as server,
+            serve(lambda ws: cdp(ws, events), "127.0.0.1", 0) as server,
         ):
             root = Path(folder).resolve()
             path = root / "s"
@@ -66,6 +91,8 @@ class StandaloneTests(unittest.TestCase):
                 "--output",
                 out,
             ]
+            if enable_input:
+                args.append("--enable-input")
             with subprocess.Popen(
                 args,
                 cwd=Path(__file__).parent,
@@ -77,32 +104,13 @@ class StandaloneTests(unittest.TestCase):
                     self.assertTrue(select.select([proc.stdout], [], [], 6)[0])
                     ready = proc.stdout.readline()
                     self.assertTrue(ready, proc.stderr.read() if not ready else "")
-                    self.assertIsNone(json.loads(ready)["actions"])
+                    self.assertEqual(
+                        json.loads(ready)["actions"],
+                        "input-action-v2" if enable_input else None,
+                    )
                     self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-                    with socket.socket(socket.AF_UNIX) as client:
-                        client.settimeout(3)
-                        client.connect(str(path))
-                        with client.makefile("rb") as reader:
-                            client.sendall(
-                                b'{"protocol":"frame-stream-v1","session":"fixture","fps":15}\n'
-                            )
-                            hello = json.loads(reader.readline())
-                            self.assertEqual(hello["format"], "BGRX32-bottom-up")
-                            for n in (1, 2):
-                                client.sendall(json.dumps({"next": n}).encode() + b"\n")
-                                header = json.loads(reader.readline())
-                                self.assertEqual(
-                                    [
-                                        header[k]
-                                        for k in ("sequence", "width", "height")
-                                    ],
-                                    [n, 3, 2],
-                                )
-                                frame = reader.read(24)
-                                self.assertEqual(frame[:3], bytes([33, 22, 11]))
-                                self.assertEqual(
-                                    hashlib.sha256(frame).hexdigest(), header["sha256"]
-                                )
+                    with ExitStack() as stack:
+                        self.exchange(stack, path, enable_input, events)
                     _, err = proc.communicate(timeout=5)
                     self.assertEqual(proc.returncode, 0, err)
                     self.assertFalse(path.exists())
@@ -112,3 +120,80 @@ class StandaloneTests(unittest.TestCase):
                         proc.kill()
                     server.shutdown()
                     thread.join(2)
+
+    def exchange(self, stack, path, enable_input, events):
+        video, frames = connect(stack, path)
+        hello = video(
+            protocol="frame-stream-v1",
+            session="fixture",
+            fps=15,
+            input=enable_input,
+        )
+        self.assertEqual(hello["format"], "BGRX32-bottom-up")
+        if enable_input:
+            mouse, receipts = connect(stack, path)
+            actions = mouse(
+                protocol="input-action-v2",
+                session="fixture",
+                readerId=hello["readerId"],
+            )
+            self.assertEqual(actions["protocol"], "input-action-v2")
+            self.assertIn("DRAG", actions["operations"])
+        for n in (1, 2):
+            header = video(next=n)
+            self.assertEqual(
+                [header[k] for k in ("sequence", "width", "height")],
+                [n, 3, 2],
+            )
+            frame = frames.read(24)
+            self.assertEqual(frame[:3], bytes([33, 22, 11]))
+            self.assertEqual(hashlib.sha256(frame).hexdigest(), header["sha256"])
+            if enable_input and n == 1:
+                reply = mouse(
+                    type="preflight",
+                    id=1,
+                    op="DRAG",
+                    epoch=1,
+                    sequence=1,
+                )
+                self.assertEqual(
+                    reply,
+                    dict(
+                        id=1,
+                        state="READY",
+                        cursor=[1, 1],
+                        cursorSource="virtual",
+                    ),
+                )
+                self.assertFalse(events)
+        if enable_input:
+            reply = mouse(
+                type="dispatch",
+                id=2,
+                op="DRAG",
+                epoch=1,
+                sequence=2,
+                approach=[[0, 1, 1], [16000, 0, 0]],
+                pressDelayMs=40,
+                drag=[[0, 0, 0], [32000, 2, 1]],
+                releaseDelayMs=16,
+                to=[2, 1],
+                **{"from": [0, 0]},
+            )
+            self.assertEqual(reply, dict(id=2, state="ACCEPTED"))
+            self.assertEqual(
+                json.loads(receipts.readline()),
+                dict(id=2, state="COMPLETED"),
+            )
+            self.assertEqual(
+                [(e["type"], e["x"], e["y"], e["buttons"]) for e in events],
+                [
+                    ("mouseMoved", 1, 1, 0),
+                    ("mouseMoved", 0, 0, 0),
+                    ("mousePressed", 0, 0, 1),
+                    ("mouseMoved", 2, 1, 1),
+                    ("mouseReleased", 2, 1, 0),
+                ],
+            )
+        else:
+            self.assertFalse(events)

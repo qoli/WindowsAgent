@@ -1,4 +1,4 @@
-// Package devicesocket adapts the local frame-stream-v1 and input-action-v1
+// Package devicesocket adapts the local frame-stream-v1 and input-action-v2
 // protocols to the regular episode runner. The device is an independent
 // process. It receives no profile, prompt, objective or model response.
 package devicesocket
@@ -22,7 +22,7 @@ import (
 
 const (
 	FrameProtocol = "frame-stream-v1"
-	InputProtocol = "input-action-v1"
+	InputProtocol = "input-action-v2"
 	maxLine       = 16 << 10
 )
 

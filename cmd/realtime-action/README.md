@@ -357,7 +357,11 @@ must already be listening for a live run. The same binary, `--config`,
 See the [wire contract](device-protocol.md) and the
 [standalone Arc example](../../tools/realtime_action/arc_bridge/README.md).
 The default local-device grant covers only negotiated operations. Explicit
-unsupported scopes fail before inference or input.
+unsupported scopes fail before inference or input. Local input requires
+`input-action-v2` at both ends. Go uses the same motion curves as the
+Windows driver and sends the complete timed approach, button delays and
+any held drag path. The device supplies the cursor origin and plays the
+gesture. Read-only attachment still uses `frame-stream-v1`.
 
 ### Windows Evidence
 

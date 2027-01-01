@@ -17,7 +17,7 @@ import time
 from arc import Page, POINTER_OPS, address, check
 
 FRAMES = "frame-stream-v1"
-ACTIONS = "input-action-v1"
+ACTIONS = "input-action-v2"
 FORMAT = "BGRX32-bottom-up"
 LIMIT = 16384
 
@@ -115,14 +115,23 @@ class Device:
                 check(type(seq) is int and 0 < seq <= self.seq, "unknown frame")
                 fields = {"type", "op", "id", "epoch", "sequence"}
                 if req["type"] == "dispatch":
-                    fields.add("from")
+                    fields.update(("from", "approach"))
+                    if req["op"] != "MOVE":
+                        fields.update(("pressDelayMs", "releaseDelayMs"))
                     if req["op"] == "DRAG":
-                        fields.update(("to", "durationMs", "motion"))
+                        fields.update(("to", "drag"))
                 check(set(req) == fields, "unexpected action fields")
                 self.mouse.validate(req)
                 if req["type"] == "preflight":
                     pending = (req["op"], seq)
-                    send(conn, id=index, state="READY")
+                    ready = dict(
+                        id=index,
+                        state="READY",
+                        cursor=self.mouse.cursor,
+                        cursorSource="virtual",
+                    )
+                    trace(self.log, reply=ready)
+                    send(conn, **ready)
                     continue
                 check(
                     pending and req["op"] == pending[0] and seq > pending[1],

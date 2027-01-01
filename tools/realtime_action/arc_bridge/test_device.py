@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -25,6 +26,7 @@ class Surface(Page):
 
     def __init__(self):
         self.events = []
+        self.times = []
         self.pressed = threading.Event()
         self.released = False
         self.tap = False
@@ -41,6 +43,7 @@ class Surface(Page):
 
     def call(self, method, **event):
         assert method == "Input.dispatchMouseEvent"
+        self.times.append(time.monotonic_ns())
         self.events.append(event)
         if event["type"] == "mousePressed":
             self.pressed.set()
@@ -61,24 +64,34 @@ DRAG = {
     "op": "DRAG",
     "from": [0, 0],
     "to": [160, 96],
-    "durationMs": 64,
-    "motion": "spring",
+    "approach": [[0, 80, 48], [8000, 52, 36], [16000, 0, 0]],
+    "pressDelayMs": 40,
+    "drag": [[0, 0, 0], [16000, 10, 8], [32000, 112, 68], [64000, 160, 96]],
+    "releaseDelayMs": 16,
 }
 
 
 class PointerTests(unittest.TestCase):
     def test_reject_before_moving(self):
         p = Surface()
-        for patch in (
+        for invalid in (
             {"from": [True, 10]},
             {"to": [0, 97]},
-            {"durationMs": 31},
-            {"durationMs": 2001},
-            {"motion": "unknown"},
+            {"drag": [[0, 0, 0], [31999, 160, 96]]},
+            {"drag": [[0, 0, 0], [2_000_001, 160, 96]]},
+            {"drag": [[0, 0, 0], [64000, 160, 95]]},
+            {"drag": [[0, 1, 0], [64000, 160, 96]]},
+            {"drag": [[0, 0, 0], [8000, 39, 37], [16000, 22, 70], [64000, 160, 96]]},
+            {"approach": None},
+            {"approach": [[0, 79, 48], [16000, 0, 0]]},
+            {"approach": [[0, 80, 48], [8000, 1, 1], [8000, 0, 0]]},
+            {"approach": [[0, 80, 48], [False, 0, 0]]},
+            {"pressDelayMs": True},
+            {"releaseDelayMs": -1},
             {"op": "PRESS"},
         ):
             with self.assertRaises(RuntimeError):
-                p.project(DRAG | patch, lambda: None)
+                p.project(DRAG | invalid, lambda: None)
         p.changed = True
         with self.assertRaises(RuntimeError):
             p.project(DRAG, lambda: None)
@@ -94,24 +107,85 @@ class PointerTests(unittest.TestCase):
         with self.assertRaises(Cancelled):
             p.project(DRAG, stop)
         self.assertEqual(
-            [e["type"] for e in p.events],
-            ["mouseMoved", "mousePressed", "mouseReleased"],
+            [e["type"] for e in p.events if e["type"] != "mouseMoved"],
+            ["mousePressed", "mouseReleased"],
         )
         self.assertEqual(p.events[-1]["buttons"], 0)
+        self.assertEqual(p.cursor, [0, 0])
 
-    def test_literal_inputs(self):
-        for op, n in (("CLICK", 3), ("MOVE", 1)):
-            p = Surface()
-            p.project({"type": "dispatch", "op": op, "from": [23, 65]}, lambda: None)
-            self.assertEqual(len(p.events), n)
-            self.assertTrue(all((e["x"], e["y"]) == (23, 65) for e in p.events))
-        for motion in ("spring", "linear"):
-            p = Surface()
-            t = time.monotonic()
-            p.project(DRAG | {"motion": motion}, lambda: None)
-            self.assertGreaterEqual(time.monotonic() - t, 0.079)
-            self.assertTrue(p.released)
-            self.assertEqual((p.events[-1]["x"], p.events[-1]["y"]), (160, 96))
+    def test_stop_before_press(self):
+        p = Surface()
+
+        def stop():
+            if p.events:
+                raise Cancelled()
+
+        with self.assertRaises(Cancelled):
+            p.project(DRAG, stop)
+        self.assertFalse(p.pressed.is_set())
+        self.assertFalse(p.released)
+
+    def test_literal_timing_and_continuity(self):
+        p = Surface()
+        clock = 0
+
+        def advance(seconds):
+            nonlocal clock
+            clock += round(seconds * 1e9)
+
+        with (
+            patch("arc.time.monotonic_ns", side_effect=lambda: clock),
+            patch("arc.time.sleep", side_effect=advance),
+        ):
+            p.project(DRAG, lambda: None)
+            self.assertEqual(
+                p.times, [n * 1_000_000 for n in (0, 8, 16, 56, 72, 88, 120, 136)]
+            )
+            self.assertEqual(
+                [(e["x"], e["y"], e["buttons"]) for e in p.events],
+                [
+                    (80, 48, 0),
+                    (52, 36, 0),
+                    (0, 0, 0),
+                    (0, 0, 1),
+                    (10, 8, 1),
+                    (112, 68, 1),
+                    (160, 96, 1),
+                    (160, 96, 0),
+                ],
+            )
+            with self.assertRaisesRegex(RuntimeError, "path"):
+                p.project(DRAG, lambda: None)  # stale origin
+            click = {
+                "type": "dispatch",
+                "op": "CLICK",
+                "from": [160, 96],
+                "approach": [[0, 160, 96]],
+                "pressDelayMs": 34,
+                "releaseDelayMs": 73,
+            }
+            p.project(click, lambda: None)
+            self.assertEqual(p.times[-2:], [170_000_000, 243_000_000])
+            self.assertEqual(len(p.events), 10)
+
+    def test_stalled_transport_skips_expired_samples(self):
+        p = Surface()
+        clock = 0
+
+        def stall(seconds):
+            nonlocal clock
+            clock += 100_000_000
+
+        with (
+            patch("arc.time.monotonic_ns", side_effect=lambda: clock),
+            patch("arc.time.sleep", side_effect=stall),
+        ):
+            p.project(DRAG, lambda: None)
+        self.assertEqual(
+            [(e["x"], e["y"]) for e in p.events if e["type"] == "mouseMoved"],
+            [(80, 48), (0, 0), (160, 96)],
+        )
+        self.assertTrue(p.released)
 
     def test_reject_malformed_records(self):
         for b in (b'{"op":1,"op":2}\n', b"{}", b"[]\n", b" " * 17000 + b"{}\n"):
@@ -130,6 +204,7 @@ class PointerTests(unittest.TestCase):
             [first, dict(drag, epoch=2)],
             [first, dict(drag, id=1)],
             [first, dict(drag, sequence=5)],
+            [first, dict(drag, durationMs=64, motion="spring")],
         ):
             a, b = socket.socketpair()
             with a, b, self.assertRaises(RuntimeError):
@@ -159,6 +234,17 @@ class BinaryTests(unittest.TestCase):
             if inputs
             else ["READY", "unchanged", "HANDOFF"]
         )
+        if mode == "sequence":
+            answers[1:1] = [
+                "READY",
+                "start",
+                "MOVE corner",
+                "999,0",
+                "READY",
+                "moved",
+                "CLICK button",
+                "0,999",
+            ]
         observed = []
         errors = []
 
@@ -246,6 +332,10 @@ class BinaryTests(unittest.TestCase):
             self.assertEqual(
                 json.loads(check.stdout)["frameProtocol"], "frame-stream-v1"
             )
+            if inputs:
+                self.assertEqual(
+                    json.loads(check.stdout)["inputProtocol"], "input-action-v2"
+                )
             self.assertFalse(observed)
             self.assertFalse((root / "journal").exists())
             conflict = subprocess.run(
@@ -304,9 +394,8 @@ class BinaryTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, stderr)
             self.assertFalse(answers)
             self.assertEqual(result["end"], "handoff")
-            self.assertEqual(
-                (result["inputs"], result["receipts"]), (int(inputs), int(inputs))
-            )
+            count = 3 if mode == "sequence" else int(inputs)
+            self.assertEqual((result["inputs"], result["receipts"]), (count, count))
             self.assertEqual(surface.tap, inputs)
             meta = json.loads((root / "journal/manifest.json").read_text())
             self.assertEqual(meta["device"]["name"], "arc-cdp")
@@ -315,16 +404,23 @@ class BinaryTests(unittest.TestCase):
                     meta["configuration"]["scope"]["operations"],
                     ["CLICK", "MOVE", "DRAG"],
                 )
+                self.assertEqual(meta["device"]["actions"], "input-action-v2")
+                prefix = [4, 1, 1, 1] * 2 if mode == "sequence" else []
                 self.assertEqual(
-                    [len(r) for r in observed], [4, 4, 1, 1, 1, 1, 4, 1, 1]
+                    [len(r) for r in observed], [4, *prefix, 4, 1, 1, 1, 1, 4, 1, 1]
                 )
+                changed_at = 9 if mode == "sequence" else 6
                 for i, images in enumerate(observed):
-                    self.assertEqual(set(images), {(200 if i >= 6 else 1, 2, 3)})
+                    self.assertEqual(
+                        set(images), {(200 if i >= changed_at else 1, 2, 3)}
+                    )
                 self.assertTrue(surface.released)
                 self.assertEqual(
                     (surface.events[-1]["x"], surface.events[-1]["y"]), (160, 96)
                 )
                 rows = [json.loads(line) for line in log.getvalue().splitlines()]
+                if mode == "sequence":
+                    self.check_sequence(rows, surface)
                 start = next(
                     i
                     for i, row in enumerate(rows)
@@ -335,6 +431,47 @@ class BinaryTests(unittest.TestCase):
             else:
                 self.assertFalse(surface.events)
                 self.assertNotIn("actions", meta["device"])
+
+    def check_sequence(self, rows, surface):
+        dispatches = [
+            row["request"]
+            for row in rows
+            if row.get("request", {}).get("type") == "dispatch"
+        ]
+        self.assertEqual([d["op"] for d in dispatches], ["MOVE", "CLICK", "DRAG"])
+        cursors = [[80, 48], [160, 0], [0, 96]]
+        self.assertEqual([r["reply"]["cursor"] for r in rows if "reply" in r], cursors)
+        for d, origin in zip(dispatches, cursors):
+            self.assertEqual(d["approach"][0], [0, *origin])
+            self.assertGreater(len(d["approach"]), 2)
+            self.assertEqual(d["approach"][-1][1:], d["from"])
+        events, times = surface.events, surface.times
+        down = [i for i, e in enumerate(events) if e["type"] == "mousePressed"]
+        up = [i for i, e in enumerate(events) if e["type"] == "mouseReleased"]
+        self.assertEqual((len(down), len(up)), (2, 2))
+        self.assertEqual(up[0], down[0] + 1)
+        self.assertGreaterEqual(times[up[0]] - times[down[0]], 60_000_000)
+        for i in down:
+            self.assertGreaterEqual(times[i] - times[i - 1], 40_000_000)
+        self.assertGreaterEqual(times[up[1]] - times[up[1] - 1], 16_000_000)
+        corner = next(i for i, e in enumerate(events) if (e["x"], e["y"]) == (160, 0))
+        for phase in (
+            events[:corner],
+            events[corner + 1 : down[0]],
+            events[up[0] + 1 : down[1]],
+        ):
+            self.assertGreater(len(phase), 1)
+            self.assertTrue(
+                all(e["type"] == "mouseMoved" and not e["buttons"] for e in phase)
+            )
+        held = events[down[1] + 1 : up[1]]
+        self.assertGreater(len(held), 1)
+        self.assertTrue(
+            all(e["type"] == "mouseMoved" and e["buttons"] == 1 for e in held)
+        )
+
+    def test_move_click_drag_sequence(self):
+        self.exercise("sequence")
 
     def test_production_runner(self):
         self.exercise("drag")

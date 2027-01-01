@@ -7,8 +7,11 @@ import (
 	"regexp"
 
 	"github.com/qoli/WindowsAgent/internal/evidencereader"
-	"github.com/qoli/WindowsAgent/internal/windowsinput"
+	"github.com/qoli/WindowsAgent/internal/pointermotion"
 )
+
+// PointerHoldMS is the button-down interval for a realtime click on any device.
+const PointerHoldMS = tapMS
 
 const ToolProtocol = "windowsagent-realtime-tool-v1"
 
@@ -96,7 +99,7 @@ func (s *Session) call(id string, g *evidencereader.Sample) (Call, error) {
 		c.DurationMS = s.dragDurationMS
 		if c.DurationMS == 0 {
 			c.SpringDrag = true
-			c.DurationMS = windowsinput.SpringDragMS(c.To.X-c.Point.X, c.To.Y-c.Point.Y, p.Width, p.Height)
+			c.DurationMS = pointermotion.SpringDragMS(c.To.X-c.Point.X, c.To.Y-c.Point.Y, p.Width, p.Height)
 		}
 	}
 	return c, nil

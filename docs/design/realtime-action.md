@@ -85,7 +85,11 @@ The runner attaches one [device](../../internal/realtime/device.go) and
 uses the same feed, inference session, guard and receipt loop for both
 transports. Windows keeps its Evidence lease and direct input adapters.
 An explicitly selected local [Unix socket](../../cmd/realtime-action/device-protocol.md)
-implements `frame-stream-v1` plus optional `input-action-v1`. The
+implements `frame-stream-v1` plus optional `input-action-v2`. Local input
+preflight supplies the cursor origin. Go samples the same
+[motion curves](../../internal/pointermotion/motion.go) used by Windows.
+One dispatch carries the unpressed approach, button delays and any held
+drag path. Device code schedules those samples and owns release. The
 [Arc process](../../tools/realtime_action/arc_bridge/README.md) uses only
 these wire contracts. Other device implementations can implement them
 without importing Go packages, accessing inference settings or emulating a
