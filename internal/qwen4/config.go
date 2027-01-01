@@ -32,7 +32,8 @@ type Config struct {
 	ModelDir, VisionExecutable, StrataProfile string
 	Width, Height                             int
 	// ImageOnly is for the standalone JSON API and image-only experiments.
-	ImageOnly bool
+	ImageOnly    bool
+	StrataVision bool
 }
 
 type Identity struct {
@@ -57,6 +58,7 @@ type Identity struct {
 }
 
 type Plan struct {
+	strataVision     bool
 	identity         Identity
 	tokenizer        *tokenizer
 	vision, language command
@@ -162,34 +164,38 @@ func Inspect(c Config) (*Plan, error) {
 	if !slices.Equal(generation.EOS, []int{endText, endMessage}) {
 		return nil, errors.New("unsupported Qwen4 stop tokens")
 	}
-	var index struct {
-		Weights map[string]string `json:"weight_map"`
-	}
-	indexData, err := metadata(path("model.safetensors.index.json"), 16<<20, &index)
-	if err != nil {
-		return nil, err
-	}
+	var indexData []byte
 	var shards []string
-	count := 0
-	seen := map[string]bool{}
-	for name, file := range index.Weights {
-		if !strings.HasPrefix(name, "vision_tower.") {
-			continue
+	if !c.StrataVision {
+		var index struct {
+			Weights map[string]string `json:"weight_map"`
 		}
-		count++
-		if seen[file] {
-			continue
+		indexData, err = metadata(path("model.safetensors.index.json"), 16<<20, &index)
+		if err != nil {
+			return nil, err
 		}
-		if filepath.Base(file) != file || filepath.Ext(file) != ".safetensors" || !exists(path(file), false) {
-			return nil, errors.New("invalid vision shard")
+
+		count := 0
+		seen := map[string]bool{}
+		for name, file := range index.Weights {
+			if !strings.HasPrefix(name, "vision_tower.") {
+				continue
+			}
+			count++
+			if seen[file] {
+				continue
+			}
+			if filepath.Base(file) != file || filepath.Ext(file) != ".safetensors" || !exists(path(file), false) {
+				return nil, errors.New("invalid vision shard")
+			}
+			shards = append(shards, path(file))
+			seen[file] = true
 		}
-		shards = append(shards, path(file))
-		seen[file] = true
+		if count != 333 {
+			return nil, errors.New("incomplete vision tensor index")
+		}
+		sort.Strings(shards)
 	}
-	if count != 333 {
-		return nil, errors.New("incomplete vision tensor index")
-	}
-	sort.Strings(shards)
 	var tc struct {
 		Class   string `json:"tokenizer_class"`
 		Pattern string `json:"pretokenize_regex"`
@@ -239,11 +245,23 @@ func Inspect(c Config) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	vision := command{exe: c.VisionExecutable, args: append([]string{strconv.Itoa(w), strconv.Itoa(h)}, shards...)}
+	provider := "MLX 0.33.0 Metal BF16"
+	if c.StrataVision {
+		vision, err = sp.Vision.command(w * h / 1024)
+		if err != nil {
+			return nil, err
+		}
+		provider = "Strata Vision GPU (own)"
+	}
 	hash := sha256.New()
+	if c.StrataVision {
+		fmt.Fprintf(hash, "%s %q\n", provider, vision.args)
+	}
 	for _, b := range [][]byte{config, processor, generationData, indexData, tokData, profile, []byte(ranksDigest)} {
 		fmt.Fprintf(hash, "%x\n", sha256.Sum256(b))
 	}
-	for _, exe := range []string{c.VisionExecutable, lm.exe} {
+	for _, exe := range []string{vision.exe, lm.exe} {
 		info, err := os.Stat(exe)
 		if err != nil || info.Mode().Perm()&0111 == 0 {
 			return nil, errors.New("native runtime executable is missing or not executable")
@@ -259,7 +277,7 @@ func Inspect(c Config) (*Plan, error) {
 		fmt.Fprintf(hash, " %s", decisionLayout)
 	}
 	id := Identity{
-		ReasoningEffort: reasoningEffort, Sampling: samplingParameters, Model: sp.Model, Vision: "MLX 0.33.0 Metal BF16", Language: "Strata " + strataVersion + " FP16",
+		ReasoningEffort: reasoningEffort, Sampling: samplingParameters, Model: sp.Model, Vision: provider, Language: "Strata " + strataVersion + " FP16",
 		Device: "Apple M2 Ultra", Width: w, Height: h, ImageTokens: w * h / 1024,
 		PrefillLayers: layers,
 		PrefixTokens:  len(tok.prefix), Spec: sp.Spec, Context: ctx, Configuration: fmt.Sprintf("%x", hash.Sum(nil)),
@@ -267,7 +285,7 @@ func Inspect(c Config) (*Plan, error) {
 	if !c.ImageOnly {
 		id.DecisionLayout, id.CacheSlots, id.CacheMiB = decisionLayout, cacheSlots, cacheMiB
 	}
-	return &Plan{identity: id, tokenizer: tok, vision: command{exe: c.VisionExecutable, args: append([]string{strconv.Itoa(w), strconv.Itoa(h)}, shards...)}, language: lm}, nil
+	return &Plan{identity: id, tokenizer: tok, vision: vision, strataVision: c.StrataVision, language: lm}, nil
 }
 
 // Only the dedicated Strata build advertises this extension. Ordinary
@@ -288,6 +306,7 @@ func prefillLayers(env map[string]string) (int, error) {
 // Only a local Strata Metal stdio profile is supported. Do not use the
 // profile's host, port, log, UI, or the state of any running service.
 type strataProfile struct {
+	Vision                             strataVisionProfile
 	Exe, Cwd, Arch, Backend, Tokenizer string
 	Model                              string `json:"model_name"`
 	MTP                                string `json:"qwen4_mtp"`
@@ -298,6 +317,10 @@ type strataProfile struct {
 }
 
 func (p strataProfile) command(imageOnly bool) (command, int, error) {
+	// Service profiles may already append the switch supplied below.
+	if n := len(p.Args); n%2 == 1 && p.Args[n-1] == "--vision" {
+		p.Args = p.Args[:n-1]
+	}
 	bad := errors.New("unsupported Strata Qwen4 Metal profile")
 	trunk := map[string]string{
 		"qwen4-35b-a3b-ud-iq4_xs":      "trunk40-UD-IQ4_XS.gguf",

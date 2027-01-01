@@ -194,6 +194,7 @@ type Native struct {
 	plan             *Plan
 	vision, language *worker
 	pipe             *featurePipe
+	pixelPath        string
 	features         []byte
 	textPins         map[int][][32]byte
 }
@@ -219,14 +220,28 @@ func (n *Native) start(ctx context.Context, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("create SVE1 pipe: %w", err)
 	}
-	n.vision, err = launchVision(p.vision, stderr)
+	if p.strataVision {
+		n.pixelPath = n.pipe.dir + "/pixels"
+		if err = makeFIFO(n.pixelPath); err != nil {
+			return fmt.Errorf("create vision FIFO: %w", err)
+		}
+		n.vision, err = launch(p.vision, stderr)
+	} else {
+		n.vision, err = launchVision(p.vision, stderr)
+	}
 	if err != nil {
-		return fmt.Errorf("start MLX: %w", err)
+		return fmt.Errorf("start vision: %w", err)
 	}
 	err = n.vision.ready(ctx, func() error {
 		line, err := n.vision.line()
 		if err != nil {
 			return err
+		}
+		if p.strataVision {
+			if line != "READY 2048 own" {
+				return errors.New("expected Strata own vision reader of width 2048")
+			}
+			return nil
 		}
 		if line != fmt.Sprintf("Q4V1 %d %d BF16 2048", id.Width, id.Height) {
 			return errors.New("invalid Q4V1 readiness")
@@ -234,7 +249,7 @@ func (n *Native) start(ctx context.Context, stderr io.Writer) error {
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("MLX ready: %w", err)
+		return fmt.Errorf("vision ready: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -261,6 +276,9 @@ func (n *Native) Close() {
 	clear(n.features)
 	n.features = nil
 	if n.pipe != nil {
+		if n.pixelPath != "" {
+			_ = os.Remove(n.pixelPath)
+		}
 		n.pipe.close()
 		n.pipe = nil
 	}

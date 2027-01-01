@@ -94,9 +94,12 @@ use the separate 1 Hz tap.
 ## Resident inference
 
 The Go [runtime](../../cmd/qwen4-runtime) owns one local JSON-lines connection,
-one Evidence reader or offline fixture root, one MLX C++ vision worker and
+one Evidence reader or offline fixture root, one vision worker and
 one dedicated Strata Metal language process. It never starts a recording
-or attaches to a running chat server. Native BGRX goes directly to vision.
+or attaches to a running chat server. Go Realtime uses the Strata GPU
+reader by default. It receives lossless RGB pixels at the configured grid
+through a private FIFO. Optional custom MLX receives native BGRX directly.
+The standalone JSON-lines command retains its MLX contract.
 The language process reads the SVE1 features over a private pipe.
 
 An observation has a single opaque handle. By default the first question

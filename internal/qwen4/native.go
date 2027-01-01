@@ -68,11 +68,17 @@ type visionInput struct {
 	elapsedMS     float64
 }
 
-// visionRecord does the blocking Q4V1 exchange. Its caller owns the drain
+// visionRecord does the blocking vision exchange. Its caller owns the drain
 // deadline, including when an outstanding GENI depends on these features.
 func (n *Native) visionRecord(width, height int, bgrx, dst []byte) error {
 	if len(dst) != len(n.features) || width < 1 || height < 1 || width > videocapture.MaxNativePixels/height || len(bgrx) != width*height*4 {
 		return ErrVision
+	}
+	if n.plan.strataVision {
+		if err := n.strataRecord(width, height, bgrx, dst); err != nil {
+			return fmt.Errorf("%w: %w", ErrVision, err)
+		}
+		return nil
 	}
 	w := n.vision
 	header := []uint32{0x31563451, uint32(width), uint32(height)}

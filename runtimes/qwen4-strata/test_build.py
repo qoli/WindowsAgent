@@ -23,6 +23,13 @@ class BuildTests(unittest.TestCase):
             env={"STRATA_METAL_F16": "1", "STRATA_KQP_METAL": "1"},
         )
 
+    def test_vision_profile(self):
+        self.profile["vision"] = dict(exe="/reader", model="/model", mmproj="/proj",
+                                      gpu=True, max_tokens=1024, unrelated="omit")
+        selected = build.worker_profile(self.profile, self.root / "worker")
+        self.assertEqual(selected["vision"], dict(exe="/reader", model="/model",
+                         mmproj="/proj", gpu=True, max_tokens=1024))
+
     def test_profile(self):
         worker = self.root / "other" / "strata"
         selected = build.worker_profile(self.profile, worker)

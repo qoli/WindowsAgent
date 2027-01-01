@@ -2,7 +2,7 @@
 
 `realtime-action` is the Go Harness entry point for
 [Realtime Action](../../docs/design/realtime-action.md).
-The Harness keeps the MLX and Strata workers resident for one episode.
+The Harness keeps the vision and language workers resident for one episode.
 Only Qwen4 reads the unmarked screen, proposes operations, chooses points,
 checks their effects and judges the final condition. The Windows service
 continues to own capture, foreground checks and literal input.
@@ -12,7 +12,7 @@ continues to own capture, foreground checks and literal input.
 1. Use the [guide authoring contract](../../.agents/skills/realtime-action-guide-authoring/SKILL.md).
    Keep the original goal separate from the guide. Authorization to write a
    guide does not grant access to a live desktop.
-2. [Build the vision worker and select the private artifacts](../../runtimes/qwen4-vision/README.md#build).
+2. Select the Qwen4 checkpoint and a private Strata profile with GPU vision.
    Run `go build -o .build/qwen4/realtime-action ./cmd/realtime-action` from
    the repository root. The Go process uses the native inference library
    directly. There is no Python, cloud service or shared chat server in the loop.
@@ -49,6 +49,18 @@ the size of a future reading.
 Use exact field names and omit unused optional constraints. Duplicate,
 unknown, null and incomplete fields are errors.
 
+## Local vision selection
+
+Use `--config` with a JSON object containing `api` (`qwen4`), `model` and `strataProfile`. Explicit CLI flags override the file. Custom vision defaults to off.
+
+The default GPU reader needs absolute `vision.exe`, `vision.mmproj` and
+`vision.model` paths and `vision.gpu=true` in the Strata profile. Its token
+limits must admit the requested grid. Older stripped profiles need that block
+from the matching base profile. To keep the previous MLX path, pass
+`--custom-vision --vision "$QWEN4_TEST_VISION"` or set `"customVision": true`
+alongside `"vision"` in the launcher JSON. A path alone never starts MLX.
+Check `runtime.vision` with `--check`. Failure never changes providers.
+
 ## Check and attach
 
 Check the document and local model metadata without opening a network
@@ -56,7 +68,7 @@ connection, starting a worker or issuing input.
 
 ```sh
 .build/qwen4/realtime-action --check --episode "$EPISODE" \
-  --model "$QWEN4_TEST_MODEL" --vision "$QWEN4_TEST_VISION" \
+  --model "$QWEN4_TEST_MODEL" \
   --strata-profile "$QWEN4_TEST_PROFILE"
 ```
 
@@ -97,7 +109,7 @@ absolute directory under an existing directory outside a Git checkout.
 
 ```sh
 .build/qwen4/realtime-action --episode "$EPISODE" --out "$EPISODE_OUT" \
-  --model "$QWEN4_TEST_MODEL" --vision "$QWEN4_TEST_VISION" \
+  --model "$QWEN4_TEST_MODEL" \
   --strata-profile "$QWEN4_TEST_PROFILE" \
   --origin "$WINDOWS_AGENT_HTTP_ORIGIN" --pull-config "$PRIVATE_READER_PROFILE" \
   --run-id "$EVIDENCE_RUN_ID" --fps 15

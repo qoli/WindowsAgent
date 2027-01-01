@@ -19,7 +19,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/qoli/WindowsAgent/internal/evidencereader"
-	"github.com/qoli/WindowsAgent/internal/qwen4"
 	"github.com/qoli/WindowsAgent/internal/realtime"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
@@ -109,12 +108,10 @@ func load(path string, input bool) (realtime.Config, error) {
 }
 
 func run() (retErr error) {
-	var cfg qwen4.Config
-	flag.StringVar(&cfg.ModelDir, "model", "", "absolute Qwen4 checkpoint directory")
-	flag.StringVar(&cfg.VisionExecutable, "vision", "", "absolute qwen4-vision executable")
-	flag.StringVar(&cfg.StrataProfile, "strata-profile", "", "absolute private Strata Metal profile")
-	flag.IntVar(&cfg.Width, "width", 960, "vision width in pixels, multiple of 32")
-	flag.IntVar(&cfg.Height, "height", 544, "vision height in pixels, multiple of 32")
+	var cfg inferenceConfig
+	params := cfg.flags(flag.CommandLine)
+	list := flag.Bool("list-config", false, "list all profile fields as JSON, filter with --api (no episode or credentials needed)")
+	config := flag.String("config", "", "local inference JSON file (explicit flags override its fields)")
 	file := flag.String("episode", "", "absolute path to the immutable episode JSON")
 	input := flag.Bool("enable-input", false, "enable desktop input (an explicit scope narrows permitted operations)")
 	dir := flag.String("out", "", "new private evidence directory outside the checkout")
@@ -123,16 +120,25 @@ func run() (retErr error) {
 	runID := flag.String("run-id", "", "existing Evidence run identifier")
 	reuse := flag.Bool("reuse-identical", false, "reuse the last image prefix only for an identical verified observation in the same epoch")
 	fps := flag.Int("fps", 15, "requested Evidence rate, 1 to 30")
-	check := flag.Bool("check", false, "validate the task and local model metadata without connecting or starting workers")
+	check := flag.Bool("check", false, "validate the task and inference profile without credentials, network or workers")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		return realtime.ErrTask
+	}
+	if *list {
+		var api string
+		flag.Visit(func(f *flag.Flag) {
+			if f.Name == "api" {
+				api = cfg.API
+			}
+		})
+		return listConfig(os.Stdout, params, api)
 	}
 	c, err := load(*file, *input)
 	if err != nil {
 		return err
 	}
-	p, err := qwen4.Inspect(cfg)
+	p, err := resolveInference(flag.CommandLine, *config, cfg)
 	if err != nil {
 		return err
 	}

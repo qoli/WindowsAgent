@@ -56,6 +56,10 @@ def worker_profile(base, exe, pp_layers=0):
     keys = ("arch", "backend", "model_name", "cwd", "tokenizer", "qwen4_mtp",
             "qwen4_mtp_mode", "qwen4_mtp_spec", "args", "env")
     result = {k: base[k] for k in keys}
+    if base.get("vision"):
+        result["vision"] = {k: base["vision"][k] for k in
+                            ("exe", "mmproj", "model", "gpu", "max_tokens", "min_tokens")
+                            if k in base["vision"]}
     if (result["arch"] != "qwen4exp_q4_lite" or result["backend"] != "metal"
             or result["qwen4_mtp_mode"] != "on" or result["qwen4_mtp_spec"] != 4
             or result["env"].get("STRATA_METAL_F16") != "1"

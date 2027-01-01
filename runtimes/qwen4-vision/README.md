@@ -195,6 +195,14 @@ the episode owner's explicit scope and binding checks.
 
 ## Native worker contracts
 
+Go Realtime defaults to the Strata profile’s own GPU reader. The Harness
+converts bottom-up BGRX to RGB, scales to the configured grid with Catmull-Rom
+and streams P6 pixels through a private FIFO beside the feature pipe. Each
+`ENC` returns SVE1 on stdout followed by a matching OK line. The pipes
+are removed at shutdown. The following Q4V1 contract applies to the standalone
+runtime and [opt-in custom vision](../../cmd/realtime-action/README.md#local-vision-selection).
+
+
 `Q4V1` is a private little-endian stream on a local, anonymous Unix
 socket pair inherited as the vision child's stdin and stdout. It has
 no network address, pathname or listening socket. The worker reads
