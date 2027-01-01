@@ -119,7 +119,7 @@ func run() (retErr error) {
 	origin := flag.String("origin", "", "trusted WindowsAgent origin without trailing slash")
 	profile := flag.String("pull-config", "", "absolute Evidence reader TLS profile")
 	runID := flag.String("run-id", "", "existing Evidence run identifier")
-	reuse := flag.Bool("reuse-identical", false, "reuse the last image prefix only for an identical verified observation in the same epoch")
+	reuse := flag.Bool("reuse-identical", true, "share identical Stability encodes and reuse the last verified image in the same epoch (local Qwen4 only)")
 	fps := flag.Int("fps", 15, "requested Evidence rate, 1 to 30")
 	check := flag.Bool("check", false, "validate the task and inference profile without credentials, network or workers")
 	flag.Parse()
@@ -139,9 +139,19 @@ func run() (retErr error) {
 	if err != nil {
 		return err
 	}
-	p, err := resolveInference(flag.CommandLine, *config, cfg, *reuse)
+	// An explicit request must still fail on an unsupported provider.
+	explicitReuse := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "reuse-identical" {
+			explicitReuse = true
+		}
+	})
+	p, err := resolveInference(flag.CommandLine, *config, cfg, explicitReuse && *reuse)
 	if err != nil {
 		return err
+	}
+	if !explicitReuse {
+		*reuse = localOnly(p.Identity().API, realtime.ToolIdentities(p))
 	}
 	out := json.NewEncoder(os.Stdout)
 	if *check {

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/qoli/WindowsAgent/internal/qwen4"
 	"github.com/qoli/WindowsAgent/internal/realtime"
 )
 
@@ -15,7 +16,7 @@ import (
 func resolveTools(base inferenceConfig, path string, reuse bool) (realtime.InferencePlan, error) {
 	tools := base.Tools
 	base.Tools = nil
-	if len(tools) == 0 {
+	if len(tools) == 0 && base.API != "qwen4" {
 		return base.inspect(reuse, false)
 	}
 	order := realtime.InferenceTools()
@@ -49,17 +50,17 @@ func resolveTools(base inferenceConfig, path string, reuse bool) (realtime.Infer
 		return p, nil
 	}
 	_, customStability := tools[realtime.Stability]
-	root, err := inspect(base, customStability)
+	root, err := inspect(base, customStability || base.API == "qwen4")
 	if err != nil {
 		return nil, err
 	}
 	resolved := make(map[realtime.Stage]realtime.InferencePlan)
 	for _, stage := range order {
 		raw, ok := tools[stage]
-		if !ok {
+		if !ok && (stage != realtime.Stability || base.API != "qwen4") {
 			continue
 		}
-		c, err := toolConfig(base, raw, path, files)
+		c, err := stageConfig(stage, base, raw, path, files)
 		if err == nil {
 			resolved[stage], err = inspect(c, stage != realtime.Stability)
 		}
@@ -70,12 +71,13 @@ func resolveTools(base inferenceConfig, path string, reuse bool) (realtime.Infer
 	return realtime.WithTools(root, resolved)
 }
 
-func toolConfig(base inferenceConfig, raw json.RawMessage, path string, files map[string]inferenceConfig) (inferenceConfig, error) {
+func stageConfig(stage realtime.Stage, base inferenceConfig, raw json.RawMessage, path string, files map[string]inferenceConfig) (inferenceConfig, error) {
 	var patch map[string]json.RawMessage
-	if json.Unmarshal(raw, &patch) != nil || len(patch) == 0 || patch["tools"] != nil {
+	if raw != nil && (json.Unmarshal(raw, &patch) != nil || len(patch) == 0 || patch["tools"] != nil) {
 		return inferenceConfig{}, invalidProfile
 	}
-	if name, ok := patch["profile"]; ok {
+	name, referenced := patch["profile"]
+	if referenced {
 		var file string
 		if json.Unmarshal(name, &file) != nil || file == "" {
 			return inferenceConfig{}, errors.New("invalid tool profile path")
@@ -97,15 +99,34 @@ func toolConfig(base inferenceConfig, raw json.RawMessage, path string, files ma
 			if selected.Tools != nil {
 				return inferenceConfig{}, errors.New("a referenced profile cannot contain tools")
 			}
-			selected.defaults()
 			files[file] = selected
 		}
 		base = selected
 		delete(patch, "profile")
 	}
 	var change struct{ API, Model, Endpoint string }
-	if json.Unmarshal(raw, &change) != nil {
+	if raw != nil && json.Unmarshal(raw, &change) != nil {
 		return inferenceConfig{}, invalidProfile
+	}
+	// A referenced profile has its own explicit dimensions. Apply stage
+	// defaults to a copy so the same file can also serve other tools.
+	api := change.API
+	if api == "" {
+		api = base.API
+	}
+	if stage == realtime.Stability && api == "qwen4" {
+		if !referenced || base.Width == 0 {
+			base.Width = 512
+		}
+		if !referenced || base.Height == 0 {
+			base.Height = 288
+		}
+	}
+	if referenced {
+		base.defaults()
+	}
+	if raw == nil {
+		return base, nil
 	}
 	if change.API != "" && change.API != base.API {
 		// A new protocol must explicitly select its model. Never copy a key,
@@ -146,4 +167,16 @@ func toolConfig(base inferenceConfig, raw json.RawMessage, path string, files ma
 		return inferenceConfig{}, invalidProfile
 	}
 	return c, nil
+}
+
+func localOnly(api string, tools map[realtime.Stage]qwen4.Identity) bool {
+	if api != "qwen4" {
+		return false
+	}
+	for _, tool := range tools {
+		if tool.API != "qwen4" {
+			return false
+		}
+	}
+	return true
 }

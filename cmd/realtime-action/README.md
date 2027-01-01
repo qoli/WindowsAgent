@@ -80,7 +80,7 @@ without opening a profile, reading credentials or running an episode.
 | `api` | `--api` | `qwen4` (default), `openai-realtime` (WebSocket), `openai-responses` (HTTPS), or `openai-chat-completions` (Chat Completions) |
 | `model` | `--model` | Absolute local checkpoint directory or remote model ID |
 | `reasoningEffort` | `--reasoning-effort` | Local Qwen4 always uses `off`. Realtime and Responses require a value. Omit for Chat Completions to leave the provider default intact. |
-| `width`, `height` | `--width`, `--height` | Full frame sent to inference, default 960 × 544. Input dispatch still uses native coordinates. |
+| `width`, `height` | `--width`, `--height` | Base full frame, default 960 × 544. Local Qwen4 Stability defaults to 512 × 288. Input dispatch still uses native coordinates. |
 | `strataProfile` | `--strata-profile` | Required local Qwen4 profile. Default vision uses its `vision` block. |
 | `customVision` | `--custom-vision` | Qwen4 only. Defaults to false. Use `--custom-vision=false` to override true in JSON. |
 | `vision` | `--vision` | Absolute MLX executable path. Only required and used when custom vision is enabled. |
@@ -98,8 +98,8 @@ without opening a profile, reading credentials or running an episode.
 ### Per-tool inference
 
 Each inference tool can select a different API, model, image size, effort,
-output budget, timeout and supported sampling options. Omit `tools` to keep
-the single-profile behavior. For example, given a local Qwen4 profile
+output budget, timeout and supported sampling options. Without `tools`, local Qwen4 uses a smaller
+grid for Stability and the base settings for all other tools. For example, given a local Qwen4 profile
 beside this file, use local Stability and two remote APIs for the other steps.
 
 ```json
@@ -343,18 +343,31 @@ owner makes the local connect request. In dial mode the Harness connects.
 The episode owns only its reader lease. Requested rates are 1–30 fps,
 independent of the 1 Hz event tap. Samples can be replaced before use.
 Neither configuration nor requested fps guarantees inference throughput.
-The default vision size is 960×544, with 510 visual tokens on local Qwen4. Guards, saved
-evidence and input coordinates use the full native primary display.
+Local Qwen4 Stability defaults to 512×288 per frame (576 visual tokens
+across four images). Other stages retain the base grid, normally 960×544.
+Guards, saved evidence and input coordinates use the full native primary display.
+Set `tools.stability.width` and `tools.stability.height` to override this grid.
+For example, to share the default Observe worker, use:
+
+```json
+{ "tools": { "stability": { "width": 960, "height": 544 } } }
+```
+
+Different grids start separate workers. The first request on another grid
+encodes the pinned native frame at that grid's own resolution.
 
 ### Repeated frames
 
-The following optimization is local to Qwen4. The default is to encode every new decision frame. To enable
-[exact image reuse](../../runtimes/qwen4-vision/README.md#prefix-reuse-and-interruption),
-add `--reuse-identical` to the check and run commands. Both the check
+Local Qwen4 episodes enable
+[exact image reuse](../../runtimes/qwen4-vision/README.md#prefix-reuse-and-interruption)
+by default. Use `--reuse-identical=false` to disable it. Remote and mixed
+profiles keep reuse off and reject explicit enablement. Both the check
 result and `manifest.json` report `reuseIdentical`. The Stability request on a
 matching fourth frame records `reusedImageSequence` in `events.jsonl`.
-The first three frames still require vision work. Stability reuses no
-language prefix. Observe uses the fourth frame's resident features.
+Within a window, frames with identical digests and native bytes share
+one vision encode. Stability still receives four ordered image records
+and reuses no language prefix. Observe uses the fourth frame's resident
+features when it shares Stability's worker.
 This option never reuses a previous answer or bypasses a capture barrier.
 The full native image must match even inside a decorative motion region.
 

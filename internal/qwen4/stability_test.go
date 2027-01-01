@@ -91,3 +91,35 @@ func TestStabilityPromptHasFourOrderedVisionBlocks(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestStabilityReuseOnlyExactMatches(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		s, engine, window := stabilityFixture(t)
+		s.reuseIdentical = enabled
+		engine.text = "READY"
+		for _, i := range []int{0, 2} {
+			copy(window[i].Pixels, window[3].Pixels)
+			window[i].SHA256 = window[3].SHA256
+		}
+		window[1].SHA256 = window[3].SHA256 // equal digest alone is insufficient
+		if _, err := s.AskStability(context.Background(), window, "steady?", 12); err != nil {
+			t.Fatal(err)
+		}
+		st := engine.calls[0].stability
+		want := [3]int{}
+		if enabled {
+			want = [3]int{3, 0, 3}
+		}
+		if st.duplicateOf != want {
+			t.Fatal(st.duplicateOf)
+		}
+	}
+}
+
+func TestStabilityResidentFourthSuppliesAllMatchingRecords(t *testing.T) {
+	n := Native{features: []byte{7, 8}}
+	g := generation{stability: &stabilityInput{duplicateOf: [3]int{3, 3, 3}}, features: make([]byte, 8)}
+	if err := n.encodeStability(g); err != nil || !slices.Equal(g.features, []byte{7, 8, 7, 8, 7, 8, 7, 8}) {
+		t.Fatal(err, g.features)
+	}
+}

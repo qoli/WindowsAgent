@@ -134,14 +134,18 @@ An answer is evidence for the episode runner. It grants no input authority.
 The [Go stream](../../internal/qwen4/stream.go) separates the Evidence
 pull loop from the decision owner. The episode samples the latest slot
 immediately before Stability. Its four references appear in `stabilityFrames`.
-Every branch records the fourth frame's sequence, digest and epoch. Observe and Locate share an image checkpoint for the
+Every branch records the fourth frame's sequence, digest and epoch.
+Local Qwen4 Stability defaults to 512 × 288, independent of the base grid.
+Observe and Locate on the same worker share an image checkpoint for the
 current frame. Decide shares a text checkpoint across turns. Both paths
 use the same current visual features. Checkpoint eviction can increase
 prefill work without changing the history sent to the model.
 The [session](../../internal/realtime/session.go) calls the worker directly.
 STOP and binding revocation remain independent of frame publication.
 
-With `--reuse-identical`, a later verified frame can reuse the last image's
+With `--reuse-identical` (on by default for all-local Qwen4 episodes),
+byte-identical frames in a Stability window share one encode while retaining
+four ordered image records. A later verified frame can reuse the last image's
 features and image-only prefix if the complete native digest, geometry,
 reader and foreground binding still match. The episode checks the source
 against the last model read, independently of any intervening dispatch

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/qoli/WindowsAgent/internal/qwen4"
 	"github.com/qoli/WindowsAgent/internal/realtime"
 )
 
@@ -112,5 +113,67 @@ func TestRejectInvalidTools(t *testing.T) {
 	}
 	if _, err := parseProfile(t, base+`{"locate":{"width":-1}}}`); err == nil || !strings.Contains(err.Error(), "tools.locate") {
 		t.Fatal(err)
+	}
+}
+
+func TestLocalStabilityDefaults(t *testing.T) {
+	var base inferenceConfig
+	base.flags(flag.NewFlagSet("local", flag.ContinueOnError))
+	base.Model = "fixture"
+	for _, tc := range []struct {
+		raw  string
+		w, h int
+	}{
+		{"", 512, 288},
+		{`{"maxOutputTokens":128}`, 512, 288},
+		{`{"width":640}`, 640, 288},
+		{`{"width":960,"height":544}`, 960, 544},
+	} {
+		var patch json.RawMessage
+		if tc.raw != "" {
+			patch = json.RawMessage(tc.raw)
+		}
+		c, err := stageConfig(realtime.Stability, base, patch, "", nil)
+		if err != nil || c.Width != tc.w || c.Height != tc.h {
+			t.Fatalf("%s: %d × %d, %v", tc.raw, c.Width, c.Height, err)
+		}
+	}
+	for _, stage := range realtime.InferenceTools() {
+		if stage == realtime.Stability {
+			continue
+		}
+		c, err := stageConfig(stage, base, json.RawMessage(`{"maxOutputTokens":128}`), "", nil)
+		if err != nil || c.Width != 960 || c.Height != 544 {
+			t.Fatal(stage, c.Width, c.Height, err)
+		}
+	}
+}
+
+func TestDefaultReuseRequiresOnlyLocalTools(t *testing.T) {
+	tools := map[realtime.Stage]qwen4.Identity{realtime.Stability: {API: "qwen4"}}
+	if !localOnly("qwen4", tools) || localOnly("openai-responses", nil) {
+		t.Fatal("wrong default reuse")
+	}
+	tools[realtime.Locate] = qwen4.Identity{API: "openai-responses"}
+	if localOnly("qwen4", tools) {
+		t.Fatal("mixed plans cannot reuse images")
+	}
+}
+
+func TestReferencedGridDefaultsAreStageLocal(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "profile.json")
+	if err := os.WriteFile(path, []byte(`{"api":"qwen4","model":"fixture"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]inferenceConfig{}
+	for _, stage := range []realtime.Stage{realtime.Stability, realtime.Observe} {
+		c, err := stageConfig(stage, inferenceConfig{}, json.RawMessage(`{"profile":"profile.json"}`), path, files)
+		w, h := 960, 544
+		if stage == realtime.Stability {
+			w, h = 512, 288
+		}
+		if err != nil || c.Width != w || c.Height != h {
+			t.Fatal(stage, c.Width, c.Height, err)
+		}
 	}
 }

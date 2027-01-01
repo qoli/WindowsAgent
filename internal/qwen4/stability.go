@@ -1,6 +1,7 @@
 package qwen4
 
 import (
+	"bytes"
 	"context"
 	"slices"
 
@@ -14,8 +15,10 @@ const StabilityFrames = 4
 type StabilityWindow [StabilityFrames]*evidencereader.Sample
 
 type stabilityInput struct {
-	earlier  [StabilityFrames - 1]*observation
-	visionMS float64
+	earlier [StabilityFrames - 1]*observation
+	// A nonzero index points to the last byte-identical frame in this window.
+	duplicateOf [StabilityFrames - 1]int
+	visionMS    float64
 }
 
 // AskStability is one independent multi-image question. It participates in
@@ -50,6 +53,16 @@ func (s *Stream) AskStability(ctx context.Context, frames StabilityWindow, promp
 			window.earlier[i] = o
 		}
 	}
+	if s.reuseIdentical {
+		for i := range window.earlier {
+			for j := len(frames) - 1; j > i; j-- {
+				if frames[i].SHA256 == frames[j].SHA256 && bytes.Equal(frames[i].Pixels, frames[j].Pixels) {
+					window.duplicateOf[i] = j
+					break
+				}
+			}
+		}
+	}
 	return s.ask(ctx, branch{prompt: prompt, limit: limit, independent: true, stability: window})
 }
 
@@ -73,6 +86,9 @@ func (t *tokenizer) stabilityPrompt(text string, limit int) ([]int, error) {
 func (n *Native) encodeStability(g generation) error {
 	size := len(n.features)
 	for i, o := range g.stability.earlier {
+		if g.stability.duplicateOf[i] != 0 {
+			continue
+		}
 		if err := n.visionRecord(o.Width, o.Height, o.pixels, g.features[i*size:(i+1)*size]); err != nil {
 			return err
 		}
@@ -82,6 +98,13 @@ func (n *Native) encodeStability(g generation) error {
 			return err
 		}
 	}
+	// Keep all four records and keys, including when the fourth record
+	// was already resident from the previous verified observation.
 	copy(g.features[(StabilityFrames-1)*size:], n.features)
+	for i, j := range g.stability.duplicateOf {
+		if j != 0 {
+			copy(g.features[i*size:(i+1)*size], g.features[j*size:(j+1)*size])
+		}
+	}
 	return nil
 }

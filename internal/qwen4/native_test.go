@@ -602,3 +602,32 @@ func TestNativeFullContextGeneration(t *testing.T) {
 	}
 	t.Logf("prompt=%d generated=%d finish=%s", a.Prompt, a.Tokens, a.Finish)
 }
+
+func TestNativeStabilityMixedDuplicates(t *testing.T) {
+	s, engine, window := stabilityFixture(t)
+	s.reuseIdentical = true
+	// A B A B must retain four ordered records and leave B resident.
+	copy(window[0].Pixels, window[2].Pixels)
+	copy(window[1].Pixels, window[3].Pixels)
+	if _, err := s.AskStability(context.Background(), window, "steady?", 12); err != nil {
+		t.Fatal(err)
+	}
+	b := engine.calls[0]
+	if b.stability.duplicateOf != [3]int{2, 3, 0} {
+		t.Fatal(b.stability.duplicateOf)
+	}
+	n := simulated(t, "language")
+	size := len(n.features)
+	g := generation{stability: b.stability, image: b.image, features: make([]byte, StabilityFrames*size)}
+	if err := n.encodeStability(g); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []byte{2, 3, 2, 3} {
+		if got := g.features[i*size+20]; got != want {
+			t.Fatalf("record %d: got %d, want %d", i, got, want)
+		}
+	}
+	if !bytes.Equal(n.features, g.features[3*size:]) {
+		t.Fatal("fourth frame not resident")
+	}
+}
