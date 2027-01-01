@@ -244,6 +244,9 @@ func runConversation(t *testing.T, ctx context.Context, srv *Server, index *atom
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := sess.SetLocators([]string{"locate-vlm"}, nil); err != nil {
+		t.Fatal(err)
+	}
 	var last uint64
 	var prior realtime.FrameRef
 	var decisionPin int

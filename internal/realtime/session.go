@@ -12,6 +12,7 @@ import (
 
 	"github.com/qoli/WindowsAgent/internal/evidencepull"
 	"github.com/qoli/WindowsAgent/internal/evidencereader"
+	"github.com/qoli/WindowsAgent/internal/locator"
 	"github.com/qoli/WindowsAgent/internal/qwen4"
 )
 
@@ -94,8 +95,9 @@ type TokenBudget struct {
 }
 
 type Turn struct {
-	StabilityFrames []FrameRef    `json:"stabilityFrames,omitempty"`
-	Budgets         []TokenBudget `json:"tokenBudgets,omitempty"`
+	Locations       []Localization `json:"locations,omitempty"`
+	StabilityFrames []FrameRef     `json:"stabilityFrames,omitempty"`
+	Budgets         []TokenBudget  `json:"tokenBudgets,omitempty"`
 	Proposal
 	Reading  string                 `json:"reading"`
 	Branches []Inference            `json:"branches"`
@@ -119,6 +121,8 @@ type Boundary func(context.Context, Stage, *evidencereader.Sample, Proposal) err
 // One owner advances the session. Input execution is asynchronous and
 // there is no queue of decisions or tool requests.
 type Session struct {
+	locators                locator.Tools
+	detector                Detector
 	tools                   map[Stage]qwen4.Identity
 	maxTokens               int
 	feedback                string
@@ -192,9 +196,10 @@ func (s *Session) pin(p *evidencereader.Sample) error {
 
 var literalTextCommand = regexp.MustCompile(`(?i)\bTEXT\b`)
 
-// Only model replies rejected before dispatch are eligible for replanning.
+// Model rejections and localization misses can replan before dispatch.
 func invalidAnswer(err error) bool {
-	return err == qwen4.ErrOutput || err == ErrOutput || err == ErrPoint
+	var miss locator.Miss
+	return errors.As(err, &miss) || err == locator.ErrDisabled || err == locator.ErrRequest || err == qwen4.ErrOutput || err == ErrOutput || err == ErrPoint
 }
 
 // Next asks Stability about four fresh captures. WAIT ends the turn before
@@ -466,26 +471,22 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	if err = boundary(Decide); err != nil {
 		return t, err
 	}
-	if t.Op.Pointer() {
-		type endpoint struct {
-			target string
-			point  *Point
+	endpoints, e := requests(s.locators, t.Decision)
+	if e != nil {
+		return t, e
+	}
+	for i, r := range endpoints {
+		point, e := s.localize(ctx, &t, r, ask)
+		if e != nil {
+			return t, e
 		}
-		ends := []endpoint{{t.Target, &t.Point}}
-		if t.Op == Drag {
-			ends = append(ends, endpoint{t.Destination, &t.To})
+		if i == 0 {
+			t.Point = point
+		} else {
+			t.To = point
 		}
-		for _, end := range ends {
-			coords, e := ask(Locate, s.task.locatePrompt(end.target))
-			if e != nil {
-				return t, e
-			}
-			if *end.point, err = parseLocatePoint(coords, p.Width, p.Height); err != nil {
-				return t, err
-			}
-			if err = boundary(Locate); err != nil {
-				return t, err
-			}
+		if err = boundary(Locate); err != nil {
+			return t, err
 		}
 	}
 	copy := t

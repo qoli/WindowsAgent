@@ -130,6 +130,8 @@ func liveEpisodeFixture(t *testing.T, answers ...string) (*episode, *fakeLive, *
 	if err != nil {
 		t.Fatal(err)
 	}
+	// This fixture replays the explicit VLM-only protocol.
+	s.locators = []string{"locate-vlm"}
 	h := &fixtureHost{}
 	return &episode{config: c, session: s, stream: stream, host: h, log: j, result: &Assessment{}}, stream, h
 }

@@ -174,3 +174,28 @@ func TestStagePromptFields(t *testing.T) {
 		}
 	}
 }
+
+func TestEpisodeLocators(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "episode.json")
+	for _, tc := range []struct {
+		extra string
+		want  string
+	}{
+		{"", "locate-text,locate-object"},
+		{`,"locators":["locate-object"]`, "locate-object"},
+		{`,"locators":["locate-vlm"]`, "locate-vlm"},
+		{`,"locators":[]`, ""},
+		{`,"locators":null`, ""},
+		{`,"locators":["locate-text","locate-text"]`, ""},
+		{`,"locators":["bad"]`, ""},
+	} {
+		data := `{"task":{"goal":"read","guide":"read the screen","condition":"read"}` + tc.extra + "}"
+		if err := os.WriteFile(file, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := load(file, true)
+		if (err != nil) != (tc.want == "") || err == nil && strings.Join(c.Locators.Effective(), ",") != tc.want {
+			t.Fatal(tc, err, c)
+		}
+	}
+}

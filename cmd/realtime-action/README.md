@@ -3,7 +3,7 @@
 `realtime-action` is the Go Harness entry point for
 [Realtime Action](../../docs/design/realtime-action.md).
 Local Qwen4 Streaming is the default. A trusted launcher may explicitly
-select a remote API for the whole episode. The selected model reads the unmarked screen, proposes operations, chooses points,
+select a remote API for the whole episode. The selected model reads the unmarked screen, proposes operations, selects localization tools,
 checks their effects and judges the final condition. The Windows service
 owns Windows capture and literal input. A [local device](device-protocol.md)
 can provide frames and pointer input over a Unix socket independently of Windows.
@@ -64,7 +64,7 @@ frame selection, built-in output instructions and input permissions.
 
 Stability sees `stabilityPrompt` after the shared guide and before its
 four-frame check. Decide sees `decidePrompt` in its fixed prefix between
-the guide and the completion condition. Locate sees `locatePrompt` before
+the guide and the completion condition. Only `locate-vlm` sees `locatePrompt` before
 each individual target and its coordinate instructions. Omitting these
 three fields preserves the existing prompts.
 
@@ -435,10 +435,65 @@ The full native image must match even inside a decorative motion region.
 
 ## Pointer targets
 
-Decide describes each target in a short phrase using the exact
-label or object name, color, rough screen position and relation to a nearby
-landmark when visible. Each drag endpoint needs its own description.
-Locate receives the same image, one description and any `task.locatePrompt`. The model returns
+The optional top-level **episode** field `"locators":["locate-text","locate-object"]`
+lists enabled tools. This is also the default. Decide sees only enabled
+tools. An empty list, unknown names and duplicates are invalid. To opt in
+to the VLM, append `"locate-vlm"`. Its model and provider follow the
+inference profile's `tools.locate` settings, inheriting the base profile
+(local Qwen4 by default). A profile alone does not enable it. Normal checks
+skip the disabled VLM profile. Full configuration checks still validate it.
+
+Decide supplies one JSON object per endpoint, including each side of a drag.
+
+```text
+CLICK {"tool":"locate-text","text":"Settings","roi":[2,4]}
+MOVE {"tool":"locate-object","object":"blue gem","roi":[1,1,4,6],"container":"left panel","relation":["TOP","LEFT"]}
+DRAG {"tool":"locate-object","object":"red tile"} | {"tool":"locate-text","text":"Archive","roi":[6,2]}
+RIGHT {"tool":"locate-vlm","target":"small red icon below the title"}
+```
+
+The last command needs explicit VLM authorization. The VLM-only list
+`["locate-vlm"]` also supports the old plain-description grammar. Use
+`realtime-action-preview --locators locate-text,locate-object` to preview
+the same selection. `--stage locate` previews only the VLM prompt.
+
+- Both local tools accept an optional `roi` on a coarse **8×8** screen grid. Columns and rows start at 1
+  in the top left. These indices never supply dispatch coordinates.
+- Text needs an exact label. Without `roi`, OCR reads the full frame.
+  For `[column,row]`, Go pads by one eighth
+  of a cell on each edge. The pinned PP-OCRv6 small CPU reader checks
+  confidence, uniqueness and clipping, expanding on misses on the same frame.
+- Decide can describe a visual object and optionally its `container`.
+  SAM 3 searches the entire pinned image separately for each phrase.
+  An object `roi` can be a cell `[column,row]` or an inclusive rectangle
+  `[left,top,right,bottom]`. Go filters by center after detection, without
+  padding or cropping. Missing or malformed object ROIs are ignored.
+  With both fields, centers must lie inside both regions. With neither,
+  the full image participates in ranking. When given a container, Go
+  selects its highest-scoring box above 0.30 and keeps objects whose
+  centers lie inside it. Missing containers return `CONTAINER_NOT_FOUND`
+  and no matching objects return `OBJECT_NOT_FOUND`. Go chooses the
+  highest remaining object score above 0.30 unless Decide
+  requests one or two perpendicular directions. For two directions it
+  groups the extreme row or column within half the median object extent,
+  then uses the second direction. Go returns the native box center.
+- Local detectors run lazily over private pipes. Start in the checkout or
+  pass `--locator-root` with its absolute path. Use `--ocr-python` with
+  [PP-OCR dependencies](../../tools/realtime_action/requirements-ppocr.txt)
+  and `--ppocr-bundle` for the pinned files (default
+  `~/.cache/windowsagent/realtime`). Use `--sam-python` with MLX,
+  mlx-vlm SAM 3 support and Transformers on Apple Silicon. Set
+  `--sam-model` to a local BF16 snapshot or install the pinned
+  mlx-community/sam3-bf16 snapshot in the local HF cache. Both interpreters
+  default to `python3`. No model downloads occur. Offline profile checks
+  do not load detector dependencies.
+- Domain misses discard the proposal and pass the error to the next
+  Decide. Worker and protocol failures end the episode. No tool is
+  substituted. The turn journal records endpoint requests, viewport
+  attempts, candidates, points, timing and failures under `locations`.
+
+For `locate-vlm`, the worker receives the pinned image, one description
+and any `task.locatePrompt`. The model returns
 `X,Y` from 0 to 999 inclusive, left to right and top to bottom. If the model
 adds an explanation, Locate accepts a single coordinate pair at the end
 of the final paragraph, including parenthesized or Markdown-formatted
@@ -501,11 +556,11 @@ are independent examples for that scope.
 
 | Model reply | Authorized effect |
 | --- | --- |
-| `CLICK blue Start button` or `RIGHT selected row` | Locate a target and click it within the pointer grant |
-| `MOVE blank left margin` | Move the pointer without pressing a button |
-| `DRAG blue tile \| empty top slot` | Locate both endpoints and drag once with the left button |
-| `CLICK Key_LeftShift selected item` | Locate the item and hold the named key through one left click |
-| `RIGHT Key_LeftControl+Key_LeftShift selected item` | Hold both keys in order through one right click, then release them in reverse |
+| `CLICK {"tool":"locate-text","text":"Start","roi":[1,8]}` or `RIGHT {"tool":"locate-object","object":"selected row"}` | Locate a target and click it within the pointer grant |
+| `MOVE {"tool":"locate-object","object":"blue tile"}` | Move the pointer without pressing a button |
+| `DRAG {"tool":"locate-object","object":"blue tile"} \| {"tool":"locate-object","object":"empty slot"}` | Locate both endpoints and drag once with the left button |
+| `CLICK Key_LeftShift {"tool":"locate-object","object":"selected item"}` | Locate the item and hold the named key through one left click |
+| `RIGHT Key_LeftControl+Key_LeftShift {"tool":"locate-object","object":"selected item"}` | Hold both keys in order through one right click, then release them in reverse |
 | `PRESS Key_Backspace` | Tap one named key for 60 ms |
 | `CHORD Key_LeftShift Key_A` | Press the exact ordered combination for 60 ms, release in reverse |
 | `HOLD 500 Key_W` | Hold the specified keys for the requested integer milliseconds |
@@ -726,7 +781,7 @@ all supplied stage prompts. The Stability preview prints the internal instructio
 shared guide together. The Go stream sends that prompt with four images.
 For subsequent single-image requests, use only
 the newest image. Add the Observe answer as `reading` for Decide. To
-preview a pointer location, add the selected description as `target`.
+preview a VLM location prompt, add the selected description as `target`.
 The short form with just `target` and optional `locatePrompt` also works. For a drag, repeat for the destination.
 
 ```sh

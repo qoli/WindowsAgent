@@ -275,7 +275,9 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool) (qwen4.Decisi
 	instructions := scope.inputPolicy(debugDone)
 	instructions += "\nHANDOFF may include a brief reason."
 	if scope.hasPointer() {
-		if s.task.LocatePrompt == "" {
+		if !s.locators.VLMOnly() {
+			instructions += s.locators.Policy()
+		} else if s.task.LocatePrompt == "" {
 			instructions += pointerTargetPolicy
 		} else {
 			instructions += "\nLocate receives one target description at a time with the screenshot and location guidance." + targetDescriptionPolicy

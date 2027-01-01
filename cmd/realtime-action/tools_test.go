@@ -215,3 +215,23 @@ func TestRetiredProfilesRejected(t *testing.T) {
 		}
 	}
 }
+
+func TestDisabledVLMDoesNotResolveProfile(t *testing.T) {
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	var c inferenceConfig
+	params := c.flags(fs)
+	file := filepath.Join(t.TempDir(), "inference.json")
+	if err := os.WriteFile(file, []byte(`{"api":"openai-responses","model":"fixture","reasoningEffort":"none","tools":{"locate":{"profile":"missing.json"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r, e := resolveActive(fs, file, params, false, false, false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if got := realtime.ToolIdentities(r.plan); len(got) != 3 || got[realtime.Locate].Model != "" || r.Fields["tools.locate"] != nil {
+		t.Fatal(got)
+	}
+	if _, e = resolveActive(fs, file, params, false, false, true); e == nil {
+		t.Fatal("missing VLM profile ignored while enabled")
+	}
+}

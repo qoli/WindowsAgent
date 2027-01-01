@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/qoli/WindowsAgent/internal/realtime"
 )
@@ -16,14 +17,18 @@ func main() {
 	stage := flag.String("stage", "decide", "render stability, observe, decide or locate")
 	debug := flag.Bool("debug-done", false, "require a brief visible reason on the DONE line")
 	reply := flag.Bool("reply", false, "parse a raw model reply from stdin instead of rendering a task JSON")
+	locators := flag.String("locators", "", "comma-separated enabled locator names")
 	flag.Parse()
-	if err := run(os.Stdin, os.Stdout, realtime.Stage(*stage), *debug, *reply); err != nil {
+	if err := previewWithTools(os.Stdin, os.Stdout, realtime.Stage(*stage), *debug, *reply, *locators); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
 func run(in io.Reader, out io.Writer, stage realtime.Stage, debug, reply bool) error {
+	return previewWithTools(in, out, stage, debug, reply, "")
+}
+func previewWithTools(in io.Reader, out io.Writer, stage realtime.Stage, debug, reply bool, tools string) error {
 	data, err := io.ReadAll(in)
 	if err != nil {
 		return err
@@ -32,6 +37,9 @@ func run(in io.Reader, out io.Writer, stage realtime.Stage, debug, reply bool) e
 		return fmt.Errorf("--reply and --debug-done require --stage decide")
 	}
 	preview := realtime.DecisionPreview{Stage: stage, DebugDone: debug}
+	if tools != "" {
+		preview.Locators = strings.Split(tools, ",")
+	}
 	if reply {
 		d, err := preview.Parse(string(data))
 		if err != nil {

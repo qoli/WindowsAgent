@@ -171,7 +171,7 @@ func TestNativeQwen4Episode(t *testing.T) {
 			connected := make(chan int, 1)
 			runtime := realtime.Runtime{Plan: acceptancePlan(t), Device: realtime.WindowsDevice{Peer: acceptancePeer(t, srv), Origin: panelHTTP(t, index, onState)}, RunID: "evr_test", FPS: 15, Stderr: os.Stderr,
 				Listening: func() { go func() { connected <- local(srv, "POST", "/v1/evidence/runs/evr_test/connect").Code }() }}
-			cfg := realtime.Config{Task: task, Scope: realtime.Scope{Operations: []realtime.Operation{realtime.Click, realtime.Right},
+			cfg := realtime.Config{Locators: []string{"locate-vlm"}, Task: task, Scope: realtime.Scope{Operations: []realtime.Operation{realtime.Click, realtime.Right},
 				Region: &realtime.Rect{Left: 740, Top: 512, Right: 1820, Bottom: 928}},
 				Limits: realtime.Limits{Actions: 2, Decisions: 6, Repeat: 1, Seconds: 50, MaxAgeMS: 1700}}
 			if verdict == "NO" {

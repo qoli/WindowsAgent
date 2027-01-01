@@ -1,0 +1,137 @@
+package locator
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestRequests(t *testing.T) {
+	for _, s := range []string{
+		`{"tool":"locate-text","text":"hello","roi":[9,1]}`,
+		`{"tool":"locate-text","text":"hello","roi":[1,1,1]}`,
+		`{"tool":"locate-text","text":"hello","poi":[1,1]}`,
+		`{"tool":"locate-object","object":"x","object":"y"}`,
+		`{"tool":"locate-object","object":"x","relation":["RIGHT","LEFT"]}`,
+		`{"tool":"locate-object","object":"x","text":"hello"}`,
+		`{"tool":"locate-vlm","target":"x"}`,
+	} {
+		if _, err := Tools(nil).Parse(s); err == nil {
+			t.Fatal(s)
+		}
+	}
+	for _, tools := range []Tools{{}, {"other"}, {Text, Text}} {
+		if tools.Validate() == nil {
+			t.Fatal(tools)
+		}
+	}
+}
+func TestGeometry(t *testing.T) {
+	r := Request{Tool: Object, Relation: []string{"TOP", "LEFT"}}
+	v := Result{Boxes: []Box{{[4]float64{0, 0, 4, 4}, .3}, {[4]float64{80, 20, 100, 40}, .98}, {[4]float64{40, 22, 60, 42}, .8}, {[4]float64{0, 60, 20, 80}, .99}}}
+	if x, y, e := r.Center(v, 100, 100); e != nil || x != 50 || y != 32 {
+		t.Fatal(x, y, e)
+	}
+	if _, _, e := r.Center(Result{}, 100, 100); e != Miss("OBJECT_NOT_FOUND") {
+		t.Fatal(e)
+	}
+	if _, _, e := r.Center(v, 99, 99); e != ErrProtocol {
+		t.Fatal(e)
+	}
+}
+
+func TestGrid(t *testing.T) {
+	for _, tc := range []struct {
+		request string
+		want    [4]int
+	}{
+		{`{"tool":"locate-text","text":"Open"}`, [4]int{0, 0, 2560, 1440}},
+		{`{"tool":"locate-text","text":"Open","roi":[1,1]}`, [4]int{0, 0, 360, 202}},
+		{`{"tool":"locate-text","text":"Open","roi":[8,8]}`, [4]int{2200, 1238, 2560, 1440}},
+		{`{"tool":"locate-object","object":"tile"}`, [4]int{0, 0, 2560, 1440}},
+	} {
+		r, e := Tools(nil).Parse(tc.request)
+		if e != nil || r.Viewport(2560, 1440) != tc.want {
+			t.Fatal(r, e, r.Viewport(2560, 1440))
+		}
+	}
+}
+
+func TestObjectIgnoresMalformedROI(t *testing.T) {
+	for _, extra := range []string{"", `,"roi":[1]`, `,"roi":[4,2,3,6]`, `,"roi":[0,999]`, `,"roi":null`, `,"roi":"left"`, `,"roi":{"x":4}`} {
+		r, err := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","relation":["RIGHT"]` + extra + "}")
+		if err != nil || r.ROI != nil || r.Viewport(800, 400) != [4]int{0, 0, 800, 400} {
+			t.Fatal(extra, r, err)
+		}
+		x, y, err := r.Center(Result{Boxes: []Box{{[4]float64{0, 0, 16, 16}, .9}, {[4]float64{750, 350, 790, 390}, .8}}}, 800, 400)
+		if err != nil || x != 770 || y != 370 {
+			t.Fatal(extra, x, y, err)
+		}
+	}
+}
+
+func TestObjectROI(t *testing.T) {
+	if !strings.Contains(Tools{Object}.Policy(), "roi") {
+		t.Fatal("missing ROI")
+	}
+	v := Result{Boxes: []Box{{[4]float64{0, 0, 16, 16}, .92}, {[4]float64{150, 90, 170, 110}, .87}, {[4]float64{710, 370, 750, 390}, .98}}}
+	for _, tc := range []struct {
+		extra string
+		x     int
+	}{
+		{"", 730}, {`,"roi":[1,1]`, 8}, {`,"roi":[1,1,3,6]`, 160}, {`,"roi":[8,8]`, 730},
+	} {
+		r, e := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","relation":["RIGHT"]` + tc.extra + "}")
+		if e != nil || r.Viewport(800, 400) != [4]int{0, 0, 800, 400} {
+			t.Fatal(r, e)
+		}
+		if x, _, err := r.Center(v, 800, 400); err != nil || x != tc.x {
+			t.Fatal(r, x, err)
+		}
+	}
+}
+
+func TestContainerBeforeOrdering(t *testing.T) {
+	r, err := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","container":"left panel","roi":"unused","relation":["RIGHT","TOP"]}`)
+	if err != nil || r.Container != "left panel" || r.ROI != nil {
+		t.Fatal(r, err)
+	}
+	v := Result{Boxes: []Box{
+		{[4]float64{72, 0, 80, 8}, .99},
+		{[4]float64{40, 30, 60, 50}, .8},
+		{[4]float64{40, 60, 60, 80}, .9},
+	}}
+	if _, _, err := r.Center(v, 100, 100); err != Miss("CONTAINER_NOT_FOUND") {
+		t.Fatal(err)
+	}
+	v.Containers = []Box{{[4]float64{70, 0, 100, 100}, .6}, {[4]float64{0, 0, 52, 100}, .8}}
+	if x, y, err := r.Center(v, 100, 100); x != 50 || y != 40 || err != nil {
+		t.Fatal(x, y, err)
+	}
+	v.Containers[1].Bounds[2] = 30
+	if _, _, err := r.Center(v, 100, 100); err != Miss("OBJECT_NOT_FOUND") {
+		t.Fatal(err)
+	}
+	v.Containers[1].Bounds[2] = 110
+	if _, _, err := r.Center(v, 100, 100); err != ErrProtocol {
+		t.Fatal(err)
+	}
+}
+
+func TestObjectROIAndContainerIntersect(t *testing.T) {
+	r, err := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","container":"panel","roi":[2,1,3,4],"relation":["RIGHT"]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := Result{Containers: []Box{{[4]float64{0, 0, 250, 400}, .95}}, Boxes: []Box{
+		{[4]float64{40, 10, 60, 30}, .96},
+		{[4]float64{90, 10, 110, 30}, .8},
+		{[4]float64{260, 10, 280, 30}, .99},
+	}}
+	if x, y, e := r.Center(v, 800, 400); x != 100 || y != 20 || e != nil {
+		t.Fatal(x, y, e)
+	}
+	v.Boxes = append(v.Boxes[:1], v.Boxes[2:]...)
+	if _, _, e := r.Center(v, 800, 400); e != Miss("OBJECT_NOT_FOUND") {
+		t.Fatal(e)
+	}
+}

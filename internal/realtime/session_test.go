@@ -102,6 +102,8 @@ func fixtureSession(t *testing.T, answers ...string) (*Session, *synthetic) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// This fixture replays the explicit VLM-only protocol.
+	s.locators = []string{"locate-vlm"}
 	return s, m
 }
 
@@ -395,7 +397,7 @@ func (m *synthetic) Snapshot() (*evidencereader.Sample, <-chan struct{}, error) 
 
 func TestPointerDescriptionPolicyOnlyInPointerDecisions(t *testing.T) {
 	for _, op := range []Operation{Click, Right, Move, Drag, Press} {
-		s := Session{task: fixtureTask, scope: Scope{Operations: []Operation{op}, FullScreen: true}}
+		s := Session{locators: []string{"locate-vlm"}, task: fixtureTask, scope: Scope{Operations: []Operation{op}, FullScreen: true}}
 		if op == Press {
 			s.scope = keysConfig().Scope
 		}
@@ -500,7 +502,7 @@ func TestStagePromptsStayLocalAndMatchPreview(t *testing.T) {
 	}
 	notes := map[Stage]string{Stability: s.task.StabilityPrompt, Observe: s.task.ObservePrompt, Decide: s.task.DecidePrompt, Locate: s.task.LocatePrompt}
 	for i, stage := range []Stage{Stability, Observe, Decide, Locate, Locate} {
-		p := DecisionPreview{Stage: stage, Reading: tr.Reading, Target: from}
+		p := DecisionPreview{Locators: s.locators, Stage: stage, Reading: tr.Reading, Target: from}
 		if i == 4 {
 			p.Target = to
 		}

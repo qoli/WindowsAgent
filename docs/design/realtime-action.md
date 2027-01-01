@@ -202,14 +202,17 @@ per-stage prompts. Optional multiline prompts apply only to their own stage.
    A short question after the image repeats only the latest operation
    name and asks the model to apply the guide and completion condition.
    It chooses one command.
-   Decide describes each pointer target using its label or name, color,
-   approximate screen position and nearby landmarks when visible. Each
-   drag endpoint stands alone. The host passes these descriptions through
-   unchanged.
-3. **Locate** asks for just the center of one described target in 0–999
-   coordinates. Any `task.locatePrompt` precedes each target request.
-   It receives no guide, history or prior answers. A drag needs
-   two requests, source first. Keyboard and non-input commands skip this stage.
+   Decide selects one enabled [locator](../../cmd/realtime-action/README.md#pointer-targets)
+   per pointer target. Each drag endpoint is independent.
+3. **Locate** validates both requests before running either. By default
+   PP-OCR reads a label near an 8×8 ROI and SAM 3 finds visual objects
+   and optional containers on the full frame. Go filters object centers
+   by the optional grid ROI and container before resolving the requested spatial
+   order and native center. Only explicitly enabled `locate-vlm` uses the
+   `locate` inference profile and `task.locatePrompt` for normalized
+   coordinates. All searches stay on the pinned frame. An unresolved
+   target returns a failure to the next decision without switching tools.
+   Keyboard and non-input commands skip this stage.
 
 History omits location answers and literal TEXT arguments. A bad location
 discards the entire proposal. See [retired tools and profile migration](realtime-action-tools-retired.md).

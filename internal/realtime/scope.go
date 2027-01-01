@@ -7,6 +7,7 @@ import (
 
 	"github.com/qoli/WindowsAgent/internal/evidencepull"
 	"github.com/qoli/WindowsAgent/internal/foreground"
+	"github.com/qoli/WindowsAgent/internal/locator"
 	"github.com/qoli/WindowsAgent/internal/videocapture"
 	"github.com/qoli/WindowsAgent/internal/windowsinput"
 )
@@ -30,6 +31,7 @@ type Rect struct {
 func (r Rect) contains(p Point) bool {
 	return p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom
 }
+
 func (r Rect) valid() bool { return r.Left >= 0 && r.Top >= 0 && r.Right > r.Left && r.Bottom > r.Top }
 
 // DesktopScope exposes the existing literal input adapters to an explicitly
@@ -57,13 +59,17 @@ type Limits struct {
 }
 
 type Config struct {
-	Task           Task   `json:"task"`
-	Scope          Scope  `json:"scope"`
-	Limits         Limits `json:"limits"`
-	DragDurationMS uint32 `json:"dragDurationMs,omitempty"`
+	Locators       locator.Tools `json:"locators,omitempty"`
+	Task           Task          `json:"task"`
+	Scope          Scope         `json:"scope"`
+	Limits         Limits        `json:"limits"`
+	DragDurationMS uint32        `json:"dragDurationMs,omitempty"`
 }
 
 func (c Config) Validate() error {
+	if err := c.Locators.Validate(); err != nil {
+		return err
+	}
 	if err := c.Task.validate(); err != nil {
 		return err
 	}

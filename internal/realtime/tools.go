@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"slices"
 
 	"github.com/qoli/WindowsAgent/internal/qwen4"
@@ -18,10 +19,24 @@ func InferenceTools() []Stage {
 // LivePlan requires a complete mapping. Decide supplies the summary identity
 // for readers that only understand a single model. No implicit worker is added.
 func LivePlan(resolved map[Stage]InferencePlan) (InferencePlan, error) {
-	if len(resolved) != len(InferenceTools()) {
+	return PlanForLocators(resolved, true)
+}
+
+// PlanForLocators excludes the VLM worker entirely when unavailable to Decide.
+func PlanForLocators(resolved map[Stage]InferencePlan, vlm bool) (InferencePlan, error) {
+	stages := InferenceTools()
+	if !vlm {
+		stages = slices.DeleteFunc(stages, func(s Stage) bool { return s == Locate })
+	}
+	for _, stage := range stages {
+		if _, nested := resolved[stage].(*toolPlan); nested || resolved[stage] == nil {
+			return nil, ErrTask
+		}
+	}
+	if len(resolved) != len(stages) {
 		return nil, ErrTask
 	}
-	return WithTools(resolved[Decide], resolved)
+	return &toolPlan{InferencePlan: resolved[Decide], plans: maps.Clone(resolved)}, nil
 }
 
 type toolPlan struct {

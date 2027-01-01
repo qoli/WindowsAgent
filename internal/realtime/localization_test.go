@@ -1,0 +1,100 @@
+package realtime
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/qoli/WindowsAgent/internal/evidencereader"
+	"github.com/qoli/WindowsAgent/internal/locator"
+)
+
+type fakeDetector struct {
+	frames []*evidencereader.Sample
+	result locator.Result
+	err    error
+}
+
+func (f *fakeDetector) Detect(_ context.Context, p *evidencereader.Sample, _ locator.Request) (locator.Result, error) {
+	f.frames = append(f.frames, p)
+	return f.result, f.err
+}
+
+const labelRequest = `{"tool":"locate-text","text":"Help","roi":[1,1]}`
+const iconRequest = `{"tool":"locate-object","object":"blue gem","relation":["TOP","LEFT"]}`
+const visualRequest = `{"tool":"locate-vlm","target":"blue icon"}`
+
+func TestTypedLocatorDrag(t *testing.T) {
+	e, s, _ := liveEpisodeFixture(t, "READY", "labels", "DRAG "+labelRequest+" | "+iconRequest)
+	f := &fakeDetector{result: locator.Result{Boxes: []locator.Box{{Bounds: [4]float64{20, 20, 80, 50}, Score: .9}}}}
+	if err := e.session.SetLocators(nil, f); err != nil {
+		t.Fatal(err)
+	}
+	e.session.scope = DesktopScope()
+	turn, err := e.session.Next(context.Background(), allowBoundary)
+	if err != nil || len(f.frames) != 2 || f.frames[0] != turn.Sample || f.frames[1] != turn.Sample || turn.Point != (Point{50, 35}) || turn.To != turn.Point || len(turn.Locations) != 2 || len(s.prompts) != 3 {
+		t.Fatalf("%+v %v", turn, err)
+	}
+	prompt := s.prompts[2]
+	if strings.Contains(prompt, locator.VLM) || !strings.Contains(prompt, locator.Text) || !strings.Contains(prompt, locator.Object) {
+		t.Fatal(prompt)
+	}
+}
+
+func TestLocatorRejection(t *testing.T) {
+	for _, cmd := range []string{"DRAG " + iconRequest + " | " + visualRequest, "CLICK " + visualRequest, "CLICK plain", "CLICK " + labelRequest} {
+		e, m, h := liveEpisodeFixture(t, "READY", "read", cmd, "READY", "again", "HANDOFF")
+		f := &fakeDetector{result: locator.Result{Miss: "TEXT_NOT_FOUND"}}
+		if err := e.session.SetLocators(nil, f); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.run(context.Background()); err != nil || e.result.Discarded != 1 || len(m.prompts) != 6 || h.calls != 0 || h.preflight != 0 {
+			t.Fatal(err, e.result)
+		}
+		if cmd == "CLICK "+labelRequest {
+			if len(f.frames) != 1 || !strings.Contains(m.prompts[5], "TEXT_NOT_FOUND") {
+				t.Fatal(m.prompts[5])
+			}
+		} else if len(f.frames) > 0 {
+			t.Fatal("detected before validating both targets")
+		}
+	}
+}
+
+func TestLocatorWorkerErrorTerminal(t *testing.T) {
+	e, _, h := liveEpisodeFixture(t, "READY", "read", "CLICK "+iconRequest)
+	fault := errors.New("worker failure")
+	if err := e.session.SetLocators(nil, &fakeDetector{err: fault}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.run(context.Background()); !errors.Is(err, fault) || h.calls != 0 || e.result.Discarded != 0 {
+		t.Fatal(err)
+	}
+}
+
+func TestExplicitVLM(t *testing.T) {
+	e, m, _ := liveEpisodeFixture(t, "READY", "read", "CLICK "+visualRequest, "500,500")
+	if err := e.session.SetLocators(locator.Tools{locator.Text, locator.VLM}, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.session.scope = DesktopScope()
+	turn, err := e.session.Next(context.Background(), allowBoundary)
+	if err != nil || len(m.prompts) != 4 || m.prompts[3] != locatePrompt("blue icon") || !strings.Contains(m.prompts[2], locator.VLM) || strings.Contains(m.prompts[2], locator.Object) || turn.Point != (Point{500, 250}) {
+		t.Fatal(err, m.prompts)
+	}
+}
+
+func TestIgnoreObjectROIWithoutReplanning(t *testing.T) {
+	cmd := `MOVE {"tool":"locate-object","object":"blue tile","roi":[99,0]}`
+	e, m, _ := liveEpisodeFixture(t, "READY", "read", cmd)
+	f := &fakeDetector{result: locator.Result{Boxes: []locator.Box{{Bounds: [4]float64{900, 400, 960, 460}, Score: .97}}}}
+	if err := e.session.SetLocators(nil, f); err != nil {
+		t.Fatal(err)
+	}
+	e.session.scope = DesktopScope()
+	turn, err := e.session.Next(context.Background(), allowBoundary)
+	if err != nil || len(f.frames) != 1 || len(m.prompts) != 3 || len(turn.Locations) != 1 || turn.Locations[0].Request.ROI != nil || turn.Point != (Point{930, 430}) {
+		t.Fatal(err, turn.Point, turn.Locations)
+	}
+}

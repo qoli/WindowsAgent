@@ -121,7 +121,7 @@ func TestToolProfileEpisode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := realtime.Config{Task: realtime.Task{Goal: "Use the panel", Guide: "Which control is visible?\nSelect the fixture button.", Condition: "Test panel changed."}, Scope: realtime.Scope{Operations: []realtime.Operation{realtime.Click}, FullScreen: true}, Limits: realtime.Limits{Actions: 1, Decisions: 2}}
+	cfg := realtime.Config{Locators: []string{"locate-vlm"}, Task: realtime.Task{Goal: "Use the panel", Guide: "Which control is visible?\nSelect the fixture button.", Condition: "Test panel changed."}, Scope: realtime.Scope{Operations: []realtime.Operation{realtime.Click}, FullScreen: true}, Limits: realtime.Limits{Actions: 1, Decisions: 2}}
 	a, err := realtime.Run(ctx, cfg, rt, j)
 	if closeErr := j.Close(); closeErr != nil {
 		t.Fatal(closeErr)

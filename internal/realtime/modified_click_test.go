@@ -97,6 +97,8 @@ func TestModifiedClickSessionPreservesLiteralKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// This fixture replays the explicit VLM-only protocol.
+	s.locators = []string{"locate-vlm"}
 	scope.ModifiedClicks[2].Keys[0] = "Key_LeftControl"
 	tr, err := s.Next(ctx, allowBoundary)
 	if err != nil || len(tr.Branches) != 4 || f.prompts[3] != locatePrompt("label") || tr.Op != Right || strings.Contains(f.prompts[2], "MODCLICK") || !strings.Contains(f.prompts[2], "RIGHT Key_LeftWin+Key_LeftShift") || strings.Contains(f.prompts[2], "Key_LeftControl") {

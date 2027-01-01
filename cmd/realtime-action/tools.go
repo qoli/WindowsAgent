@@ -194,7 +194,14 @@ func (r *resolver) inspect(l layer, stage realtime.Stage) (realtime.InferencePla
 }
 
 func resolveInference(fs *flag.FlagSet, path string, params []parameter, reuse, full bool) (*resolution, error) {
-	result := &resolution{Active: realtime.InferenceTools(), Fields: make(map[string]map[string]fieldInfo), Full: full}
+	return resolveActive(fs, path, params, reuse, full, true)
+}
+func resolveActive(fs *flag.FlagSet, path string, params []parameter, reuse, full, vlm bool) (*resolution, error) {
+	active := realtime.InferenceTools()
+	if !vlm {
+		active = slices.DeleteFunc(active, func(stage realtime.Stage) bool { return stage == realtime.Locate })
+	}
+	result := &resolution{Active: active, Fields: make(map[string]map[string]fieldInfo), Full: full}
 	r := resolver{schema: make(schema), path: path, files: make(map[string]layer), plans: make(map[string]realtime.InferencePlan), report: result}
 	for _, p := range params {
 		r.schema[p.Field] = p
@@ -241,7 +248,11 @@ func resolveInference(fs *flag.FlagSet, path string, params []parameter, reuse, 
 			check("config.base", "", file.base)
 		}
 	}
-	for _, stage := range result.Active {
+	stages := result.Active
+	if full {
+		stages = realtime.InferenceTools()
+	}
+	for _, stage := range stages {
 		name := "tools." + string(stage)
 		stored, override := file.tools[stage], cli.tools[stage]
 		if full && stored != nil && (replace || len(cli.base) > 0 || override != nil) {
@@ -264,7 +275,7 @@ func resolveInference(fs *flag.FlagSet, path string, params []parameter, reuse, 
 			continue
 		}
 		p := check(name, stage, fields)
-		if p != nil {
+		if p != nil && slices.Contains(result.Active, stage) {
 			plans[stage] = p
 			if reuse && p.Identity().API != "qwen4" {
 				reject(name, errors.New("--reuse-identical requires local qwen4 for every live tool"))
@@ -274,6 +285,6 @@ func resolveInference(fs *flag.FlagSet, path string, params []parameter, reuse, 
 	if err = errors.Join(failures...); err != nil {
 		return result, err
 	}
-	result.plan, err = realtime.LivePlan(plans)
+	result.plan, err = realtime.PlanForLocators(plans, vlm)
 	return result, err
 }

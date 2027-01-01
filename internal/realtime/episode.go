@@ -263,6 +263,9 @@ func (e *episode) run(ctx context.Context) error {
 			if n := len(t.Budgets); n > 0 {
 				stage = t.Budgets[n-1].Stage
 			}
+			if len(t.Locations) > 0 {
+				stage = Locate
+			}
 			e.session.feedback = string(stage) + " returned " + err.Error() + ". No input was sent."
 			e.result.Discarded++
 			if logErr := e.log.Record("discard", map[string]any{"proposal": t.ID, "reason": err.Error()}); logErr != nil {

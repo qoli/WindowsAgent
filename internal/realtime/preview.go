@@ -1,9 +1,14 @@
 package realtime
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/qoli/WindowsAgent/internal/locator"
+)
 
 // DecisionPreview is an offline first turn. Its options are never read by Run.
 type DecisionPreview struct {
+	Locators  locator.Tools
 	DebugDone bool
 	Stage     Stage
 	Reading   string
@@ -30,7 +35,10 @@ func (p DecisionPreview) Prompt(task Task) (string, error) {
 	case Observe:
 		return task.observePrompt(), nil
 	case "", Decide:
-		s := Session{task: task, scope: DesktopScope()}
+		if err := p.Locators.Validate(); err != nil {
+			return "", err
+		}
+		s := Session{task: task, scope: DesktopScope(), locators: p.Locators}
 		return s.renderDecisionPrompt(strings.TrimSpace(p.Reading), p.DebugDone)
 	default:
 		return "", ErrTask
@@ -39,5 +47,15 @@ func (p DecisionPreview) Prompt(task Task) (string, error) {
 
 // Parse checks command syntax only. A model's reason is not independent proof.
 func (p DecisionPreview) Parse(text string) (Decision, error) {
-	return parseCommand(text, p.DebugDone)
+	d, err := parseCommand(text, p.DebugDone)
+	if err != nil {
+		return Decision{}, err
+	}
+	if err = p.Locators.Validate(); err != nil {
+		return Decision{}, err
+	}
+	if _, err = requests(p.Locators, d); err != nil {
+		return Decision{}, err
+	}
+	return d, nil
 }

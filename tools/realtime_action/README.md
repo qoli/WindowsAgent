@@ -19,8 +19,9 @@ The [Python CLI](streaming/README.md) is a separate experiment.
    For authorized interaction use `--enable-input` and supply only the task
    by default. Use explicit grants or limits only when the user requires them.
 3. The selected model answers `task.observePrompt`, then chooses one
-   command using that reading and the full guide. Each pointer target gets a
-   separate location request on the same frame. The model checks the effect
+   command using that reading and the full guide. Each pointer target uses an enabled
+   [locator](../../cmd/realtime-action/README.md#pointer-targets) on the same frame.
+   Text and object localization are enabled by default. VLM localization requires opt-in. The model checks the effect
    on a new frame after the receipt. The Go runner accepts `CLICK`, `RIGHT`, `MOVE`, `DRAG`,
    `PRESS`, `CHORD`, `HOLD`, `TEXT`, `WAIT`, `DONE` and `HANDOFF`.
    For a modified click the model names the physical modifiers. One invocation holds them through a left or right click.

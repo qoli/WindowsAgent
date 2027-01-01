@@ -11,6 +11,7 @@ import (
 
 	"github.com/qoli/WindowsAgent/internal/evidencepull"
 	"github.com/qoli/WindowsAgent/internal/evidencereader"
+	"github.com/qoli/WindowsAgent/internal/locator"
 	"github.com/qoli/WindowsAgent/internal/qwen4"
 	"github.com/qoli/WindowsAgent/internal/videocapture"
 )
@@ -22,6 +23,7 @@ type InferencePlan = qwen4.EnginePlan
 
 // Runtime binds one explicit device to a private inference plan.
 type Runtime struct {
+	Locators       locator.Workers
 	EpisodePath    string
 	Plan           InferencePlan
 	Device         Device
@@ -73,6 +75,7 @@ func Run(ctx context.Context, cfg Config, rt Runtime, j *Journal) (Assessment, e
 		cfg.Limits.MaxAgeMS = 5000
 	} // Largest age supported by Evidence.
 	cfg.Scope = fixedScope(cfg.Scope)
+	cfg.Locators = cfg.Locators.Effective()
 	start := time.Now()
 	if cfg.Limits.Seconds > 0 {
 		var cancel context.CancelFunc
@@ -188,6 +191,14 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 	if err != nil {
 		return err
 	}
+	if err = session.SetLocators(cfg.Locators, &rt.Locators); err != nil {
+		return err
+	}
+	defer func() {
+		if e := rt.Locators.Close(); e != nil {
+			retErr = errors.Join(retErr, e)
+		}
+	}()
 	session.maxTokens = limit
 	session.tools = tools
 	e := episode{config: cfg, session: session, stream: live, host: device.Input, log: j, result: a}

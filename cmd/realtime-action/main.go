@@ -113,6 +113,11 @@ func load(path string, input bool) (realtime.Config, error) {
 
 func run() (retErr error) {
 	var cfg inferenceConfig
+	ocrPython := flag.String("ocr-python", "python3", "PP-OCR Python executable")
+	samPython := flag.String("sam-python", "python3", "MLX SAM 3 Python executable")
+	bundle := flag.String("ppocr-bundle", "", "local PP-OCRv6 small directory")
+	samModel := flag.String("sam-model", "", "local SAM 3 BF16 snapshot directory")
+	root := flag.String("locator-root", "", "checkout root for Python modules (default current directory)")
 	params := cfg.flags(flag.CommandLine)
 	list := flag.Bool("list-config", false, "list all profile fields as JSON, filter with --api (no episode or credentials needed)")
 	config := flag.String("config", "", "local inference JSON file (explicit flags override its fields)")
@@ -186,7 +191,7 @@ func run() (retErr error) {
 			explicitReuse = true
 		}
 	})
-	resolved, err = resolveInference(flag.CommandLine, *config, params, explicitReuse && *reuse, *full)
+	resolved, err = resolveActive(flag.CommandLine, *config, params, explicitReuse && *reuse, *full, slices.Contains(c.Locators.Effective(), "locate-vlm"))
 	if err != nil {
 		return reject(err)
 	}
@@ -196,6 +201,7 @@ func run() (retErr error) {
 	}
 	if offline {
 		checked := map[string]any{"event": "checked", "protocol": realtime.Protocol, "runtime": p.Identity(), "runtimeSource": realtime.Decide, "maxTokens": realtime.OutputLimit(p), "input": *input, "reuseIdentical": *reuse, "fps": *fps, "configuration": resolved, "episodeChecked": *file != ""}
+		checked["locators"] = c.Locators.Effective()
 		if *socket != "" {
 			checked["frameProtocol"] = devicesocket.FrameProtocol
 			if *input {
@@ -261,6 +267,9 @@ func run() (retErr error) {
 			}
 		},
 	}
+	rt.Locators.OCRPython, rt.Locators.SAMPython = *ocrPython, *samPython
+	rt.Locators.Bundle, rt.Locators.Model, rt.Locators.Root = *bundle, *samModel, *root
+	rt.Locators.Stderr = os.Stderr
 	a, err := realtime.Run(ctx, c, rt, journal)
 	if outputErr := out.Encode(map[string]any{"event": "result", "journalId": journal.ID(), "journalTask": journal.Task(), "end": a.End, "accepted": a.Accepted, "decisions": a.Decisions, "inputs": a.Inputs, "receipts": a.Receipts, "elapsedMs": a.ElapsedMS, "tokenBudget": a.TokenBudget, "tokenBudgetByStage": a.ByStage}); outputErr != nil {
 		return errors.Join(err, outputErr)

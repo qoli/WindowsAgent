@@ -1,0 +1,123 @@
+"""Local inference only. One private stdin/stdout pipe per tool and episode."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+from PIL import Image
+
+
+class TextDetector:
+    name = "PP-OCRv6_small/onnxruntime-cpu"
+
+    def __init__(self, path):
+        from .ppocr import PPOCR
+
+        self.reader = PPOCR(self, Path(path) if path else Path.home() / ".cache/windowsagent/realtime")
+        self.reader.load()
+
+    def event(self, name, **fields):
+        if name in ("ocr.expanded", "ocr.matched", "ocr.rejected"):
+            self.regions.append(fields["native"])
+
+    def check(self):
+        pass  # The parent owns cancellation and terminates the process.
+
+    def detect(self, image, request, viewport):
+        from .ppocr import Stop, View
+
+        self.regions = []
+        frame = SimpleNamespace(image=image, id="pinned")
+        candidate = dict(poi=request.get("roi"), text=request["text"])
+        try:
+            match = self.reader.resolve(frame, candidate, 0, "locate", region=View(*viewport))
+        except Stop as exc:
+            if not exc.code.startswith("TEXT_"):
+                raise
+            if not self.regions:
+                self.regions.append(viewport)
+            return dict(boxes=[], viewports=self.regions, miss=exc.code)
+        return dict(boxes=[dict(bounds=match.box.bounds(), score=match.recognition)],
+                    viewports=self.regions)
+
+
+class ObjectDetector:
+    name = "SAM3-bf16/mlx-gpu"
+
+    def __init__(self, path):
+        import mlx.core as mx
+        from mlx_vlm.models.sam3.generate import Sam3Predictor
+        from mlx_vlm.models.sam3.processing_sam3 import Sam3Processor
+        from mlx_vlm.utils import load_model
+        from transformers import CLIPTokenizer
+
+        if mx.default_device() != mx.gpu:
+            raise RuntimeError("SAM3_GPU_REQUIRED")
+        if not path:
+            from huggingface_hub import snapshot_download
+            path = snapshot_download("mlx-community/sam3-bf16", local_files_only=True,
+                                     revision="dfe573c3171dbcfda8399c650d9135afa7e94592")
+        model = load_model(Path(path), strict=True)
+        model.eval()
+        processor = Sam3Processor.from_pretrained(path)
+        processor._tokenizer = CLIPTokenizer.from_pretrained(path, local_files_only=True)
+        self.predictor = Sam3Predictor(model, processor)
+
+    def detect(self, image, request, viewport):
+        import mlx.core as mx
+
+        p = self.predictor
+        pixels = mx.array(p.processor.preprocess_image(image)["pixel_values"])
+        p._text_cache.clear()
+        result = dict(boxes=self._boxes(image, pixels, request["object"]),
+                      viewports=[[0, 0, image.width, image.height]])
+        if request.get("container"):
+            result["containers"] = self._boxes(image, pixels, request["container"])
+        return result
+
+    def _boxes(self, image, pixels, phrase):
+        import mlx.core as mx
+        import numpy as np
+
+        p = self.predictor
+        emb, mask = p._get_input_embeddings(phrase)
+        out = p.model.detect(pixels, inputs_embeds=emb, attention_mask=mask)
+        scores = mx.sigmoid(out["pred_logits"].astype(mx.float32)).reshape(-1)
+        scores *= mx.sigmoid(out["presence_logits"].astype(mx.float32)).reshape(-1)
+        coords = np.asarray(out["pred_boxes"][0].astype(mx.float32))
+        scores = np.asarray(scores)
+        if (coords.shape != (len(scores), 4) or not np.isfinite(coords).all()
+                or not np.isfinite(scores).all()):
+            raise ValueError("SAM3_INVALID_DETECTIONS")
+        boxes = []
+        for rect, score in zip(coords, scores):
+            if score <= 0.30:
+                continue
+            bounds = rect.clip(0, 1) * ([image.width, image.height] * 2)
+            boxes.append(dict(bounds=bounds.tolist(), score=float(score)))
+        return boxes
+
+
+def main(tool, path):
+    os.environ["HF_HUB_OFFLINE"] = os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    output = sys.stdout
+    sys.stdout = sys.stderr
+    detector = {"locate-text": TextDetector, "locate-object": ObjectDetector}[tool](path)
+    stream = sys.stdin.buffer
+    while header := stream.readline():
+        job = json.loads(header)
+        size = job["width"], job["height"]
+        data = stream.read(4 * size[0] * size[1])
+        if hashlib.sha256(data).hexdigest() != job["sha"] or job["request"]["tool"] != tool:
+            raise ValueError("LOCATE_FRAME_MISMATCH")
+        image = Image.frombytes("RGB", size, data, "raw", "BGRX", 0, -1)
+        result = detector.detect(image, job["request"], job.get("viewport"))
+        result.update(seq=job["seq"], sha=job["sha"], model=detector.name)
+        print(json.dumps(result, allow_nan=False), file=output, flush=True)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
