@@ -2,9 +2,9 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const { inferenceSteps, stepRow } = vm.runInNewContext(
+const { inferenceSteps, stepRow, inferencePanels } = vm.runInNewContext(
   fs.readFileSync(__dirname + "/trace.js", "utf8") +
-    "\n;({inferenceSteps,stepRow})",
+    "\n;({inferenceSteps,stepRow,inferencePanels})",
   { esc: String, details: () => "", json: JSON.stringify, fmt: String },
 );
 
@@ -20,14 +20,14 @@ test("each repeated request opens its own prompt and response", () => {
       { stage: "zoom", answer: { text: "green" } },
     ],
   });
-  const html = stepRow({ steps }, steps[1], 1, true);
+  const html = inferencePanels({ steps }, 1);
   assert.match(html, /ZOOM #2/);
   assert.match(html, /cell B/);
   assert.match(html, /green/);
   assert.doesNotMatch(html, /blue|cell A/);
   assert.doesNotMatch(stepRow({ steps }, steps[1], 1, false), /green|cell B/);
   assert.equal(steps[2].answer, undefined);
-  assert.match(stepRow({ steps }, steps[2], 2, true), />par</);
+  assert.match(inferencePanels({ steps }, 2), />par</);
 });
 
 test("show parsed grid only for its originating decision, distinct from raw text", () => {
@@ -38,10 +38,10 @@ test("show parsed grid only for its originating decision, distinct from raw text
     ],
   });
   const t = { steps, grid: { Rows: 6, Columns: 5, Question: "color" } };
-  const first = stepRow(t, steps[0], 0, true);
+  const first = inferencePanels(t, 0);
   assert.match(first, /未保存回應原文/);
   assert.match(first, /6 × 5/);
-  assert.doesNotMatch(stepRow(t, steps[1], 1, true), /color|6 × 5/);
+  assert.doesNotMatch(inferencePanels(t, 1), /color|6 × 5/);
 });
 
 test("live requests appear before the turn and reconcile in place", () => {
@@ -92,13 +92,13 @@ test("disabled reasoning has no thinking panel in Live or Replay", () => {
   const turns = [];
   const data = { id: "off", stage: "decide", thinkingTrace: false };
   beginInference(turns, { data });
-  const html = () => stepRow(turns[0], turns[0].steps[0], 0, true);
+  const html = () => inferencePanels(turns[0], 0);
   assert.doesNotMatch(html(), /Thinking|思考/);
   finishInference(turns, {
     data: { turn: { id: data.id, branches: [{ stage: data.stage, answer: { text: "WAIT" } }] } },
   });
   assert.doesNotMatch(html(), /Thinking|思考/);
-  assert.match(html(), /WAIT/);
+  assert.match(inferencePanels(turns[0], 0), /WAIT/);
 });
 
 test("Thinking follows the exact request from Live through Replay", () => {
@@ -111,11 +111,11 @@ test("Thinking follows the exact request from Live through Replay", () => {
   const data = { id: "t", stage: "decide" };
   beginInference(turns, { data });
   assert.match(
-    stepRow(turns[0], turns[0].steps[0], 0, true),
+    inferencePanels(turns[0], 0),
     /此版 Runner 未記錄/,
   );
   assert.match(
-    stepRow(turns[0], { ...data, pending: true, thinkingTrace: true }, 0, true),
+    inferencePanels({ steps: [{ ...data, pending: true, thinkingTrace: true }] }, 0),
     /等待 Thinking/,
   );
   const first = {
@@ -126,7 +126,7 @@ test("Thinking follows the exact request from Live through Replay", () => {
     text: "甲",
   };
   const step = appendThinking(turns[0], first);
-  assert.match(stepRow(turns[0], step, 0, true), /生成中.*甲/s);
+  assert.match(inferencePanels(turns[0], 0), /生成中.*甲/s);
   for (const mismatch of [{ id: "other" }, { stage: "zoom" }, { index: 1 }])
     assert.equal(
       appendThinking(turns[0], { ...first, ...mismatch }),
@@ -157,11 +157,11 @@ test("Thinking follows the exact request from Live through Replay", () => {
   const [a, b] = turns[0].steps;
   assert.equal(a.thinking.text, "甲乙");
   assert.equal(a.answer.text, "DONE");
-  assert.match(stepRow(turns[0], b, 1, true), /未完成.*丙/s);
-  assert.match(stepRow(turns[0], data, 0, true), /未保存 Thinking 原文/);
+  assert.match(inferencePanels(turns[0], 1), /未完成.*丙/s);
+  assert.match(inferencePanels({ steps: [data] }, 0), /未保存 Thinking 原文/);
 });
 
-test("the answer comes before long Thinking and Prompt panels", () => {
+test("step selection never inserts panels inside the step list", () => {
   const step = {
     stage: "decide",
     prompt: "guide ".repeat(500),
@@ -169,7 +169,11 @@ test("the answer comes before long Thinking and Prompt panels", () => {
     answer: { text: "MOVE AT 100,200" },
   };
   const html = stepRow({ steps: [step] }, step, 0, true);
-  assert.match(html, /MOVE AT 100,200.*Thinking.*Prompt/s);
+  assert.doesNotMatch(html, /Thinking|panels-0|<details/);
+  assert.doesNotMatch(html, /class="reply"|class="prompt"/);
+  const panels = inferencePanels({ steps: [step] }, 0);
+  assert.match(panels, /class="reply".*MOVE AT 100,200.*<\/section>\s*<section class="prompt".*guide/s);
+  assert.equal(inferencePanels({ steps: [] }, 0), "");
 });
 
 test("AT maps both drag endpoints to native pixels and honors letterboxing", () => {

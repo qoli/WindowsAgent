@@ -24,7 +24,6 @@ let catalog = [],
   proofTrace,
   selected,
   stage,
-  expanded = false,
   follow,
   play,
   raf,
@@ -54,7 +53,6 @@ function openEpisode(i) {
   turns = [];
   result = pending = proofPrompt = proofTrace = null;
   selected = stage = 0;
-  expanded = false;
   follow = true;
   compare = i === 0 ? 1 : 0;
   notice("");
@@ -76,9 +74,9 @@ function openEpisode(i) {
       const step = appendThinking(proof ? proofTrace : turns.at(-1), d);
       if (!step || (page !== "Live" && page !== "Replay")) return;
       const t = turns[selected];
-      if (proof ? t?.id !== d.id : !expanded || t?.steps[stage] !== step)
+      if (proof ? t?.id !== d.id : t?.steps[stage] !== step)
         return;
-      const panel = $(proof ? ".proof-thinking" : "#panels-" + stage);
+      const panel = $(proof ? ".proof-thinking" : "#step-panels");
       if (raf || !panel?.querySelector(".thinking")) return schedule();
       const box = panel.querySelector(".thinking pre");
       const tail = box.scrollHeight - box.scrollTop - box.clientHeight < 8;
@@ -122,8 +120,6 @@ function openEpisode(i) {
     } else if (row.event !== "inference.start" && turns.length)
       turns.at(-1).events.push(row);
     if (follow) {
-      expanded =
-        page === "Live" && !!(pending || turns.at(-1)?.steps.at(-1)?.thinking);
       selected = Math.max(0, turns.length - 1);
       stage = Math.max(0, (turns.at(-1)?.steps.length || 1) - 1);
     }
@@ -195,7 +191,6 @@ function changePage(p) {
   stop();
   page = p;
   if (page === "Live") {
-    expanded = !!(pending || turns.at(-1)?.steps.at(-1)?.thinking);
     if (latest >= 0 && latest !== index) {
       openEpisode(latest);
       return;
@@ -213,21 +208,22 @@ function choose(i) {
   selected = Math.max(0, Math.min(i, turns.length - 1));
   const count = turns[selected]?.steps.length ?? 0;
   stage = Math.max(0, count - 1);
-  expanded = count > 0;
   render();
 }
 function trace(t) {
   const b = t.steps[stage];
-  const rows = t.steps.map((s, i) => stepRow(t, s, i, expanded && stage === i));
+  const rows = t.steps.map((s, i) => stepRow(t, s, i, stage === i));
   if (page === "Live") rows.reverse();
-  return `<div class="bar"><h2>Inference Trace</h2>${copyButton(reference(episode.manifest, t, b?.label ?? b?.stage), "複製此步 ID")}<div class="row"><small>${t.proof ? "Proof" : "Turn " + num(selected)}</small><button id="prev" ${selected ? "" : "disabled"}>‹</button><button id="next" ${selected + 1 < turns.length ? "" : "disabled"}>›</button></div></div>
+  return `<section class="trace"><div class="bar"><h2>Inference Trace</h2>${copyButton(reference(episode.manifest, t, b?.label ?? b?.stage), "複製此步 ID")}<div class="row"><small>${t.proof ? "Proof" : "Turn " + num(selected)}</small><button id="prev" ${selected ? "" : "disabled"}>‹</button><button id="next" ${selected + 1 < turns.length ? "" : "disabled"}>›</button></div></div>
  ${t.inProgress ? `<div class="meta mint">第 ${t.steps.length} 次推理 · ${esc(t.steps.at(-1)?.label.toUpperCase())}</div>` : ""}
  ${proofTrace?.id === t.id && proofTrace ? `<div class="panels proof-thinking">${thinkingPanel(proofTrace.steps[0])}</div>` : ""}
  <div class="steps">${rows.join("")}</div>
  ${proofPrompt && !turns.at(-1)?.proof && t === turns.at(-1) ? details("Proof prompt", proofPrompt.prompt) : ""}
- ${details("Action & events · " + t.events.length, json({ proposal: t.op, target: t.target, point: t.point, to: t.to, events: t.events }))}
+ </section>
+ <div id="step-panels">${inferencePanels(t, stage)}</div>
+ <section class="trace-details">${details("Action & events · " + t.events.length, json({ proposal: t.op, target: t.target, point: t.point, to: t.to, events: t.events }))}
  ${details("Frame · 來源", json(t.source))}
- ${result ? details("Assessment", json(result)) : ""}`;
+ ${result ? details("Assessment", json(result)) : ""}</section>`;
 }
 function pendingButton() {
   return copyButton(
@@ -288,7 +284,7 @@ function replay() {
  <div class="controls"><button id="play">${play ? "Ⅱ" : "▶"}</button><small>${fmt(t.at)}</small><input aria-label="Turn" id="seek" type="range" min="0" max="${turns.length - 1}" value="${selected}"><button id="full">⛶</button></div>
  <div class="target-key" hidden></div>
  ${timing}<div class="meta">Frame ${esc(t.frame.sequence)}　·　${esc(t.source?.width ?? "—")} × ${esc(t.source?.height ?? "—")}　→　Vision ${esc(m.runtime.width)} × ${esc(m.runtime.height)}　·　${esc(t.source?.foregroundExecutable)}</div><div class="meta mint">${esc(summary)}</div></section>
- <section class="trace">${trace(t)}</section></div>
+ <div class="inference">${trace(t)}</div></div>
 
  ${details("Episode events · " + events.length, json(events.map((e) => [e.sequence, e.at, e.event])))}`;
 }
@@ -317,7 +313,6 @@ function wire() {
     }
     follow = false;
     if (selected === turns.length - 1) choose(0);
-    expanded = false;
     play = setInterval(() => {
       if (selected + 1 >= turns.length) {
         stop();
@@ -561,16 +556,29 @@ document.onclick = (e) => {
   if (d.stage !== undefined) {
     follow = false;
     stop();
-    expanded = !expanded || stage !== +d.stage;
-    stage = +d.stage;
-    const top = b.getBoundingClientRect().top;
-    render();
-    const active = $('.step[data-stage="' + stage + '"]');
-    active.focus({ preventScroll: true });
-    window.scrollBy(
-      0,
-      active.getBoundingClientRect().top - (expanded ? 12 : top),
-    );
+    const t = turns[selected];
+    const next = +d.stage;
+    if (next !== stage) {
+      const prior = $(".step.active");
+      prior?.classList.remove("active");
+      prior?.setAttribute("aria-current", "false");
+      b.classList.add("active");
+      b.setAttribute("aria-current", "true");
+      stage = next;
+      const step = t.steps[stage];
+      const code = reference(episode.manifest, t, step.label || step.stage);
+      const copy = $(".trace .copy");
+      copy.dataset.reference = code || "";
+      copy.disabled = !code;
+      $("#step-panels").innerHTML = inferencePanels(t, stage);
+    }
+    $("#follow").classList.remove("active");
+    $("#follow").textContent = "回到最新";
+    if (page === "Live") {
+      $("#live strong").textContent = "檢視中";
+      $("#live span").textContent = "已暫停跟隨";
+    }
+    $("#play").textContent = "▶";
   }
 };
 $("#catalog").onchange = (e) => {

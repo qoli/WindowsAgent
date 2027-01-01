@@ -633,10 +633,10 @@ del {
   grid-template-columns: minmax(0, 1fr);
 }
 .step {
-  grid-template-columns: 38px minmax(0, 1fr) auto auto 12px;
+  grid-template-columns: 38px minmax(0, 1fr) auto auto;
 }
-.step > b {
-  color: var(--mint);
+#step-panels {
+  display: contents;
 }
 .step small {
   overflow-wrap: anywhere;
@@ -654,21 +654,52 @@ del {
   color: var(--mint);
   font-size: 15px;
 }
-.panels h4 {
+.reply h4 {
   margin: 12px 0 6px;
   color: var(--soft);
 }
 .panels pre {
-  max-height: clamp(130px, 21vh, 300px);
+  height: clamp(130px, 21svh, 300px);
   overflow: auto;
 }
 .panels .thinking h3 {
   color: #d1b5ff;
 }
-.panels .reply pre {
-  max-height: none;
+.inference {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--inset);
+  min-width: 0;
 }
-.panels .reply h3 {
+.inference > :is(.reply, .prompt) {
+  padding: var(--inset);
+}
+.inference > :is(.reply, .prompt) h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 15px;
+}
+.prompt h3 {
+  color: var(--mint);
+}
+.response-body {
+  height: clamp(94px, 14svh, 170px);
+  overflow: auto;
+}
+.response-body > pre:first-child {
+  min-height: 100%;
+}
+.prompt pre {
+  height: clamp(180px, 34svh, 420px);
+  overflow: auto;
+}
+.trace-details > details:first-child {
+  border-top: 0;
+}
+.reply h3 {
   color: #96cfff;
 }
 .panels details {
@@ -677,7 +708,7 @@ del {
 }
 @media (max-width: 540px) {
   .step {
-    grid-template-columns: minmax(0, 1fr) auto auto 10px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     gap: 6px;
   }
   .step span {
@@ -687,6 +718,6 @@ del {
     padding: 9px;
   }
   .panels pre {
-    max-height: 30vh;
+    height: 25svh;
   }
 }

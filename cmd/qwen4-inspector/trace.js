@@ -63,7 +63,11 @@ function thinkingPanel(s) {
   return `<section class="thinking"><h3>Thinking · 思考 <small>${esc(label)}</small></h3><pre>${esc(body)}</pre></section>`;
 }
 
-function responsePanel(t, s, i) {
+function inferencePanels(t, i) {
+  const s = t.steps[i];
+  if (!s) return "";
+  const label = esc((s.label || s.stage).toUpperCase());
+  const prompt = s.prompt ?? "此紀錄未保存該次提示詞。";
   const raw = s.answer?.text || s.partial || s.verdict;
   const count = s.generatedTokens ?? s.answer?.generatedTokens;
   const missing = s.pending
@@ -83,10 +87,18 @@ function responsePanel(t, s, i) {
   const parsed = grid
     ? `<h4>已解析的 GRID 請求</h4><pre>${esc(grid.Rows)} × ${esc(grid.Columns)}\n${esc(grid.Question)}</pre>`
     : "";
-  return `<section class="reply"><h3>Response · 回應${s.truncated ? "（截斷）" : ""}</h3><pre>${esc(raw || missing)}</pre>${parsed}</section>`;
+  return `<section class="reply" aria-labelledby="response-title">
+ <h3 id="response-title">Response · 回應${s.truncated ? "（截斷）" : ""}<small>${label}</small></h3>
+ <div class="response-body"><pre>${esc(raw || missing)}</pre>${parsed}</div></section>
+ <section class="prompt" aria-labelledby="prompt-title">
+ <h3 id="prompt-title">Prompt · 提示詞<small>${label}</small></h3>
+ <pre>${esc(prompt)}</pre></section>
+ <div class="panels">${thinkingPanel(s)}
+ ${details("Inference metrics", json({ ...s, thinking: undefined, prompt: undefined, label: undefined }))}
+ </div>`;
 }
 
-function stepRow(t, s, i, open) {
+function stepRow(t, s, i, selected) {
   const label = s.label || s.stage;
   const name =
     {
@@ -106,20 +118,10 @@ function stepRow(t, s, i, open) {
   const icon =
     { observe: "▧", read: "▧", decide: "◇", locate: "⌖", proof: "✓", zoom: "⌕" }[s.stage] ||
     "·";
-  const button = `<button class="step ${s.truncated ? "warn" : ""} ${open ? "active" : ""}" data-stage="${i}" aria-expanded="${open}" aria-controls="panels-${i}">
+  return `<button class="step ${s.truncated ? "warn" : ""} ${selected ? "active" : ""}" aria-current="${selected}" data-stage="${i}" aria-controls="step-panels">
  <i>${icon}</i><span><b>${esc(label.toUpperCase())}</b><small>${esc(description)}</small></span>
  <span><small>Tokens</small>${esc(s.generatedTokens ?? s.answer?.generatedTokens ?? "—")}${s.limit ? " / " + esc(s.limit) : ""}</span>
- <span><small>Time</small>${fmt(s.elapsedMs)}</span><b aria-hidden="true">${open ? "▴" : "▾"}</b></button>`;
-  if (!open) return button + `<div hidden id="panels-${i}"></div>`;
-  return (
-    button +
-    `<div class="panels" id="panels-${i}">
- ${responsePanel(t, s, i)}
- ${thinkingPanel(s)}
- <section class="prompt"><h3>Prompt · 提示詞</h3><pre>${esc(s.prompt ?? "此紀錄未保存該次提示詞。")}</pre></section>
- ${details("Inference metrics", json({ ...s, thinking: undefined, prompt: undefined, label: undefined }))}
- </div>`
-  );
+ <span><small>Time</small>${fmt(s.elapsedMs)}</span></button>`;
 }
 
 // Legacy runners emitted only start records while a turn was open.
