@@ -106,7 +106,10 @@ An answer is evidence for the episode runner. It grants no input authority.
 The [Go stream](../../internal/qwen4/stream.go) separates the Evidence
 pull loop from the decision owner. The episode samples the latest slot
 immediately before Observe. Every branch records the same source sequence,
-digest and epoch. Only the image prefix is shared between requests.
+digest and epoch. Observe and Locate share an image checkpoint for the
+current frame. Decide shares a text checkpoint across turns. Both paths
+use the same current visual features. Checkpoint eviction can increase
+prefill work without changing the history sent to the model.
 The [session](../../internal/realtime/session.go) calls the worker directly.
 STOP and binding revocation remain independent of frame publication.
 
@@ -126,8 +129,13 @@ The [Go session](../../internal/realtime/session.go) has one owner, one
 immutable goal and guide, and one visible completion condition.
 
 1. **Observe** asks only the guide's first line about the pinned full image.
-2. **Decide** sees the full guide, goal, completion condition, quoted reading,
-   earlier observations, actions and delivery status. It chooses one command.
+2. **Decide** starts with the fixed instructions, goal, guide and completion
+   condition. Each retained turn appends a JSON line with its observation,
+   command and receipt. The text checkpoint ends at the last newline.
+   Feedback, the quoted current reading and the current frame follow.
+   A short question after the image repeats only the latest operation
+   name and asks the model to apply the guide and completion condition.
+   It chooses one command.
    Decide describes each pointer target using its label or name, color,
    approximate screen position and nearby landmarks when visible. Each
    drag endpoint stands alone. The host passes these descriptions through

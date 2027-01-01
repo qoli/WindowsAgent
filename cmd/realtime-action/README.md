@@ -296,6 +296,17 @@ Both WindowsAgent and the Go Harness need builds that carry diagnostics.
 
 ### Token usage
 
+Decide automatically reuses the task and growing history across frames.
+The check result and manifest report `decisionLayout`,
+`conversationCacheSlots` and `conversationCacheMiB` under `runtime`.
+This is independent of `--reuse-identical`.
+
+In each branch's `answer`, `promptTokens` measures the full context and
+`promptTokens - reusedTokens` measures fresh prefill. Compare `prefillMs`
+separately. Decide also reports `textCheckpointTokens`, the reusable cut
+requested for future turns. A cold call can have a nonzero checkpoint
+and zero tokens reused. A changed prefix or eviction can cause a miss.
+
 Reasoning is fixed to `off`. Each live decision allows up to 1500 generated
 tokens for the response. The prompt and image are separate. The check output, manifest
 and turn budgets report this setting. Reaching the limit without a complete

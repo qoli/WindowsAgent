@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -80,21 +81,58 @@ func loadTokenizer(data []byte, special []string, patches int) (*tokenizer, erro
 	return t, nil
 }
 
-func (t *tokenizer) prompt(text string, limit int) ([]int, error) {
+func (t *tokenizer) validatePrompt(text string, limit int) error {
 	if !utf8.ValidString(text) || strings.TrimSpace(text) == "" || strings.ContainsAny(text, "\x00") || (limit < 1 && limit != RemainingContext) {
-		return nil, errors.New("invalid prompt or output budget")
+		return errors.New("invalid prompt or output budget")
 	}
 	if strings.Contains(text, "<|") || strings.Contains(text, "|>") {
-		return nil, errors.New("special token in prompt")
+		return errors.New("special token in prompt")
 	}
 	for _, tag := range t.special {
 		if strings.Contains(text, tag) {
-			return nil, errors.New("special token in prompt")
+			return errors.New("special token in prompt")
 		}
+	}
+	return nil
+}
+
+func (t *tokenizer) prompt(text string, limit int) ([]int, error) {
+	if err := t.validatePrompt(text, limit); err != nil {
+		return nil, err
 	}
 	ids := make([]int, 0, len(t.prefix)+len(text)+1+len(t.suffix))
 	ids = t.encode(append(ids, t.prefix...), "\n"+text)
 	return append(ids, t.suffix...), nil
+}
+
+// DecisionPrompt separates the append-only text from this frame's evidence.
+// The caller supplies the boundary, never a delimiter parsed from model text.
+type DecisionPrompt struct {
+	Prefix     string
+	Current    string
+	AfterImage string
+}
+
+func (p DecisionPrompt) String() string { return p.Prefix + p.Current + p.AfterImage }
+
+func (t *tokenizer) decision(p DecisionPrompt, limit int) ([]int, int, error) {
+	if !strings.HasSuffix(p.Prefix, "\n") || strings.TrimSpace(p.Prefix) == "" || strings.TrimSpace(p.Current) == "" {
+		return nil, 0, ErrPrompt
+	}
+	if err := t.validatePrompt(p.String(), limit); err != nil {
+		return nil, 0, err
+	}
+	start := slices.Index(t.prefix, startVision)
+	if start < 0 {
+		return nil, 0, ErrPrompt
+	}
+	ids := make([]int, 0, len(t.prefix)+len(p.Prefix)+len(p.Current)+len(t.suffix)+2)
+	ids = t.encode(append(ids, t.prefix[:start]...), "\n"+p.Prefix)
+	pin := len(ids)
+	ids = t.encode(ids, p.Current+"\n")
+	ids = append(ids, t.prefix[start:]...)
+	ids = t.encode(ids, p.AfterImage)
+	return append(ids, t.suffix...), pin, nil
 }
 
 func (t *tokenizer) encode(dst []int, text string) []int {

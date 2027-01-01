@@ -3,11 +3,13 @@ package qwen4
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,9 +28,11 @@ var (
 
 // Metrics are measured on one host. Windows QPC times never enter them.
 type Metrics struct {
-	Prompt     int     `json:"promptTokens"`
-	Tokens     int     `json:"generatedTokens"`
-	Reused     int     `json:"reusedTokens"`
+	Prompt int `json:"promptTokens"`
+	Tokens int `json:"generatedTokens"`
+	Reused int `json:"reusedTokens"`
+	// Only Decide pins a variable length of text before the current image.
+	TextPin    int     `json:"textCheckpointTokens,omitempty"`
 	Accepted   int     `json:"draftAccepted"`
 	Offered    int     `json:"draftOffered"`
 	PrefillMS  float64 `json:"prefillMs"`
@@ -105,6 +109,7 @@ type branch struct {
 	image       *visionInput
 	key         uint64
 	prompt      string
+	decision    *DecisionPrompt
 	limit       int
 	warm        bool
 	independent bool
@@ -112,10 +117,58 @@ type branch struct {
 	onToken func(int)
 }
 
+// A checkpoint may survive a cancellation or be restored from an older
+// parked chain. Only a previously issued, byte-identical text cut can resume.
+// Equal-length prefixes can coexist on the active and parked chains.
+func prefixDigest(ids []int) [32]byte {
+	b := make([]byte, 0, 4*len(ids))
+	for _, id := range ids {
+		b = binary.LittleEndian.AppendUint32(b, uint32(id))
+	}
+	return sha256.Sum256(b)
+}
+
+func (n *Native) validTextResume(ids []int, reused int) bool {
+	if reused == 0 {
+		return true
+	}
+	if reused < 0 || reused > len(ids) {
+		return false
+	}
+	return slices.Contains(n.textPins[reused], prefixDigest(ids[:reused]))
+}
+
+func (n *Native) rememberTextPin(prefix []int) {
+	if n.textPins == nil {
+		n.textPins = make(map[int][][32]byte)
+	}
+	sum := prefixDigest(prefix)
+	hits := n.textPins[len(prefix)]
+	if i := slices.Index(hits, sum); i >= 0 {
+		hits = slices.Delete(hits, i, i+1)
+	} else if len(hits) == cacheSlots+1 {
+		hits = slices.Delete(hits, 0, 1)
+	}
+	n.textPins[len(prefix)] = append(hits, sum)
+}
+
 func (n *Native) ask(ctx context.Context, b branch) (Answer, error) {
 	begin := time.Now()
 	t := n.plan.tokenizer
-	ids, err := t.prompt(b.prompt, b.limit)
+	var ids []int
+	var err error
+	pin := len(t.prefix)
+	if b.decision != nil {
+		if b.independent || n.plan.identity.DecisionLayout != decisionLayout {
+			return Answer{}, ErrPrompt
+		}
+		ids, pin, err = t.decision(*b.decision, b.limit)
+	} else {
+		ids, err = t.prompt(b.prompt, b.limit)
+		if b.independent {
+			pin = 0
+		}
+	}
 	available := n.plan.identity.Context - len(ids) - contextReserve
 	if b.limit == RemainingContext {
 		b.limit = available
@@ -123,22 +176,25 @@ func (n *Native) ask(ctx context.Context, b branch) (Answer, error) {
 	if err != nil || b.limit < 1 || b.limit > available {
 		return Answer{}, ErrPrompt
 	}
-	cut := len(t.prefix)
-	pin := cut
-	if b.independent {
-		pin = 0
-	}
-	tokens, metrics, err := n.generate(ctx, generation{
+	request := generation{
 		start: begin, ids: ids, limit: b.limit, pin: pin, keys: []uint64{b.key},
 		features: n.features, onToken: b.onToken, image: b.image,
-	})
+	}
+	tokens, metrics, err := n.generate(ctx, request)
+	if b.decision != nil {
+		metrics.TextPin = pin
+		if !n.validTextResume(ids[:pin], metrics.Reused) {
+			return Answer{}, ErrPrefix
+		}
+		// Strata can park the checkpoint before a STOP is acknowledged.
+		n.rememberTextPin(ids[:pin])
+	} else if metrics.Reused != 0 && (!b.warm || b.independent || metrics.Reused != pin) {
+		return Answer{}, ErrPrefix
+	}
 	if err != nil {
 		return Answer{}, err
 	}
 	answer := Answer{Metrics: metrics}
-	if answer.Reused != 0 && (!b.warm || b.independent || answer.Reused != cut) {
-		return Answer{}, ErrPrefix
-	}
 	if answer.Finish == "length" {
 		// A partial UTF-8 sequence cannot be presented as decoded text.
 		answer.Partial, _ = t.decode(tokens)

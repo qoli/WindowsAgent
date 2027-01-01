@@ -66,6 +66,7 @@ func TestWorkerHelper(t *testing.T) {
 	fmt.Fprintln(os.Stderr, "strata metal: MTP draft layer from fixture")
 	fmt.Println("READY 12288 stop hold holdb")
 	var last string
+	var textPin int
 	limits := []string{"12274", "12273", "4057"}
 	s := bufio.NewScanner(os.Stdin)
 	for s.Scan() {
@@ -95,6 +96,13 @@ func TestWorkerHelper(t *testing.T) {
 		reuse := 0
 		if last == f[3] && f[2] == "pin=3" || mode == "leak" {
 			reuse = 3
+		}
+		if mode == "alternating" && f[2] != "pin=3" {
+			pin, err := strconv.Atoi(strings.TrimPrefix(f[2], "pin="))
+			if err != nil || pin <= 3 || pin >= prompt {
+				os.Exit(10)
+			}
+			reuse, textPin = textPin, pin
 		}
 		last = f[3]
 		fmt.Println("RESUME", reuse)
@@ -153,6 +161,40 @@ func simulated(t *testing.T, mode string) *Native {
 		}
 	})
 	return n
+}
+
+func TestNativeDecisionInterleavesWithImageCheckpoints(t *testing.T) {
+	n := simulated(t, "alternating")
+	n.plan.identity.DecisionLayout = decisionLayout
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	p := DecisionPrompt{Prefix: "aa\n", Current: "a"}
+	prior := 0
+	for i := range 3 {
+		if err := n.prepare(ctx, 1, 1, []byte{byte(i % 2), 0, 0, 0}); err != nil {
+			t.Fatal(err)
+		}
+		b := branch{key: uint64(i + 1), limit: 5, prompt: "a"}
+		if a, err := n.ask(ctx, b); err != nil || a.Reused != 0 || a.TextPin != 0 {
+			t.Fatal("observe", a, err)
+		}
+		b.warm, b.decision = true, &p
+		a, err := n.ask(ctx, b)
+		if err != nil || a.Reused != prior || a.TextPin <= prior || a.Text != []string{"yes", "no", "yes"}[i] {
+			t.Fatal("decide", a, err)
+		}
+		prior = a.TextPin
+		p.Prefix += "a\n"
+		b.decision = nil
+		if a, err := n.ask(ctx, b); err != nil || a.Reused != 3 || a.TextPin != 0 {
+			t.Fatal("locate", a, err)
+		}
+	}
+	// The fake worker reports the previous hit even for a changed task.
+	p.Prefix = "a" + p.Prefix
+	if _, err := n.ask(ctx, branch{key: 4, decision: &p, limit: 5}); !errors.Is(err, ErrPrefix) {
+		t.Fatal("accepted unrelated history", err)
+	}
 }
 
 func TestNativeBranches(t *testing.T) {

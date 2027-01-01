@@ -156,13 +156,14 @@ func (s *Stream) check() error {
 	}
 }
 
-// FitsPrompt uses the same tokenizer and reserved tokens as Native.ask.
-func (s *Stream) FitsPrompt(text string, limit int) bool {
+// FitsDecision uses the exact text-first template and output reservation
+// used for inference. The current image counts even on a cache hit.
+func (s *Stream) FitsDecision(prompt DecisionPrompt, limit int) bool {
 	n, ok := s.session.engine.(*Native)
 	if !ok {
 		return true
 	}
-	ids, err := n.plan.tokenizer.prompt(text, limit)
+	ids, _, err := n.plan.tokenizer.decision(prompt, limit)
 	if limit == RemainingContext {
 		limit = 1 // At least one output token must fit.
 	}
@@ -172,10 +173,20 @@ func (s *Stream) FitsPrompt(text string, limit int) bool {
 // Ask cancels native work on revocation. Even if a worker races cancellation
 // and returns success, that answer and its image handle cannot escape.
 func (s *Stream) Ask(ctx context.Context, prompt string, limit int) (Result, error) {
+	return s.ask(ctx, branch{prompt: prompt, limit: limit})
+}
+
+// AskDecision reuses the current visual features, but places the image
+// after the text so a different frame can extend the same history.
+func (s *Stream) AskDecision(ctx context.Context, prompt DecisionPrompt, limit int) (Result, error) {
+	return s.ask(ctx, branch{decision: &prompt, limit: limit})
+}
+
+func (s *Stream) ask(ctx context.Context, b branch) (Result, error) {
 	if err := s.check(); err != nil {
 		return Result{}, err
 	}
-	if (limit < 1 && limit != RemainingContext) || strings.TrimSpace(prompt) == "" {
+	if (b.limit < 1 && b.limit != RemainingContext) || (b.decision == nil && strings.TrimSpace(b.prompt) == "") {
 		return Result{}, ErrPrompt
 	}
 	begin := time.Now()
@@ -196,7 +207,7 @@ func (s *Stream) Ask(ctx context.Context, prompt string, limit int) (Result, err
 	// An interrupted encode can leave the backing buffer partially filled.
 	// Never restore the entry on error, revocation, deadline or STOP.
 	s.previous = nil
-	err := s.session.infer(work, o, branch{prompt: prompt, limit: limit}, &res)
+	err := s.session.infer(work, o, b, &res)
 	res.ElapsedMS = elapsed(begin)
 	switch {
 	case errors.Is(err, ErrVision), errors.Is(err, ErrLanguage), errors.Is(err, ErrPrefix):

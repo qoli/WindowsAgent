@@ -47,8 +47,10 @@ tokenizer, engine, profile or credential is downloaded by these commands.
   Use a separate launch for each variant. The profile must specify FP16,
   Metal KQP, MTP on and its explicit `qwen4_mtp_spec` window. This value
   overrides the profile's generic `--spec` argument. The adapter sets
-  `--short-read 0`, `--spec-min-p 0.5`, vision, three prompt slots and
-  zero conversation slots. Only explicit image prefixes are pinned.
+  `--short-read 0`, `--spec-min-p 0.5`, vision and three prompt slots.
+  The standalone JSON API uses zero conversation slots. Realtime Action
+  allows two parked conversations within a combined 1024 MiB budget so
+  image and decision checkpoints can survive alternating requests.
   It checks the worker's engine version (0.1.89-metal), device, MTP and
   context at startup. It never connects to a chat service or edits a profile.
 - `--width` and `--height` default to 960 and 544. Both must be positive
@@ -217,12 +219,17 @@ presence_penalty 0 and repetition_penalty 1. Strata chooses a fresh seed
 per request. The runtime identity reports the effort and sampling settings.
 Only complete answers can reach the action parser.
 
-User text cannot introduce special
-tokens. At 960×544 the 510 image tokens terminate a 528-token shared prefix.
+User text cannot introduce special tokens. At 960×544 the 510 image
+tokens end inside a 528-token shared prefix for Observe and Locate.
 Each observation gets a new handle. JSON-lines requests and default Go
 streams use a new image key too. Only the Go stream can opt into exact
-reuse across observations. A nonzero prefix outside that exact image
-boundary is terminal. Truncated output is withheld. Verification requests
+reuse across observations. A nonzero image hit must match that exact
+boundary on a warm frame. Decide uses the same visual features with a
+different token order. Its checkpoint ends after the task and retained
+history, before the current observation and image. Nonzero text hits must
+match an earlier checkpoint length and token digest. A miss costs a full
+prefill. Reused tokens still count against the context limit.
+Truncated output is withheld. Verification requests
 use new keys, disable checkpoint creation and must resume from zero.
 The runtime never converts a verdict to episode acceptance by itself.
 
@@ -443,7 +450,8 @@ They do not predict the hit rate on moving images. Even a tiny animation
 can change the digest. No crops, similarity threshold or lower-resolution
 tokens enter this path.
 
-**Incremental prefill.** On Strata 0.1.89-metal a common image and text
+**Incremental prefill.** With zero conversation slots on Strata
+0.1.89-metal a common image and text
 prefix could resume 630 tokens. Switching to another image key resumed
 zero, as did switching back. `ckpt=0` alone still allowed a 528-token
 resume with the same key. This is why proof requires a distinct key and

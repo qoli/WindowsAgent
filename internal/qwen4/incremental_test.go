@@ -26,7 +26,9 @@ func nativePanelsWithLog(t *testing.T, stderr io.Writer) (context.Context, *Nati
 	if os.Getenv("QWEN4_NATIVE_ACCEPTANCE") != "1" || root == "" {
 		t.Skip("requires private panel replay and exclusive M2 Ultra")
 	}
-	p, err := Inspect(testConfig(t))
+	cfg := testConfig(t)
+	cfg.ImageOnly = true // This probe measures a single checkpoint chain, including A → B → A.
+	p, err := Inspect(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

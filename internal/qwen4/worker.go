@@ -195,6 +195,7 @@ type Native struct {
 	vision, language *worker
 	pipe             *featurePipe
 	features         []byte
+	textPins         map[int][][32]byte
 }
 
 func (p *Plan) Start(ctx context.Context, stderr io.Writer) (*Native, error) {

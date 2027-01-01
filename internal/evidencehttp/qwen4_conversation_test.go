@@ -246,6 +246,7 @@ func runConversation(t *testing.T, ctx context.Context, srv *Server, index *atom
 	}
 	var last uint64
 	var prior realtime.FrameRef
+	var decisionPin int
 	click := 0
 	for i, step := range clip.timeline {
 		want := step.op
@@ -264,6 +265,15 @@ func runConversation(t *testing.T, ctx context.Context, srv *Server, index *atom
 			wantTokens := 0
 			if j > 0 || identical {
 				wantTokens = id.PrefixTokens
+			}
+			if b.Stage == realtime.Decide {
+				wantTokens = decisionPin
+				if b.Answer.TextPin <= decisionPin || b.Answer.TextPin+id.ImageTokens >= b.Answer.Prompt {
+					t.Fatal("invalid text checkpoint", b.Answer.Metrics)
+				}
+				decisionPin = b.Answer.TextPin
+			} else if b.Answer.TextPin != 0 {
+				t.Fatal("decision history outside Decide", b.Stage)
 			}
 			var source uint64
 			if j == 0 && identical {

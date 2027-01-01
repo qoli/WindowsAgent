@@ -23,6 +23,7 @@ type Stream interface {
 	Latest(context.Context, uint64) (*evidencereader.Sample, error)
 	AskRegion(context.Context, image.Rectangle, string, int) (qwen4.Result, error)
 	Ask(context.Context, string, int) (qwen4.Result, error)
+	AskDecision(context.Context, qwen4.DecisionPrompt, int) (qwen4.Result, error)
 	Barrier() error
 	Verify(context.Context, string, int) (qwen4.Result, error)
 }
@@ -247,7 +248,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	t.Frame = s.previous
 	t.ID = fmt.Sprintf("%s-%d", s.nonce, s.turns)
 	var handle string
-	ask := func(stage Stage, prompt string, region *image.Rectangle) (string, error) {
+	infer := func(stage Stage, prompt string, region *image.Rectangle, decision *qwen4.DecisionPrompt) (string, error) {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
@@ -270,7 +271,9 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		// Ask checks STOP and binding loss against the pinned frame.
 		var res qwen4.Result
 		var e error
-		if region == nil {
+		if decision != nil {
+			res, e = s.stream.AskDecision(ctx, *decision, MaxTokens)
+		} else if region == nil {
 			res, e = s.stream.Ask(ctx, prompt, MaxTokens)
 		} else {
 			res, e = s.stream.AskRegion(ctx, *region, prompt, MaxTokens)
@@ -330,7 +333,10 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			return "", ErrFrame
 		}
 		if region == nil {
-			if cold && a.Reused != 0 && res.ReusedImage == 0 {
+			if a.TextPin != 0 && (decision == nil || a.TextPin <= 0 || a.TextPin >= a.Prompt || a.Reused > a.TextPin) {
+				return "", ErrFrame
+			}
+			if cold && a.Reused != 0 && a.TextPin == 0 && res.ReusedImage == 0 {
 				return "", ErrFrame
 			}
 			s.lastFullFrame = t.Frame
@@ -341,6 +347,19 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			t.Branches[len(t.Branches)-1].Answer.Text = ""
 		}
 		return strings.TrimSpace(a.Text), ctx.Err()
+	}
+	ask := func(stage Stage, prompt string, region *image.Rectangle) (string, error) {
+		return infer(stage, prompt, region, nil)
+	}
+	decide := func(extra ...string) (string, error) {
+		prompt, err := s.buildDecisionPrompt(t.Reading, false, extra...)
+		if err != nil {
+			return "", err
+		}
+		if s.legacyInference {
+			return ask(Decide, prompt.String(), nil)
+		}
+		return infer(Decide, prompt.String(), nil, &prompt)
 	}
 	boundary := func(stage Stage) error {
 		if ctx.Err() != nil {
@@ -394,7 +413,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	if inspection != "" {
 		t.Reading += "\nFresh magnified observations after last input (local evidence only, check against the full screen before acting): " + inspection
 	}
-	answer, err := s.choose(&t, ask, boundary)
+	answer, err := s.choose(&t, ask, decide, boundary)
 	if err != nil {
 		return t, err
 	}

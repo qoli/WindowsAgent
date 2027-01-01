@@ -593,7 +593,7 @@ func TestPromptMatchesToolsWithoutStrategy(t *testing.T) {
 	for _, scope := range []Scope{{}, DesktopScope()} {
 		s := Session{task: fixtureTask, scope: scope}
 		prompt, err := s.decisionPrompt("")
-		if err != nil || !strings.HasSuffix(prompt, fixtureTask.Condition) || strings.Contains(prompt, "tooltip") {
+		if err != nil || !strings.Contains(prompt, "Completion condition for DONE: "+fixtureTask.Condition+"\nEarlier turns") || strings.Contains(prompt, "tooltip") {
 			t.Fatal(prompt, err)
 		}
 		for _, term := range []string{"CLICK <target>", "No coordinates.", "1-30000 ms", "256 Unicode", "CHORD keys (2-8)"} {

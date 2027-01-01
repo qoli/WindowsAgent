@@ -20,11 +20,19 @@ import (
 const reasoningEffort = "off"
 const samplingParameters = "temperature=1.0 top_p=0.95 top_k=20 min_p=0 penalty_present=0 penalty_repeat=1"
 
+const (
+	decisionLayout = "text-history-image-v1"
+	cacheSlots     = 2
+	cacheMiB       = 1024
+)
+
 // Config is supplied locally at launch. No IPC request can select an
 // executable, model, precision, environment or server.
 type Config struct {
 	ModelDir, VisionExecutable, StrataProfile string
 	Width, Height                             int
+	// ImageOnly is for the standalone JSON API and image-only experiments.
+	ImageOnly bool
 }
 
 type Identity struct {
@@ -36,6 +44,9 @@ type Identity struct {
 	Height          int    `json:"height"`
 	ImageTokens     int    `json:"imageTokens"`
 	PrefixTokens    int    `json:"prefixTokens"`
+	DecisionLayout  string `json:"decisionLayout,omitempty"`
+	CacheSlots      int    `json:"conversationCacheSlots,omitempty"`
+	CacheMiB        int    `json:"conversationCacheMiB,omitempty"`
 	Spec            int    `json:"spec"`
 	Context         int    `json:"context"`
 	PrefillLayers   int    `json:"prefillLayers,omitempty"`
@@ -224,7 +235,7 @@ func Inspect(c Config) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	lm, ctx, err := sp.command()
+	lm, ctx, err := sp.command(c.ImageOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -244,11 +255,17 @@ func Inspect(c Config) (*Plan, error) {
 		fmt.Fprintf(hash, "%x\n", sha256.Sum256(b))
 	}
 	fmt.Fprintf(hash, "%d %d %q %s %s", w, h, lm.args, reasoningEffort, samplingParameters)
+	if !c.ImageOnly {
+		fmt.Fprintf(hash, " %s", decisionLayout)
+	}
 	id := Identity{
 		ReasoningEffort: reasoningEffort, Sampling: samplingParameters, Model: sp.Model, Vision: "MLX 0.33.0 Metal BF16", Language: "Strata " + strataVersion + " FP16",
 		Device: "Apple M2 Ultra", Width: w, Height: h, ImageTokens: w * h / 1024,
 		PrefillLayers: layers,
 		PrefixTokens:  len(tok.prefix), Spec: sp.Spec, Context: ctx, Configuration: fmt.Sprintf("%x", hash.Sum(nil)),
+	}
+	if !c.ImageOnly {
+		id.DecisionLayout, id.CacheSlots, id.CacheMiB = decisionLayout, cacheSlots, cacheMiB
 	}
 	return &Plan{identity: id, tokenizer: tok, vision: command{exe: c.VisionExecutable, args: append([]string{strconv.Itoa(w), strconv.Itoa(h)}, shards...)}, language: lm}, nil
 }
@@ -280,7 +297,7 @@ type strataProfile struct {
 	Env                                map[string]string
 }
 
-func (p strataProfile) command() (command, int, error) {
+func (p strataProfile) command(imageOnly bool) (command, int, error) {
 	bad := errors.New("unsupported Strata Qwen4 Metal profile")
 	trunk := map[string]string{
 		"qwen4-35b-a3b-ud-iq4_xs":      "trunk40-UD-IQ4_XS.gguf",
@@ -342,7 +359,14 @@ func (p strataProfile) command() (command, int, error) {
 	if ctx < 8192 || !seen["--native"] || !seen["--native-dense-gguf"] || !seen["--pack"] || !seen["--ple-gguf"] || !seen["--expert-profile"] {
 		return command{}, 0, bad
 	}
-	cmd.args = append(cmd.args, "--short-read", "0", "--mtp", p.MTP, "--spec", strconv.Itoa(p.Spec), "--spec-min-p", "0.5", "--vision", "--prompt-cache", "3", "--conversation-cache-slots", "0", "--turn-token", "-1", "--prompt-cache-root", "0", "--prompt-cache-every", "0")
+	slots := 0
+	if !imageOnly {
+		slots = cacheSlots
+	}
+	cmd.args = append(cmd.args, "--short-read", "0", "--mtp", p.MTP, "--spec", strconv.Itoa(p.Spec), "--spec-min-p", "0.5", "--vision", "--prompt-cache", "3", "--conversation-cache-slots", strconv.Itoa(slots), "--turn-token", "-1", "--prompt-cache-root", "0", "--prompt-cache-every", "0")
+	if !imageOnly {
+		cmd.args = append(cmd.args, "--conversation-cache-mib", strconv.Itoa(cacheMiB))
+	}
 	for k, v := range p.Env {
 		if !strings.HasPrefix(k, "STRATA_") || strings.ContainsAny(k, "=\x00") || strings.ContainsRune(v, 0) {
 			return command{}, 0, bad

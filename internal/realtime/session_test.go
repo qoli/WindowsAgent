@@ -62,6 +62,9 @@ func (m *synthetic) result(text string, p *evidencereader.Sample) qwen4.Result {
 	return r
 }
 
+func (m *synthetic) AskDecision(ctx context.Context, p qwen4.DecisionPrompt, limit int) (qwen4.Result, error) {
+	return m.Ask(ctx, p.String(), limit)
+}
 func (m *synthetic) Ask(_ context.Context, p string, limit int) (qwen4.Result, error) {
 	m.limits = append(m.limits, limit)
 	m.prompts = append(m.prompts, p)
@@ -355,7 +358,7 @@ func TestRevokedDoneBeforeProofAllowsNewObservation(t *testing.T) {
 
 type testCapacity struct{ *synthetic }
 
-func (testCapacity) FitsPrompt(p string, n int) bool { return len(p) <= 8192 }
+func (testCapacity) FitsDecision(p qwen4.DecisionPrompt, n int) bool { return len(p.String()) <= 8192 }
 func TestHistoryUsesWorkerContext(t *testing.T) {
 	s, m := fixtureSession(t)
 	s.stream = testCapacity{m}
