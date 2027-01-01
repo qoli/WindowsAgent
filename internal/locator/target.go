@@ -49,7 +49,7 @@ func (t Tools) Policy() string {
 		case Text:
 			s += "\nVisible label: " + `{"tool":"locate-text","text":"Settings","roi":[2,4]}` + fmt.Sprintf(" Use exact visible text. For text, roi is a coarse %[1]dx%[1]d grid [column,row]. The leftmost column is 1, the rightmost is %[1]d. The top row is 1, the bottom is %[1]d. Top left is [1,1].", GridSize)
 		case Object:
-			s += "\nVisual object: " + `{"tool":"locate-object","object":"blue gem","roi":[2,3,6,7],"relation":["TOP","LEFT"]}` + fmt.Sprintf(" Use a short English visual noun (color + item only). To scope ordering to a region, give optional roi covering the WHOLE region [left,top,right,bottom] in inclusive %[1]dx%[1]d cells (1..%[1]d from top left), or describe an optional container by side and shape. Omit both for full screen. Optional relation: first select the extreme column (LEFT/RIGHT) or row (TOP/BOTTOM) specified, then break ties on the other axis only if requested. For a single direction use one entry. Without relation use highest score.", GridSize)
+			s += "\nVisual object: " + `{"tool":"locate-object","object":"blue gem","roi":[2,3,6,7],"relation":"LEFT@1, BOTTOM@2"}` + fmt.Sprintf(" Use a short English visual noun (color + item only). To scope ordering to a region, give optional roi covering the WHOLE region [left,top,right,bottom] in inclusive %[1]dx%[1]d cells (1..%[1]d from top left), or describe an optional container by side and shape. Omit both for full screen. Optional relation is text: DIRECTION@level. @1 selects the extreme column (LEFT/RIGHT) or row (TOP/BOTTOM). @2 breaks ties on the other axis if requested. Without relation use highest score.", GridSize)
 		case VLM:
 			s += "\nVisual description: " + `{"tool":"locate-vlm","target":"small red button below the title"}`
 		}
@@ -64,7 +64,26 @@ type Request struct {
 	Object    string   `json:"object,omitempty"`
 	Target    string   `json:"target,omitempty"`
 	ROI       []int    `json:"roi,omitempty"`
-	Relation  []string `json:"relation,omitempty"`
+	Relation  Relation `json:"relation,omitempty"`
+}
+
+// Relation is written as direction@priority text. Older recordings used JSON arrays.
+type Relation []string
+
+func (r Relation) MarshalJSON() ([]byte, error) {
+	return json.Marshal(strings.Join(r, ", "))
+}
+
+func (r *Relation) UnmarshalJSON(data []byte) error {
+	if len(data) > 0 && data[0] == '[' {
+		return json.Unmarshal(data, (*[]string)(r))
+	}
+	var text string
+	if err := json.Unmarshal(data, &text); err != nil {
+		return err
+	}
+	*r = strings.Fields(strings.NewReplacer(",", " ", "，", " ").Replace(text))
+	return nil
 }
 
 var ErrRequest = errors.New("LOCATE_INVALID_REQUEST")
@@ -128,12 +147,43 @@ func (t Tools) Parse(s string) (Request, error) {
 	if strings.TrimSpace(label) == "" || strings.ContainsAny(label, "\r\n\x00") {
 		return Request{}, ErrRequest
 	}
-	for i, d := range r.Relation {
-		if !slices.Contains([]string{"TOP", "BOTTOM", "LEFT", "RIGHT"}, d) || i > 0 && horizontal(d) == horizontal(r.Relation[0]) {
-			return Request{}, ErrRequest
-		}
+	if _, err := r.directions(); err != nil {
+		return Request{}, err
 	}
 	return r, nil
+}
+
+// Keep the original labels for the journal. Legacy arrays use their list order.
+func (r Request) directions() ([]string, error) {
+	if len(r.Relation) > 2 {
+		return nil, ErrRequest
+	}
+	ordered := slices.Clone(r.Relation)
+	var ranks [2]string
+	for i, label := range r.Relation {
+		d, rank, tagged := strings.Cut(label, "@")
+		if !slices.Contains([]string{"TOP", "BOTTOM", "LEFT", "RIGHT"}, d) {
+			return nil, ErrRequest
+		}
+		if tagged {
+			if rank != "1" && !(rank == "2" && len(r.Relation) == 2) {
+				return nil, ErrRequest
+			}
+			ranks[i] = rank
+		}
+		ordered[i] = d
+	}
+	if ranks[0] != "" && ranks[0] == ranks[1] {
+		return nil, ErrRequest
+	}
+	// A single explicit priority also determines the other direction's slot.
+	if ranks[0] == "2" || ranks[1] == "1" {
+		slices.Reverse(ordered)
+	}
+	if len(r.Relation) == 2 && horizontal(ordered[0]) == horizontal(ordered[1]) {
+		return nil, ErrRequest
+	}
+	return ordered, nil
 }
 
 func validROI(roi []int) bool {
@@ -247,13 +297,17 @@ func (r Request) Center(v Result, w, h int) (int, int, error) {
 	if len(boxes) == 0 {
 		return 0, 0, Miss("OBJECT_NOT_FOUND")
 	}
-	for i, d := range r.Relation {
+	directions, err := r.directions()
+	if err != nil {
+		return 0, 0, err
+	}
+	for i, d := range directions {
 		extreme := math.Inf(1)
 		for _, b := range boxes {
 			extreme = min(extreme, b.axis(d))
 		}
 		var band float64
-		if i+1 < len(r.Relation) {
+		if i+1 < len(directions) {
 			// Group aligned detections by half the median object extent on this axis.
 			k := 1
 			if horizontal(d) {

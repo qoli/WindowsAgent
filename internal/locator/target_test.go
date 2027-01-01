@@ -1,6 +1,7 @@
 package locator
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -133,5 +134,66 @@ func TestObjectROIAndContainerIntersect(t *testing.T) {
 	v.Boxes = append(v.Boxes[:1], v.Boxes[2:]...)
 	if _, _, e := r.Center(v, 800, 400); e != Miss("OBJECT_NOT_FOUND") {
 		t.Fatal(e)
+	}
+}
+
+func TestRelationPriority(t *testing.T) {
+	v := Result{Boxes: []Box{
+		{[4]float64{0, 0, 10, 10}, .9},
+		{[4]float64{0, 30, 10, 40}, .7},
+		{[4]float64{50, 60, 60, 70}, .8},
+	}}
+	for _, tc := range []struct {
+		labels string
+		x, y   int
+	}{
+		{`"LEFT@1","BOTTOM@2"`, 5, 35},
+		{`"BOTTOM@2","LEFT@1"`, 5, 35},
+		{`"LEFT@2","BOTTOM@1"`, 55, 65},
+		{`"BOTTOM@1","LEFT@2"`, 55, 65},
+		{`"RIGHT@1"`, 55, 65},
+		{`"LEFT","BOTTOM"`, 5, 35},
+		{`"BOTTOM","LEFT@1"`, 5, 35},
+	} {
+		r, err := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","relation":[` + tc.labels + `]}`)
+		if err != nil {
+			t.Fatal(tc, err)
+		}
+		x, y, err := r.Center(v, 100, 100)
+		if err != nil || x != tc.x || y != tc.y || strings.Join(r.Relation, `","`) != strings.Trim(tc.labels, `"`) {
+			t.Fatal(tc, r, x, y, err)
+		}
+	}
+	for _, labels := range []string{`"LEFT@1","TOP@1"`, `"TOP@2","RIGHT@2"`, `"LEFT@0"`, `"TOP@2"`, `"TOP@3"`, `"LEFT@"`, `"LEFT@1","RIGHT@2"`, `"MIDDLE@1"`} {
+		if _, err := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","relation":[` + labels + `]}`); err != ErrRequest {
+			t.Fatal(labels, err)
+		}
+	}
+}
+
+func TestRelationText(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{`"LEFT@1, BOTTOM@2"`, "LEFT BOTTOM"},
+		{`"BOTTOM@2 LEFT@1"`, "LEFT BOTTOM"},
+		{`"LEFT@2，BOTTOM@1"`, "BOTTOM LEFT"},
+		{`"RIGHT@1"`, "RIGHT"},
+		{`["LEFT","BOTTOM"]`, "LEFT BOTTOM"},
+	} {
+		r, err := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","relation":` + tc.input + `}`)
+		if err != nil {
+			t.Fatal(tc, err)
+		}
+		raw, err := json.Marshal(r)
+		if err != nil || !strings.Contains(string(raw), `"relation":"`) {
+			t.Fatal(string(raw), err)
+		}
+		r, err = Tools(nil).Parse(string(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dirs, err := r.directions()
+		if err != nil || strings.Join(dirs, " ") != tc.want {
+			t.Fatal(tc, dirs, err)
+		}
 	}
 }

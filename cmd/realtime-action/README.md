@@ -447,7 +447,7 @@ Decide supplies one JSON object per endpoint, including each side of a drag.
 
 ```text
 CLICK {"tool":"locate-text","text":"Settings","roi":[2,4]}
-MOVE {"tool":"locate-object","object":"blue gem","roi":[1,1,4,6],"container":"left panel","relation":["TOP","LEFT"]}
+MOVE {"tool":"locate-object","object":"blue gem","roi":[1,1,4,6],"container":"left panel","relation":"LEFT@1, BOTTOM@2"}
 DRAG {"tool":"locate-object","object":"red tile"} | {"tool":"locate-text","text":"Archive","roi":[6,2]}
 RIGHT {"tool":"locate-vlm","target":"small red icon below the title"}
 ```
@@ -476,9 +476,14 @@ the same selection. `--stage locate` previews only the VLM prompt.
   centers lie inside it. Missing containers return `CONTAINER_NOT_FOUND`
   and no matching objects return `OBJECT_NOT_FOUND`. Go chooses the
   highest remaining object score above 0.30 unless Decide
-  requests one or two perpendicular directions. For two directions it
-  groups the extreme row or column within half the median object extent,
-  then uses the second direction. Go returns the native box center.
+  requests one or two perpendicular directions. Use `@1` for the primary
+  direction and `@2` for the tie-break. For example, `"LEFT@1, BOTTOM@2"`
+  selects the bottom item in the leftmost column, even if the two entries
+  are written in reverse order. `"BOTTOM@1, LEFT@2"` selects the leftmost
+  item in the bottom row. A single direction uses `"RIGHT@1"`, for example.
+  Untagged legacy arrays retain list order. With two directions Go groups
+  the first extreme within half the median object extent, then applies the
+  tie-break. Go returns the native box center.
 - Local detectors run lazily over private pipes. Start in the checkout or
   pass `--locator-root` with its absolute path. Use `--ocr-python` with
   [PP-OCR dependencies](../../tools/realtime_action/requirements-ppocr.txt)

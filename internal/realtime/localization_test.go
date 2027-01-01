@@ -22,7 +22,7 @@ func (f *fakeDetector) Detect(_ context.Context, p *evidencereader.Sample, _ loc
 }
 
 const labelRequest = `{"tool":"locate-text","text":"Help","roi":[1,1]}`
-const iconRequest = `{"tool":"locate-object","object":"blue gem","relation":["TOP","LEFT"]}`
+const iconRequest = `{"tool":"locate-object","object":"blue gem","relation":"LEFT@2, TOP@1"}`
 const visualRequest = `{"tool":"locate-vlm","target":"blue icon"}`
 
 func TestTypedLocatorDrag(t *testing.T) {
@@ -37,7 +37,7 @@ func TestTypedLocatorDrag(t *testing.T) {
 		t.Fatalf("%+v %v", turn, err)
 	}
 	prompt := s.prompts[2]
-	if strings.Contains(prompt, locator.VLM) || !strings.Contains(prompt, locator.Text) || !strings.Contains(prompt, locator.Object) {
+	if !strings.Contains(prompt, `"relation":"LEFT@1, BOTTOM@2"`) || strings.Contains(prompt, locator.VLM) || !strings.Contains(prompt, locator.Text) || !strings.Contains(prompt, locator.Object) {
 		t.Fatal(prompt)
 	}
 }
