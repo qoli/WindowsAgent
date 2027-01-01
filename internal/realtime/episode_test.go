@@ -587,3 +587,36 @@ func TestPromptMatchesToolsWithoutStrategy(t *testing.T) {
 		}
 	}
 }
+
+func TestUnsentCommandsHaveAccurateHistory(t *testing.T) {
+	for _, readonly := range []bool{true, false} {
+		e, f, h := liveEpisodeFixture(t, "PRESS Key_A", "HANDOFF")
+		want := "outside authorization"
+		if readonly {
+			e.config.Limits.Actions = 0
+			want = "observe only"
+		}
+		if err := e.run(context.Background()); err != nil || h.calls != 0 || len(f.prompts) != 2 || !strings.Contains(f.prompts[1], want) || !strings.Contains(f.prompts[1], "Key_A") || e.result.Vetoes != 1 {
+			t.Fatal(err, e.result, f.prompts)
+		}
+	}
+}
+
+type interruptedAsk struct{ *fakeLive }
+
+func (m interruptedAsk) Ask(ctx context.Context, prompt string, limit int) (qwen4.Result, error) {
+	if len(m.prompts) == 1 {
+		m.prompts = append(m.prompts, prompt)
+		return qwen4.Result{}, qwen4.ErrChanged
+	}
+	return m.fakeLive.Ask(ctx, prompt, limit)
+}
+
+func TestPrefillRetryPreservesActualFeedback(t *testing.T) {
+	e, f, h := liveEpisodeFixture(t, "CLICK missing coordinates", "HANDOFF")
+	e.stream = interruptedAsk{f}
+	e.session.stream = e.stream
+	if err := e.run(context.Background()); err != nil || h.calls != 0 || len(f.prompts) != 3 || f.prompts[1] != f.prompts[2] || !strings.Contains(f.prompts[2], "No input was sent.") {
+		t.Fatal(err, f.prompts)
+	}
+}

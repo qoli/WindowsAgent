@@ -321,6 +321,7 @@ func (e *episode) run(ctx context.Context) error {
 			continue
 		}
 		if err == errNoInputs {
+			e.session.note(t, vetoed+": no input available (observe only).")
 			e.result.Vetoes++
 			if err = e.log.Record("veto", t.Proposal.trace(errNoInputs.Error())); err != nil {
 				return err
@@ -332,7 +333,11 @@ func (e *episode) run(ctx context.Context) error {
 		}
 		if err == ErrSuperseded || err == qwen4.ErrChanged {
 			e.result.Discarded++
-			e.session.feedback = "Screen changed. Previous proposal not sent."
+			// A replaced frame or interrupted prefill produced no command.
+			// Preserve the last real receipt or parser error across that retry.
+			if t.Op.input() {
+				e.session.feedback = "Screen binding changed. Previous proposal not sent."
+			}
 			if e.session.pending != nil {
 				if err2 := e.session.Discard(t.ID); err2 != nil {
 					return err2

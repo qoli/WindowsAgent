@@ -400,9 +400,6 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	} else {
 		t.Branches[len(t.Branches)-1].Answer.Text = answer
 	}
-	if !s.scope.Desktop && t.Op.Keyboard() && s.scope.Keyboard == nil {
-		return t, ErrOutput
-	}
 	if t.Op.Pointer() && !s.legacyInference {
 		direct := func(target string) (Point, error) {
 			if !strings.HasPrefix(strings.ToUpper(target), "AT ") {

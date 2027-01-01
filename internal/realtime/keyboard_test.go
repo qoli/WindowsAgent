@@ -195,8 +195,8 @@ func TestKeyboardOneTurnAndRedactedHistory(t *testing.T) {
 func TestKeyboardProtocolDeniesUnboundOrChangedCall(t *testing.T) {
 	ctx := context.Background()
 	s, _ := fixtureSession(t, "PRESS Key_A")
-	if _, err := s.Next(ctx, allowBoundary); err != ErrOutput {
-		t.Fatal("legacy session gained keyboard", err)
+	if turn, err := s.Next(ctx, allowBoundary); err != nil || s.scope.permitKeyboard(turn.Decision) {
+		t.Fatal("syntax and authorization must be independent", err)
 	}
 	s, m := fixtureSession(t, "PRESS Key_A")
 	s.scope = keysConfig().Scope
