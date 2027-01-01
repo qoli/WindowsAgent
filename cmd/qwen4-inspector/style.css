@@ -571,6 +571,9 @@ del {
   max-height: clamp(130px, 21vh, 300px);
   overflow: auto;
 }
+.panels .thinking h3 {
+  color: #d1b5ff;
+}
 .panels .reply h3 {
   color: #96cfff;
 }

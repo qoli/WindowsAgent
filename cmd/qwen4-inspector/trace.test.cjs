@@ -83,3 +83,63 @@ test("live requests appear before the turn and reconcile in place", () => {
   assert.equal(turns[0].steps[0].answer.text, "done");
   assert.ok(!turns[0].inProgress);
 });
+
+test("Thinking follows the exact request from Live through Replay", () => {
+  const { beginInference, appendThinking, finishInference } =
+    vm.runInNewContext(
+      fs.readFileSync(__dirname + "/trace.js", "utf8") +
+        "\n;({beginInference,appendThinking,finishInference})",
+    );
+  const turns = [];
+  const data = { id: "t", stage: "decide" };
+  beginInference(turns, { data });
+  assert.match(
+    stepRow(turns[0], turns[0].steps[0], 0, true),
+    /此版 Runner 未記錄/,
+  );
+  assert.match(
+    stepRow(turns[0], { ...data, pending: true, thinkingTrace: true }, 0, true),
+    /等待 Thinking/,
+  );
+  const first = {
+    ...data,
+    index: 0,
+    tokens: 1,
+    state: "streaming",
+    text: "甲",
+  };
+  const step = appendThinking(turns[0], first);
+  assert.match(stepRow(turns[0], step, 0, true), /生成中.*甲/s);
+  for (const mismatch of [{ id: "other" }, { stage: "zoom" }, { index: 1 }])
+    assert.equal(
+      appendThinking(turns[0], { ...first, ...mismatch }),
+      undefined,
+    );
+  appendThinking(turns[0], {
+    ...first,
+    state: "complete",
+    tokens: 2,
+    text: "乙",
+  });
+  beginInference(turns, { data });
+  appendThinking(turns[0], {
+    ...first,
+    index: 1,
+    state: "incomplete",
+    text: "丙",
+  });
+  finishInference(turns, {
+    data: {
+      turn: {
+        id: "t",
+        tokenBudgets: [data, { ...data, truncated: true }],
+        branches: [{ ...data, answer: { text: "DONE" } }],
+      },
+    },
+  });
+  const [a, b] = turns[0].steps;
+  assert.equal(a.thinking.text, "甲乙");
+  assert.equal(a.answer.text, "DONE");
+  assert.match(stepRow(turns[0], b, 1, true), /未完成.*丙/s);
+  assert.match(stepRow(turns[0], data, 0, true), /未保存 Thinking 原文/);
+});

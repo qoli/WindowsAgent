@@ -249,7 +249,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		cold := handle == ""
 
 		if s.journal != nil {
-			progress := map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "region": region, "prompt": prompt}
+			progress := map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "region": region, "prompt": prompt, "thinkingTrace": true}
 			if n := len(t.Branches); n == 0 || t.Branches[n-1].Frame != t.Frame {
 				progress["source"] = p.Header
 			}
@@ -262,7 +262,11 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 				return "", err
 			}
 		}
-		res, e := s.infer(ctx, s.basis(&t, region), region, prompt, qwen4.RemainingContext)
+		work, trace := s.thinkingContext(ctx, t.ID, stage, len(t.Budgets))
+		res, e := s.infer(work, s.basis(&t, region), region, prompt, qwen4.RemainingContext)
+		if trace.err != nil {
+			return "", trace.err
+		}
 		// Keep PNG encoding out of the sample-to-inference interval.
 		if s.journal != nil {
 			if err := s.journal.picture(p.Header, false); err != nil {
@@ -669,9 +673,13 @@ func (s *Session) Verify(ctx context.Context, id string) (qwen4.Result, error) {
 		return qwen4.Result{}, ErrSuperseded
 	default:
 	}
-	r, err := s.watch(ctx, s.basis(&done, nil), func(work context.Context) (qwen4.Result, error) {
+	proofCtx, trace := s.thinkingContext(ctx, id, Proof, 0)
+	r, err := s.watch(proofCtx, s.basis(&done, nil), func(work context.Context) (qwen4.Result, error) {
 		return s.stream.Verify(work, s.task.Condition, qwen4.RemainingContext)
 	})
+	if trace.err != nil {
+		return qwen4.Result{}, trace.err
+	}
 
 	if err == qwen4.ErrVerdict || err == qwen4.ErrLimit || err == qwen4.ErrOutput {
 		s.note(done, "Verification returned no usable model answer. Check the new screen.")

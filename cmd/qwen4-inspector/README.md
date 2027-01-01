@@ -25,7 +25,7 @@ Old runners without announcements support explicit replay only.
 
 The viewer listens on 0.0.0.0 with an ephemeral TCP port. On an iPhone
 on the same Wi-Fi, open the printed URL for the Mac's LAN IPv4 address.
-The random path grants read access to private screenshots and prompts.
+The random path grants read access to private screenshots, prompts and Thinking text, which may contain sensitive screen or input content.
 Keep it private. Use trusted networks only, as HTTP is unencrypted. Stop the inspector with Ctrl+C. This has no effect on the runner.
 The viewer creates no additional store and has no control endpoints.
 
@@ -39,6 +39,15 @@ The viewer creates no additional store and has no control endpoints.
   visible condition across episodes. It never reopens the episode source.
 - **Performance** summarizes recorded inference requests. A missing
   assessment leaves the stream open and cannot establish liveness.
+
+Rebuild both the runner and Inspector to capture Thinking. Live follows
+the newest step. Select a step in Live or Replay to inspect its Thinking,
+Prompt and Response. The private journal streams `inference.thinking`
+deltas keyed by turn ID, stage and zero-based request index. The count is
+cumulative for tokens before the closing thinking marker. The final response
+and action parser receive only text after the marker. An interruption may
+leave an incomplete trace. Older episodes cannot recover missing Thinking
+from total generated tokens.
 
 Rebuild the [Go runner](../realtime-action/README.md) for trace version 2.
 The manifest also identifies the episode source path. Each inference.start

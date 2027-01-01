@@ -21,6 +21,7 @@ let catalog = [],
   result,
   pending,
   proofPrompt,
+  proofTrace,
   selected,
   stage,
   expanded = false,
@@ -51,7 +52,7 @@ function openEpisode(i) {
   episode = catalog[i];
   events = [];
   turns = [];
-  result = pending = proofPrompt = null;
+  result = pending = proofPrompt = proofTrace = null;
   selected = stage = 0;
   expanded = false;
   follow = true;
@@ -63,6 +64,31 @@ function openEpisode(i) {
     if (e.target !== stream) return;
     const row = JSON.parse(e.data),
       d = row.data;
+    if (row.event === "inference.thinking") {
+      const proof = d.stage === "proof";
+      if (proof && proofTrace?.id !== d.id) {
+        proofTrace = {
+          id: d.id,
+          inProgress: true,
+          steps: [{ stage: "proof", pending: true }],
+        };
+      }
+      const step = appendThinking(proof ? proofTrace : turns.at(-1), d);
+      if (!step || (page !== "Live" && page !== "Replay")) return;
+      const t = turns[selected];
+      if (proof ? t?.id !== d.id : !expanded || t?.steps[stage] !== step)
+        return;
+      const panel = $(proof ? ".proof-thinking" : "#panels-" + stage);
+      if (raf || !panel?.querySelector(".thinking")) return schedule();
+      const box = panel.querySelector(".thinking pre");
+      const tail = box.scrollHeight - box.scrollTop - box.clientHeight < 8;
+      box.textContent = step.thinking.text || "無思考文字";
+      panel.querySelector(".thinking small").textContent = thinkingLabel(
+        step.thinking,
+      );
+      if (tail) box.scrollTop = box.scrollHeight;
+      return;
+    }
     events.push(row);
     if (row.event === "inference.start") {
       pending = beginInference(turns, row);
@@ -79,13 +105,25 @@ function openEpisode(i) {
         source: d.frame.evidence,
         op: "Proof",
         at: row.elapsedMs,
-        steps: [{ ...d, ...proofPrompt, stage: "proof" }],
+        steps: [
+          {
+            ...d,
+            ...proofPrompt,
+            stage: "proof",
+            thinking:
+              proofTrace?.id === proofPrompt?.id
+                ? proofTrace?.steps[0].thinking
+                : undefined,
+          },
+        ],
         events: [row],
       });
+      proofTrace = null;
     } else if (row.event !== "inference.start" && turns.length)
       turns.at(-1).events.push(row);
     if (follow) {
-      expanded = page === "Live" && !!pending;
+      expanded =
+        page === "Live" && !!(pending || turns.at(-1)?.steps.at(-1)?.thinking);
       selected = Math.max(0, turns.length - 1);
       stage = Math.max(0, (turns.at(-1)?.steps.length || 1) - 1);
     }
@@ -157,7 +195,7 @@ function changePage(p) {
   stop();
   page = p;
   if (page === "Live") {
-    expanded = !!pending;
+    expanded = !!(pending || turns.at(-1)?.steps.at(-1)?.thinking);
     if (latest >= 0 && latest !== index) {
       openEpisode(latest);
       return;
@@ -183,6 +221,7 @@ function trace(t) {
   if (page === "Live" && t.inProgress) rows.reverse();
   return `<div class="bar"><h2>Inference Trace</h2>${copyButton(reference(episode.manifest, t, b?.label ?? b?.stage), "複製此步 ID")}<div class="row"><small>${t.proof ? "Proof" : "Turn " + num(selected)}</small><button id="prev" ${selected ? "" : "disabled"}>‹</button><button id="next" ${selected + 1 < turns.length ? "" : "disabled"}>›</button></div></div>
  ${t.inProgress ? `<div class="meta mint">第 ${t.steps.length} 次推理 · ${esc(t.steps.at(-1)?.label.toUpperCase())}</div>` : ""}
+ ${proofTrace?.id === t.id && proofTrace ? `<div class="panels proof-thinking">${thinkingPanel(proofTrace.steps[0])}</div>` : ""}
  <div class="steps">${rows.join("")}</div>
  ${proofPrompt && !turns.at(-1)?.proof && t === turns.at(-1) ? details("Proof prompt", proofPrompt.prompt) : ""}
  ${details("Action & events · " + t.events.length, json({ proposal: t.op, target: t.target, point: t.steps.some((s) => s.stage === "locate" && s.answer) ? t.point : undefined, events: t.events }))}

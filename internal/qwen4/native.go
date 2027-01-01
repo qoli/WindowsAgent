@@ -238,7 +238,15 @@ func (n *Native) generate(ctx context.Context, r generation) ([]int, Metrics, er
 			done <- err
 		}()
 		var err error
-		tokens, m, err = readResult(w.out, r.start, len(r.ids), r.limit, r.onToken)
+		emit, _ := ctx.Value(thinkingKey{}).(func(ThinkingDelta))
+		trace := thinkingStream{tokenizer: n.plan.tokenizer, emit: emit}
+		tokens, m, err = readResult(w.out, r.start, len(r.ids), r.limit, func(count, id int) {
+			if r.onToken != nil {
+				r.onToken(count)
+			}
+			trace.token(id)
+		})
+		trace.flush("incomplete")
 		cancel()
 		pipeErr := <-done
 		if err != nil {
@@ -256,7 +264,7 @@ func (n *Native) generate(ctx context.Context, r generation) ([]int, Metrics, er
 	return tokens, m, nil
 }
 
-func readResult(r *bufio.Reader, start time.Time, prompt, limit int, onToken func(int)) ([]int, Metrics, error) {
+func readResult(r *bufio.Reader, start time.Time, prompt, limit int, onToken func(int, int)) ([]int, Metrics, error) {
 	var tokens []int
 	var m Metrics
 	resume := -1
@@ -291,7 +299,7 @@ func readResult(r *bufio.Reader, start time.Time, prompt, limit int, onToken fun
 			}
 			tokens = append(tokens, id)
 			if onToken != nil {
-				onToken(len(tokens))
+				onToken(len(tokens), id)
 			}
 		case "DONE":
 			if len(f) < 9 {

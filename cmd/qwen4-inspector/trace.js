@@ -24,6 +24,44 @@ function inferenceSteps(turn) {
   });
 }
 
+function appendThinking(t, d) {
+  if (!t?.inProgress || t.id !== d.id) return;
+  const step = t.steps[d.index];
+  if (!step?.pending || step.stage !== d.stage) return;
+  const prev = step.thinking;
+  if (prev && (prev.state !== "streaming" || d.tokens < prev.tokens)) return;
+  step.thinking = {
+    text: (prev?.text || "") + (d.text || ""),
+    state: d.state,
+    tokens: d.tokens,
+  };
+  return step;
+}
+
+function thinkingLabel(x) {
+  return x
+    ? { streaming: "生成中", complete: "完成", incomplete: "未完成" }[x.state] +
+        " · " +
+        x.tokens +
+        " tokens"
+    : "";
+}
+
+function thinkingPanel(s) {
+  const x = s.thinking;
+  const label = thinkingLabel(x);
+  const body =
+    x?.text ||
+    (x
+      ? "無思考文字"
+      : s.pending
+        ? s.thinkingTrace
+          ? "等待 Thinking…"
+          : "此版 Runner 未記錄 Thinking，請從新版 Runner 啟動的新任務查看。"
+        : "此紀錄未保存 Thinking 原文。");
+  return `<section class="thinking"><h3>Thinking · 思考 <small>${esc(label)}</small></h3><pre>${esc(body)}</pre></section>`;
+}
+
 function responsePanel(t, s, i) {
   const raw = s.answer?.text || s.partial || s.verdict;
   const count = s.generatedTokens ?? s.answer?.generatedTokens;
@@ -74,9 +112,10 @@ function stepRow(t, s, i, open) {
   return (
     button +
     `<div class="panels" id="panels-${i}">
+ ${thinkingPanel(s)}
  <section class="prompt"><h3>Prompt · 提示詞</h3><pre>${esc(s.prompt ?? "此紀錄未保存該次提示詞。")}</pre></section>
  ${responsePanel(t, s, i)}
- ${details("Inference metrics", json({ ...s, prompt: undefined, label: undefined }))}
+ ${details("Inference metrics", json({ ...s, thinking: undefined, prompt: undefined, label: undefined }))}
  </div>`
   );
 }
@@ -112,6 +151,7 @@ function beginInference(turns, row) {
     region: d.region,
     prompt: d.prompt,
     limit: d.limit,
+    thinkingTrace: d.thinkingTrace,
     pending: true,
   };
   t.steps.push(step);
@@ -130,6 +170,11 @@ function finishInference(turns, row) {
     events: [],
   };
   if (prev?.inProgress && prev.id === t.id) {
+    complete.steps.forEach((step, i) => {
+      const prior = prev.steps[i];
+      if (prior?.stage === step.stage && prior.thinking)
+        step.thinking = prior.thinking;
+    });
     complete.events = prev.events;
     turns[turns.length - 1] = complete;
   } else turns.push(complete);
