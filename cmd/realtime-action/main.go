@@ -139,7 +139,7 @@ func run() (retErr error) {
 	}
 	out := json.NewEncoder(os.Stdout)
 	if *check {
-		return out.Encode(map[string]any{"event": "checked", "protocol": realtime.Protocol, "runtime": p.Identity(), "input": *input, "reuseIdentical": *reuse})
+		return out.Encode(map[string]any{"event": "checked", "maxTokens": realtime.MaxTokens, "protocol": realtime.Protocol, "runtime": p.Identity(), "input": *input, "reuseIdentical": *reuse})
 	}
 	if *runID == "" || (*input && *origin == "") || *fps < 1 || *fps > 30 {
 		return realtime.ErrTask

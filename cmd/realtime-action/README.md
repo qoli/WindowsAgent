@@ -41,8 +41,7 @@ The minimal document needs only the task.
 
 Each decision uses the latest screenshot, the complete guide (including
 the first line) and available execution history. Newlines preserve formatting.
-Qwen4 chooses directly from the latest full frame. Live inference uses the
-native token context, including the image and output allowance.
+Qwen4 chooses directly from the latest full frame. Live inference reserves 1500 output tokens per decision.
 The offline check cannot predict the size of a
 future reading.
 Use exact field names and omit unused optional constraints. Duplicate,
@@ -254,11 +253,11 @@ The Harness does not release the PC recording itself.
 
 ### Token usage
 
-Each live request can generate until the model stops or the remaining
-context is exhausted. Strata reserves eight positions in addition to the
-tokenized prompt (including the image). Reasoning and the command share
-the remaining space. Context exhaustion ends the episode with
-`QWEN4_OUTPUT_LIMIT` without dispatching a partial command or retrying.
+Each live decision uses `maxTokens=1500` for reasoning and the command
+combined. The prompt and image are separate. The check output, manifest
+and turn budgets report this setting. Reaching the limit without a complete
+answer ends the episode with `QWEN4_OUTPUT_LIMIT` without dispatching a
+partial command or retrying.
 
 The existing `tokenBudget` and `tokenBudgetByStage` keys report request
 and truncation counts. Turn records keep the prompt, stage, elapsed time,

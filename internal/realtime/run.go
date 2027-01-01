@@ -112,6 +112,7 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 	// Configuration is the immutable snapshot. Never reopen the source on replay.
 	manifest["episodePath"] = rt.EpisodePath
 	manifest["traceVersion"] = 2
+	manifest["maxTokens"] = MaxTokens
 	if err = j.document("manifest.json", manifest); err != nil {
 		return err
 	}

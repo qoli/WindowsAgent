@@ -257,7 +257,7 @@ func (s *Session) renderDecisionPrompt(read string, debugDone bool, extra ...str
 	// the prompt. Keep the guide and latest reading intact.
 	fits := func(p string) bool {
 		if model, ok := s.stream.(interface{ FitsPrompt(string, int) bool }); ok {
-			return model.FitsPrompt(p, qwen4.RemainingContext)
+			return model.FitsPrompt(p, MaxTokens)
 		}
 		return true
 	}

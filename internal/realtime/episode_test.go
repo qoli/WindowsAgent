@@ -386,13 +386,13 @@ func TestPromptAdvertisesOnlyRemainingOperations(t *testing.T) {
 type contextFullLive struct{ *fakeLive }
 
 func (f *contextFullLive) Ask(_ context.Context, _ string, limit int) (qwen4.Result, error) {
-	if limit != qwen4.RemainingContext {
+	if limit != 1500 {
 		return qwen4.Result{}, fmt.Errorf("unexpected limit %d", limit)
 	}
-	return qwen4.Result{Answer: &qwen4.Answer{Metrics: qwen4.Metrics{Tokens: 8192, Finish: "length"}}}, qwen4.ErrLimit
+	return qwen4.Result{Answer: &qwen4.Answer{Metrics: qwen4.Metrics{Tokens: limit, Finish: "length"}}}, qwen4.ErrLimit
 }
 
-func TestContextExhaustionStopsWithoutRetry(t *testing.T) {
+func TestOutputLimitStopsWithoutRetry(t *testing.T) {
 	e, f, h := episodeFixture(t)
 	e.session.stream = &contextFullLive{f}
 	if err := e.run(context.Background()); !errors.Is(err, qwen4.ErrLimit) || h.calls != 0 || e.result.TokenBudget != (BudgetCounts{Requests: 1, Truncations: 1}) {
@@ -514,13 +514,13 @@ func TestSingleEpisodeRelaunchWithSameInitialAndFinalScreen(t *testing.T) {
 	}
 }
 
-func TestLiveUsesRemainingContext(t *testing.T) {
+func TestLiveMaxTokens(t *testing.T) {
 	e, f, _ := episodeFixture(t, "WAIT", "DONE")
 	e.session.legacyInference = false
 	if err := e.run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.limits) != 2 || f.limits[0] != qwen4.RemainingContext || f.limits[1] != qwen4.RemainingContext {
+	if len(f.limits) != 2 || f.limits[0] != 1500 || f.limits[1] != 1500 {
 		t.Fatal(f.limits)
 	}
 }

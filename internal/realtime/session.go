@@ -81,9 +81,13 @@ func (p Proposal) trace(reason string) any {
 	}{p, p.Op.point(p.Point), p.Op.destination(p.To), reason}
 }
 
+// MaxTokens is the shared generation limit for reasoning and the command.
+const MaxTokens = 1500
+
 // TokenBudget records the request even when no valid answer was returned.
-// Keep the event name for Inspector compatibility. No per-stage cap applies.
+// Keep the event name for Inspector compatibility.
 type TokenBudget struct {
+	MaxTokens int     `json:"maxTokens"`
 	Prompt    string  `json:"prompt,omitempty"`
 	Partial   string  `json:"partial,omitempty"`
 	Failure   string  `json:"error,omitempty"`
@@ -258,9 +262,9 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		var res qwen4.Result
 		var e error
 		if region == nil {
-			res, e = s.stream.Ask(work, prompt, qwen4.RemainingContext)
+			res, e = s.stream.Ask(work, prompt, MaxTokens)
 		} else {
-			res, e = s.stream.AskRegion(work, *region, prompt, qwen4.RemainingContext)
+			res, e = s.stream.AskRegion(work, *region, prompt, MaxTokens)
 		}
 		if trace.err != nil {
 			return "", trace.err
@@ -271,7 +275,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 				return "", err
 			}
 		}
-		budget := TokenBudget{Prompt: prompt, Stage: stage, Truncated: e == qwen4.ErrLimit, ElapsedMS: res.ElapsedMS}
+		budget := TokenBudget{MaxTokens: MaxTokens, Prompt: prompt, Stage: stage, Truncated: e == qwen4.ErrLimit, ElapsedMS: res.ElapsedMS}
 		if e != nil {
 			budget.Failure = e.Error()
 		}
