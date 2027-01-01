@@ -36,14 +36,15 @@ continues to own capture, foreground checks and literal input.
 The minimal document needs only the task.
 
 ```json
-{"task":{"goal":"Open the menu","guide":"Find and open the menu. Confirm the result.","condition":"The menu is visible."}}
+{"task":{"goal":"Open the menu","guide":"Is the menu open or is its button visible?\nOpen the menu if closed. Confirm the result.","condition":"The menu is visible."}}
 ```
 
-Each decision uses the latest screenshot, the complete guide (including
-the first line) and available execution history. Newlines preserve formatting.
-Qwen4 chooses directly from the latest full frame. Live inference reserves 1500 output tokens per decision.
-The offline check cannot predict the size of a
-future reading.
+Start the guide with a standalone visual question that can be answered on
+any turn. Observe receives only this first line and the latest full frame.
+Decide receives the same image, the quoted answer, the goal, the full guide,
+the completion condition and available execution history. Live inference
+reserves 1500 output tokens per request. The offline check cannot predict
+the size of a future reading.
 Use exact field names and omit unused optional constraints. Duplicate,
 unknown, null and incomplete fields are errors.
 
@@ -58,9 +59,10 @@ connection, starting a worker or issuing input.
   --strata-profile "$QWEN4_TEST_PROFILE"
 ```
 
-The episode selects the latest verified frame before each request and
-records its sequence. New frames replace the latest slot for the next
-request. They never interrupt prefill or decoding.
+The episode pins the latest verified frame before Observe. Decide and
+each Locate use that same image. The producer continues updating the latest
+slot during prefill and decoding. The next turn after delivery requires a
+capture begun after the receipt.
 
 For live operation, identify the foreground from a fresh WindowsAgent
 capture. Use the same signed-in PC for the trusted WindowsAgent origin and
@@ -94,7 +96,7 @@ evidence and input coordinates use the full native primary display.
 The default is to encode every new decision frame. To enable
 [exact image reuse](../../runtimes/qwen4-vision/README.md#prefix-reuse-and-interruption),
 add `--reuse-identical` to the check and run commands. Both the check
-result and `manifest.json` report `reuseIdentical`. The initial decision on a
+result and `manifest.json` report `reuseIdentical`. The Observe request on a
 matching new frame records `reusedImageSequence` in `events.jsonl` and
 `visionMs=0`. See `answer.reusedTokens` for the actual language prefix.
 This option never reuses a previous answer or bypasses a capture barrier.
@@ -102,11 +104,16 @@ The full native image must match even inside a decorative motion region.
 
 ## Pointer targets
 
-Each decision includes the completion condition. Use `AT x,y` for a direct
-point in normalized 0–999 coordinates. A missing or invalid point discards the command without a locator request. After delivery, Qwen4 checks the
-effect on the next full frame using the receipt and execution history.
-Prompts retain normalized AT points only. Explicit region bounds use the
-same 0–999 scale. Native endpoints remain in the dispatch journal.
+In Decide, describe the visible target in words. A separate Locate request
+receives only the same image and one target description. Qwen4 returns
+`X,Y` from 0 to 999 inclusive, left to right and top to bottom. Go maps
+each axis with `round((size - 1) * value / 999)`. For a drag it locates the
+source and destination separately before sending one input. A direct
+coordinate command or an invalid location discards the proposal.
+
+History retains the reading, target descriptions and delivery status.
+The journal retains each location answer and the native endpoints.
+Explicit region bounds use the same 0–999 scale in the prompt.
 `HANDOFF` may include a brief reason.
 
 ## Explicit input authorization
@@ -158,11 +165,11 @@ are independent examples for that scope.
 
 | Model reply | Authorized effect |
 | --- | --- |
-| `CLICK AT 500,500` or `RIGHT AT 500,500` | Locate a target and click it within the pointer grant |
-| `MOVE AT 400,450` | Move the pointer without pressing a button |
-| `DRAG AT 400,500 \| AT 600,500` | Locate both endpoints and drag once with the left button |
-| `CLICK Key_LeftShift AT 500,500` | Locate the item and hold the named key through one left click |
-| `RIGHT Key_LeftControl+Key_LeftShift AT 500,500` | Hold both keys in order through one right click, then release them in reverse |
+| `CLICK blue Start button` or `RIGHT selected row` | Locate a target and click it within the pointer grant |
+| `MOVE blank left margin` | Move the pointer without pressing a button |
+| `DRAG blue tile \| empty top slot` | Locate both endpoints and drag once with the left button |
+| `CLICK Key_LeftShift selected item` | Locate the item and hold the named key through one left click |
+| `RIGHT Key_LeftControl+Key_LeftShift selected item` | Hold both keys in order through one right click, then release them in reverse |
 | `PRESS Key_Backspace` | Tap one named key for 60 ms |
 | `CHORD Key_LeftShift Key_A` | Press the exact ordered combination for 60 ms, release in reverse |
 | `HOLD 500 Key_W` | Hold the specified keys for the requested integer milliseconds |
@@ -177,16 +184,16 @@ are independent examples for that scope.
   `HOLD 800 Key_LeftShift Key_W`, add
   `{"keys":["Key_LeftShift","Key_W"],"maxMs":800}` to `holds`.
   The model cannot hold a key across decisions. The host owns release.
-- `MOVE AT x,y` requires its own grant in an explicit scope. It costs one
+- `MOVE <target>` requires its own grant in an explicit scope. It costs one
   input. Windows reports the cursor position and released buttons through
   `setcursorpos`. Only the next image shows whether a tooltip cleared.
   No automatic pointer movement follows a drag.
-- `DRAG AT x1,y1 | AT x2,y2` gives both points in one decision.
+- `DRAG <source> | <destination>` names both targets in one decision.
   An explicit scope must grant `DRAG` and cover both points. One 275 ms gesture
   consumes one action. Coincident endpoints keep the same button hold and release. The receipt checks the released buttons and final cursor
   position. Verify the actual drop on a new frame.
 - `CLICK` (LEFT) and `RIGHT` (RIGHT) accept optional ordered modifier keys
-  before `AT`. Join 1–8 distinct physical Control, Shift, Alt or Win keys
+  before the target description. Join 1–8 distinct physical Control, Shift, Alt or Win keys
   with `+`. The desktop scope allows the model to choose the combination.
   In an explicit scope, a button without entries in `modifiedClicks` allows
   only plain clicks. Entries restrict that button to the listed combinations.
@@ -218,8 +225,10 @@ are independent examples for that scope.
 - Both pointer and keyboard operations use one fresh pre-dispatch frame.
   Direct inputs use the foreground identity and need no Rule catalog.
   A held mouse button blocks that proposal and returns control to the model.
-  New pixels cannot veto a command. STOP and binding revocation remain
-  active. Legacy `motionRegion` is ignored.
+  The `guard` and `input.sending` events record `changes` relative to the
+  pinned observation. They include `digestChanged`, `global`, `tile` and,
+  when applicable, `target` and `destination`. Pixel differences never veto
+  a command. STOP and binding revocation remain active. Legacy `motionRegion` is ignored.
   Explicit bounds exclude right and bottom edges. Never enter credentials or secrets.
   Keyboard input has no target pixel check. The foreground binding cannot
   guarantee focus within the application. A 60 ms click uses
@@ -282,8 +291,8 @@ Both WindowsAgent and the Go Harness need builds that carry diagnostics.
 
 ### Token usage
 
-Each live decision uses `maxTokens=1500` for reasoning and the command
-combined. The prompt and image are separate. The check output, manifest
+Reasoning is fixed to `off`. Each live decision allows up to 1500 generated
+tokens for the response. The prompt and image are separate. The check output, manifest
 and turn budgets report this setting. Reaching the limit without a complete
 answer ends the episode with `QWEN4_OUTPUT_LIMIT` without dispatching a
 partial command or retrying.
@@ -300,14 +309,17 @@ jq -c 'select(.event=="turn") | .data.turn | .id as $id | .tokenBudgets[]? | sel
 
 ## Offline DONE diagnostics
 
-For a single-image experiment, render the first desktop decision from
-a task JSON containing `goal`, `guide` and `condition`. Send stdout as
-the prompt to the local Qwen4 runtime's `ask` request. Pass the raw
-`answer.text` back through the same mode to check the command format.
+For a single-image experiment, render the first turn from a task JSON
+containing `goal`, `guide` and `condition`. Use the same Qwen4 image handle
+for all requests. Add the Observe answer as `reading` for Decide. To
+preview a pointer location, provide just the selected description as
+`target`. For a drag, repeat for the destination.
 
 ```sh
-go run ./cmd/realtime-action-preview --debug-done < "$TASK_JSON"
-printf '%s' "$ANSWER" | go run ./cmd/realtime-action-preview --debug-done --reply
+go run ./cmd/realtime-action-preview --stage observe < "$TASK_JSON"
+go run ./cmd/realtime-action-preview --stage decide < "$TASK_WITH_READING_JSON"
+printf '%s' "$ANSWER" | go run ./cmd/realtime-action-preview --reply
+printf '%s' '{"target":"blue button"}' | go run ./cmd/realtime-action-preview --stage locate
 ```
 
 The preview command has no Windows connection or input dispatcher.
@@ -323,14 +335,14 @@ private folder containing two distinct opaque 2560×1440 PNG or JPEG
 files named `first` and `second` and a `task.json` with just `goal`,
 `guide` and `condition`. Choose an independently visible condition true
 in both pictures. The fixture replaces the first still during inference,
-requires a decision-only completion with no independent proof,
+requires Observe and Decide to use one frame with no independent proof,
 and provides only a loopback catalog. No Windows host is involved.
 
 ```sh
 QWEN4_NATIVE_ACCEPTANCE=1 go test -count=1 -run '^TestNativeReadOnlyStillPair$' ./internal/evidencehttp
 ```
 
-The historical results below predate decision-only execution.
+The historical results below predate the current staged loop.
 On 2027-01-01 the same two archived game HUD captures and short read-only
 guide exhausted one decision with one discard on the old loop at
 `0111fad4`. The revised loop reached `DONE` and independent `YES` in

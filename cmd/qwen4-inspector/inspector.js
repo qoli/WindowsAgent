@@ -414,7 +414,7 @@ function guide() {
   return `<div class="grid"><div class="stack">${card("Goal · 任務目標", t.goal)}${card("Read · 讀屏問題", read)}${card("Guide · 決策指南", instructions.join("\n"))}${card("Proof · 終驗條件", t.condition)}</div>
  <div class="stack">${card("Snapshot · " + (episode.verified ? "指南雜湊相符" : "⚠ 指南雜湊未通過驗證"), [m.start, m.episodePath || "未記錄來源路徑", m.guideSha256].join("\n"))}
  ${card("Limits · 預算", json(c.limits))}${details("Scope · 權限", json(c.scope), true)}${details("Runtime", json(m.runtime))}</div></div>
- ${catalog.length > 1 ? `<article class="timeline"><label class="compare">比較指南<select id="compare">${catalog.map((x, i) => (i === index ? "" : `<option value="${i}" ${i === compare ? "selected" : ""}>${esc(x.name)}</option>`)).join("")}</select> → 目前版本</label><pre>${diff(full(catalog[compare].manifest.configuration.task), full(t))}</pre></article>` : ""}`;
+ ${catalog.length > 1 ? `<article class="timeline"><label class="compare">比較指南<select id="compare">${catalog.map((x, i) => (i === index ? "" : `<option value="${i}" ${i === compare ? "selected" : ""}>${esc(episodeLabel(x))}</option>`)).join("")}</select> → 目前版本</label><pre>${diff(full(catalog[compare].manifest.configuration.task), full(t))}</pre></article>` : ""}`;
 }
 function timingReport() {
   const actions = actionTimings(events);
@@ -577,6 +577,11 @@ $("#catalog").onchange = (e) => {
   page = "Replay";
   openEpisode(+e.target.value);
 };
+function episodeLabel(e) {
+  const start = new Date(e.manifest.start);
+  if (!Number.isFinite(start.getTime())) return e.name;
+  return e.name + " · " + start.toLocaleString("zh-TW", { hour12: false });
+}
 async function refresh() {
   try {
     const response = await fetch("live");
@@ -590,7 +595,9 @@ async function refresh() {
       const data = await fetch("catalog").then((r) => r.json());
       catalog = data;
       $("#catalog").innerHTML = data
-        .map((e, i) => `<option value="${i}">${esc(e.name)}</option>`)
+        .map((e, i) => ({ e, i }))
+        .sort((a, b) => Date.parse(b.e.manifest.start) - Date.parse(a.e.manifest.start))
+        .map(({ e, i }) => `<option value="${i}">${esc(episodeLabel(e))}</option>`)
         .join("");
       if (index !== undefined) $("#catalog").value = index;
     }

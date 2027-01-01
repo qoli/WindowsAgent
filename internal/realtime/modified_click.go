@@ -29,7 +29,8 @@ func parseClickModifiers(op Operation, args string) (ModifiedInput, string, bool
 	// A space separates the target. Never downgrade a malformed multi-key
 	// command by treating the second key as part of the target.
 	target = strings.TrimSpace(target)
-	if !hasTarget || !m.chord(op).Valid() || !strings.HasPrefix(strings.ToUpper(target), "AT ") {
+	next := strings.TrimSpace(strings.TrimPrefix(target, "+"))
+	if !hasTarget || !m.chord(op).Valid() || target == "" || strings.HasPrefix(next, "Key_") {
 		return ModifiedInput{}, "", false
 	}
 	return m, target, true

@@ -84,7 +84,7 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 	}
 	// Only parsed decisions count toward an explicit decision limit.
 	switch stage {
-	case Inspect, Zoom, Baseline:
+	case Observe, Inspect, Zoom, Baseline:
 		return nil
 	case Decide:
 		// Count parsed decisions, including proposals later vetoed.
@@ -125,8 +125,8 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	if !scope.permitProposal(t.Proposal, g.Width, g.Height) && !scope.permitKeyboard(t.Decision) {
 		return e.veto(t, ErrVeto)
 	}
-	// The decision image supplies identity only. Refresh after preflight
-	// supplies the mandatory new guard, including its actual age.
+	// Refresh after preflight supplies a new binding guard. The pinned
+	// image remains the reference for both diagnostic comparisons.
 	select {
 	case <-g.Invalid:
 		return ErrSuperseded
@@ -155,7 +155,8 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	if err = compareBinding(g, fresh); err != nil {
 		return err
 	}
-	if err = e.log.Record("guard", map[string]any{"proposal": t.ID, "frame": reference(fresh.Header), "ageMs": fresh.Age().Milliseconds()}); err != nil {
+	changes := measureChanges(g, fresh, t.Proposal)
+	if err = e.log.Record("guard", map[string]any{"proposal": t.ID, "frame": reference(fresh.Header), "ageMs": fresh.Age().Milliseconds(), "changes": changes}); err != nil {
 		return err
 	}
 	if err = e.log.picture(fresh.Header, false); err != nil {
@@ -187,7 +188,10 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 			latest = current
 		}
 		// A completed decision belongs to Qwen4. Pixel drift is diagnostic only.
-		if err := e.log.Record("input.sending", map[string]any{"callId": c.ID, "frame": reference(latest.Header)}); err != nil {
+		if latest.SHA256 != fresh.SHA256 {
+			changes = measureChanges(g, latest, t.Proposal)
+		}
+		if err := e.log.Record("input.sending", map[string]any{"callId": c.ID, "frame": reference(latest.Header), "changes": changes}); err != nil {
 			return err
 		}
 		if err := e.check(ctx); err != nil {

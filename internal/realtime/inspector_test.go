@@ -10,7 +10,7 @@ import (
 )
 
 func TestInspectorPromptTranscript(t *testing.T) {
-	e, m, _ := episodeFixture(t, "CLICK button", "500,500", "DONE")
+	e, m, _ := liveEpisodeFixture(t, "ready", "CLICK button", "500,500", "updated", "DONE")
 	if err := e.run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -23,15 +23,21 @@ func TestInspectorPromptTranscript(t *testing.T) {
 		var row struct {
 			Event string
 			Data  struct {
-				Prompt string
-				Turn   Turn
+				Prompt        string
+				ThinkingTrace *bool
+				Turn          Turn
 			}
 		}
 		if err := json.Unmarshal([]byte(line), &row); err != nil {
 			t.Fatal(err)
 		}
 		switch row.Event {
+		case "inference.thinking":
+			t.Fatal("unexpected reasoning event")
 		case "inference.start":
+			if row.Data.ThinkingTrace == nil || *row.Data.ThinkingTrace {
+				t.Fatal("expected explicitly disabled reasoning trace")
+			}
 			requests = append(requests, row.Data.Prompt)
 		case "turn":
 			for _, b := range row.Data.Turn.Budgets {
@@ -39,7 +45,7 @@ func TestInspectorPromptTranscript(t *testing.T) {
 			}
 		}
 	}
-	if len(m.prompts) != 3 || len(requests) != 3 || len(completed) != 3 {
+	if len(m.prompts) != 5 || len(requests) != 5 || len(completed) != 5 {
 		t.Fatal(len(m.prompts), len(requests), len(completed))
 	}
 	for i, p := range m.prompts {

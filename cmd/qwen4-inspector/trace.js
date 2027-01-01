@@ -48,6 +48,7 @@ function thinkingLabel(x) {
 }
 
 function thinkingPanel(s) {
+  if (s.thinkingTrace === false) return "";
   const x = s.thinking;
   const label = thinkingLabel(x);
   const body =
@@ -89,6 +90,7 @@ function stepRow(t, s, i, open) {
   const label = s.label || s.stage;
   const name =
     {
+      observe: "讀屏",
       read: "讀屏",
       decide: "決策",
       locate: "定位",
@@ -102,7 +104,7 @@ function stepRow(t, s, i, open) {
       ? "截斷"
       : s.error || name;
   const icon =
-    { read: "▧", decide: "◇", locate: "⌖", proof: "✓", zoom: "⌕" }[s.stage] ||
+    { observe: "▧", read: "▧", decide: "◇", locate: "⌖", proof: "✓", zoom: "⌕" }[s.stage] ||
     "·";
   const button = `<button class="step ${s.truncated ? "warn" : ""} ${open ? "active" : ""}" data-stage="${i}" aria-expanded="${open}" aria-controls="panels-${i}">
  <i>${icon}</i><span><b>${esc(label.toUpperCase())}</b><small>${esc(description)}</small></span>
@@ -172,23 +174,33 @@ function finishInference(turns, row) {
   if (prev?.inProgress && prev.id === t.id) {
     complete.steps.forEach((step, i) => {
       const prior = prev.steps[i];
-      if (prior?.stage === step.stage && prior.thinking)
-        step.thinking = prior.thinking;
+      if (prior?.stage !== step.stage) return;
+      if (prior.thinkingTrace === false) step.thinkingTrace = false;
+      if (prior.thinking) step.thinking = prior.thinking;
     });
     complete.events = prev.events;
     turns[turns.length - 1] = complete;
   } else turns.push(complete);
 }
 
-// AT spans the whole frame, inclusive at both ends (realtime.nativeAxis).
+// Staged turns record native points after Locate. Historical AT turns
+// may carry only the normalized pair (realtime.nativeAxis).
 function pointerTargets(turn, width, height) {
   if (!["DRAG", "CLICK", "RIGHT", "MOVE"].includes(turn.op)) return [];
   const endpoints = [[turn.target, turn.point]];
   if (turn.op === "DRAG") endpoints.push([turn.destination, turn.to]);
+  const locations = turn.steps?.filter((s) => s.stage === "locate") ?? [];
+  if (
+    locations.length &&
+    (locations.length !== endpoints.length ||
+      locations.some((s) => !s.answer || s.error || s.truncated) ||
+      turn.events?.some((e) => e.event === "discard"))
+  )
+    return [];
   const points = [];
   for (const [target, recorded] of endpoints) {
     let point = recorded;
-    if (/^AT /i.test(target)) {
+    if (!locations.length && /^AT /i.test(target)) {
       const pair = target
         .slice(3)
         .trim()
@@ -200,11 +212,7 @@ function pointerTargets(turn, width, height) {
       const x = axis(+match[1], width),
         y = axis(+match[2], height);
       if (!point) point = { x, y };
-    } else if (
-      !turn.steps?.some((s) => s.stage === "locate" && s.answer) ||
-      turn.events?.some((e) => e.event === "discard")
-    )
-      return [];
+    } else if (!locations.length) return [];
     if (
       !point ||
       !Number.isInteger(point.x) ||

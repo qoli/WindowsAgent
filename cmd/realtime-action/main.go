@@ -18,7 +18,6 @@ import (
 	"syscall"
 	"unicode/utf8"
 
-	"github.com/qoli/WindowsAgent/internal/episodelive"
 	"github.com/qoli/WindowsAgent/internal/evidencereader"
 	"github.com/qoli/WindowsAgent/internal/qwen4"
 	"github.com/qoli/WindowsAgent/internal/realtime"
@@ -157,11 +156,6 @@ func run() (retErr error) {
 			retErr = errors.Join(retErr, err)
 		}
 	}()
-	if withdraw, discoveryErr := episodelive.Announce(*dir); discoveryErr != nil {
-		fmt.Fprintln(os.Stderr, "Inspector discovery unavailable:", discoveryErr)
-	} else {
-		defer withdraw()
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithCancel(ctx)

@@ -141,13 +141,13 @@ func (n *Native) ask(ctx context.Context, b branch) (Answer, error) {
 	}
 	if answer.Finish == "length" {
 		// A partial UTF-8 sequence cannot be presented as decoded text.
-		answer.Partial, _ = t.finalText(tokens)
+		answer.Partial, _ = t.decode(tokens)
 		return answer, ErrLimit
 	}
 	if answer.Finish != "stop" || len(tokens) == 0 || (tokens[len(tokens)-1] != endMessage && tokens[len(tokens)-1] != endText) {
 		return Answer{}, ErrLanguage
 	}
-	out, err := t.finalText(tokens)
+	out, err := t.decode(tokens)
 	if err != nil || strings.TrimSpace(out) == "" {
 		return answer, ErrOutput
 	}
@@ -238,16 +238,7 @@ func (n *Native) generate(ctx context.Context, r generation) ([]int, Metrics, er
 			done <- err
 		}()
 		var err error
-		emit, _ := ctx.Value(thinkingKey{}).(func(ThinkingDelta))
-
-		trace := thinkingStream{tokenizer: n.plan.tokenizer, emit: emit}
-		tokens, m, err = readResult(w.out, r.start, len(r.ids), r.limit, func(count, id int) {
-			if r.onToken != nil {
-				r.onToken(count)
-			}
-			trace.token(id)
-		})
-		trace.flush("incomplete")
+		tokens, m, err = readResult(w.out, r.start, len(r.ids), r.limit, r.onToken)
 		cancel()
 		pipeErr := <-done
 		if err != nil {
@@ -265,7 +256,7 @@ func (n *Native) generate(ctx context.Context, r generation) ([]int, Metrics, er
 	return tokens, m, nil
 }
 
-func readResult(r *bufio.Reader, start time.Time, prompt, limit int, onToken func(int, int)) ([]int, Metrics, error) {
+func readResult(r *bufio.Reader, start time.Time, prompt, limit int, onToken func(int)) ([]int, Metrics, error) {
 	var tokens []int
 	var m Metrics
 	resume := -1
@@ -300,7 +291,7 @@ func readResult(r *bufio.Reader, start time.Time, prompt, limit int, onToken fun
 			}
 			tokens = append(tokens, id)
 			if onToken != nil {
-				onToken(len(tokens), id)
+				onToken(len(tokens))
 			}
 		case "DONE":
 			if len(f) < 9 {

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qoli/WindowsAgent/internal/episodelive"
 	"github.com/qoli/WindowsAgent/internal/evidencepull"
 	"github.com/qoli/WindowsAgent/internal/videocapture"
 )
@@ -28,6 +29,7 @@ type Journal struct {
 	events   *os.File
 	sequence uint64
 	saved    map[string]bool
+	withdraw func()
 }
 
 // NewJournal requires a new directory under an existing private parent.
@@ -59,12 +61,20 @@ func NewJournal(dir string) (*Journal, error) {
 	if err != nil {
 		return nil, ErrJournal
 	}
-	return &Journal{root: root, start: time.Now(), events: out, saved: make(map[string]bool)}, nil
+	withdraw, discoveryErr := episodelive.Announce(root)
+	if discoveryErr != nil {
+		fmt.Fprintln(os.Stderr, "Inspector discovery unavailable:", discoveryErr)
+	}
+	return &Journal{withdraw: withdraw, root: root, start: time.Now(), events: out, saved: make(map[string]bool)}, nil
 }
 
 func (j *Journal) Close() error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	if j.withdraw != nil {
+		defer j.withdraw()
+		j.withdraw = nil
+	}
 	if err := j.events.Close(); err != nil {
 		return ErrJournal
 	}

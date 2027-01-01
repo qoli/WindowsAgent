@@ -84,6 +84,23 @@ test("live requests appear before the turn and reconcile in place", () => {
   assert.ok(!turns[0].inProgress);
 });
 
+test("disabled reasoning has no thinking panel in Live or Replay", () => {
+  const { beginInference, finishInference } = vm.runInNewContext(
+    fs.readFileSync(__dirname + "/trace.js", "utf8") +
+      "\n;({beginInference,finishInference})",
+  );
+  const turns = [];
+  const data = { id: "off", stage: "decide", thinkingTrace: false };
+  beginInference(turns, { data });
+  const html = () => stepRow(turns[0], turns[0].steps[0], 0, true);
+  assert.doesNotMatch(html(), /Thinking|思考/);
+  finishInference(turns, {
+    data: { turn: { id: data.id, branches: [{ stage: data.stage, answer: { text: "WAIT" } }] } },
+  });
+  assert.doesNotMatch(html(), /Thinking|思考/);
+  assert.match(html(), /WAIT/);
+});
+
 test("Thinking follows the exact request from Live through Replay", () => {
   const { beginInference, appendThinking, finishInference } =
     vm.runInNewContext(
@@ -189,4 +206,36 @@ test("AT maps both drag endpoints to native pixels and honors letterboxing", () 
     { point: { x: 5000, y: 0 } },
   ])
     assert.equal(pointerTargets({ ...drag, ...invalid }, 2560, 1440).length, 0);
+});
+
+test("staged drag shows both native points only after both locations", () => {
+  const { pointerTargets } = vm.runInNewContext(
+    fs.readFileSync(__dirname + "/trace.js", "utf8") +
+      "\n;({pointerTargets})",
+  );
+  const turn = {
+    op: "DRAG",
+    target: "tile",
+    destination: "at the top left",
+    point: { x: 500, y: 250 },
+    to: { x: 0, y: 0 },
+    steps: inferenceSteps({
+      branches: [
+        { stage: "observe", answer: { text: "ready" } },
+        { stage: "decide", answer: { text: "DRAG tile | at the top left" } },
+        { stage: "locate", answer: { text: "500,500" } },
+        { stage: "locate", answer: { text: "0,0" } },
+      ],
+    }),
+  };
+  assert.match(stepRow(turn, turn.steps[0], 0, true), /OBSERVE.*讀屏/s);
+  assert.deepEqual(Array.from(pointerTargets(turn, 1000, 500)), [
+    turn.point,
+    turn.to,
+  ]);
+  turn.events = [{ event: "discard" }];
+  assert.equal(pointerTargets(turn, 1000, 500).length, 0);
+  turn.events = [];
+  turn.steps.pop();
+  assert.equal(pointerTargets(turn, 1000, 500).length, 0);
 });

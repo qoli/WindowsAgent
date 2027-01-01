@@ -96,11 +96,11 @@ func TestNativeReadOnlyStillPair(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if a.End != "model_done" || a.Accepted || a.Proof != nil || a.Decisions != 1 || a.Inputs != 0 || len(a.ByStage) != 1 || a.ByStage[realtime.Decide].Requests == 0 {
-		t.Fatal("expected decision-only completion")
+	if a.End != "model_done" || a.Accepted || a.Proof != nil || a.Decisions != 1 || a.Inputs != 0 || len(a.ByStage) != 2 || a.ByStage[realtime.Observe].Requests != 1 || a.ByStage[realtime.Decide].Requests != 1 {
+		t.Fatal("expected one observed decision")
 	}
 	turns := replayTurns(t, dir)
-	if len(turns) == 0 || turns[len(turns)-1].Op != realtime.Done {
+	if len(turns) != 1 || !stagedTurn(turns[0]) || turns[0].Op != realtime.Done {
 		t.Fatal("missing completion")
 	}
 	if _, err = os.Stat(filepath.Join(dir, "pixels", turns[len(turns)-1].Frame.Digest+".png")); err != nil {

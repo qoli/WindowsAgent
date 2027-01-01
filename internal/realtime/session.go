@@ -15,8 +15,8 @@ import (
 	"github.com/qoli/WindowsAgent/internal/qwen4"
 )
 
-// Each request runs on an immutable sample. The producer is
-// independent and can replace the latest observation during any branch.
+// Each turn runs on an immutable sample. The producer keeps replacing
+// the latest slot while the model reads, decides and locates.
 type Stream interface {
 	Begin(context.Context, uint64) (*evidencereader.Sample, error)
 	Snapshot() (*evidencereader.Sample, <-chan struct{}, error)
@@ -44,6 +44,7 @@ func reference(h evidencepull.Header) FrameRef {
 type Stage string
 
 const (
+	Observe  Stage = "observe"
 	Decide   Stage = "decide"
 	Locate   Stage = "locate"
 	Refine   Stage = "refine"
@@ -81,7 +82,7 @@ func (p Proposal) trace(reason string) any {
 	}{p, p.Op.point(p.Point), p.Op.destination(p.To), reason}
 }
 
-// MaxTokens is the shared generation limit for reasoning and the command.
+// MaxTokens is the generated response limit per inference.
 const MaxTokens = 1500
 
 // TokenBudget records the request even when no valid answer was returned.
@@ -131,7 +132,7 @@ type Session struct {
 	gridEnabled             bool // Experimental only. No live entry point enables batch inference.
 	feedback                string
 	progress                Progress
-	legacyInference         bool // Only historical test fixtures use localization and proof requests.
+	legacyInference         bool // Historical test fixtures skip Observe and use a separate proof.
 	experimentalTools       bool // Test fixtures only. Live sessions use full-frame decisions.
 	effect                  *pointerEffect
 	journal                 *Journal
@@ -155,14 +156,23 @@ type Session struct {
 }
 
 func NewSession(task Task, stream Stream) (*Session, error) {
+	return NewSessionWithScope(task, stream, Scope{})
+}
+
+// NewSessionWithScope gives standalone stream replays the same command
+// vocabulary as an episode. The caller still owns budgets and dispatch.
+func NewSessionWithScope(task Task, stream Stream, scope Scope) (*Session, error) {
 	if err := task.validate(); err != nil || stream == nil {
 		return nil, ErrTask
+	}
+	if err := scope.validate(); err != nil {
+		return nil, err
 	}
 	var id [16]byte
 	if _, err := rand.Read(id[:]); err != nil {
 		return nil, err
 	}
-	return &Session{task: task, stream: stream, nonce: hex.EncodeToString(id[:]), invocations: make(map[string]bool)}, nil
+	return &Session{task: task, stream: stream, scope: fixedScope(scope), nonce: hex.EncodeToString(id[:]), invocations: make(map[string]bool)}, nil
 }
 
 func (s *Session) pin(p *evidencereader.Sample) error {
@@ -187,8 +197,9 @@ func invalidAnswer(err error) bool {
 	return err == qwen4.ErrOutput || err == ErrOutput || err == ErrPoint
 }
 
-// Next resamples the stream before each request. A rebind can end a turn before Decide. Only a parsed decision
-// reaches the Decide boundary. Backend and protocol failures are terminal.
+// Next takes the latest eligible frame immediately before Observe. All
+// requests in this turn share its image and binding, never a chat transcript.
+// Only a parsed decision reaches the Decide boundary.
 func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) {
 	if s.terminal {
 		return t, ErrClosed
@@ -211,39 +222,39 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	if err = s.pin(p); err != nil {
 		return t, err
 	}
+	latest, _, err := s.stream.Snapshot()
+	if err != nil {
+		return t, err
+	}
+	if latest != nil && latest.Sequence > p.Sequence {
+		next, err := s.stream.Begin(ctx, p.Sequence)
+		if err != nil {
+			return t, err
+		}
+		if next == nil {
+			return t, ErrFrame
+		}
+		if next.Invalid != p.Invalid {
+			return t, ErrSuperseded
+		}
+		if err = s.pin(next); err != nil {
+			return t, err
+		}
+		p = next
+	}
 	s.turns++
 	t.Sample = p
 	t.Frame = s.previous
 	t.ID = fmt.Sprintf("%s-%d", s.nonce, s.turns)
 	var handle string
 	ask := func(stage Stage, prompt string, region *image.Rectangle) (string, error) {
-		if !s.legacyInference && (stage != Decide || region != nil || len(t.Branches) != 0) {
-			return "", ErrOutput
-		}
 		if ctx.Err() != nil {
 			return "", ctx.Err()
-		}
-		latest, _, err := s.stream.Snapshot()
-		if err != nil {
-			return "", err
-		}
-		if latest != nil && latest.Sequence > p.Sequence {
-			next, err := s.stream.Begin(ctx, p.Sequence)
-			if err != nil {
-				return "", err
-			}
-			if next.Invalid != p.Invalid {
-				return "", ErrSuperseded
-			}
-			if err = s.pin(next); err != nil {
-				return "", err
-			}
-			p, t.Sample, t.Frame, handle = next, next, s.previous, ""
 		}
 		cold := handle == ""
 
 		if s.journal != nil {
-			progress := map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "region": region, "prompt": prompt, "thinkingTrace": true}
+			progress := map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "region": region, "prompt": prompt, "limit": MaxTokens, "thinkingTrace": false}
 			if n := len(t.Branches); n == 0 || t.Branches[n-1].Frame != t.Frame {
 				progress["source"] = p.Header
 			}
@@ -256,18 +267,13 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 				return "", err
 			}
 		}
-		work, trace := s.thinkingContext(ctx, t.ID, stage, len(t.Budgets))
-		// Pin one frame for the entire request. The producer keeps replacing
-		// the latest slot independently. Ask handles STOP and binding loss.
+		// Ask checks STOP and binding loss against the pinned frame.
 		var res qwen4.Result
 		var e error
 		if region == nil {
-			res, e = s.stream.Ask(work, prompt, MaxTokens)
+			res, e = s.stream.Ask(ctx, prompt, MaxTokens)
 		} else {
-			res, e = s.stream.AskRegion(work, *region, prompt, MaxTokens)
-		}
-		if trace.err != nil {
-			return "", trace.err
+			res, e = s.stream.AskRegion(ctx, *region, prompt, MaxTokens)
 		}
 		// Keep PNG encoding out of the sample-to-inference interval.
 		if s.journal != nil {
@@ -350,6 +356,15 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			return ctx.Err()
 		}
 	}
+	if !s.legacyInference {
+		t.Reading, err = ask(Observe, observePrompt(s.task.Guide), nil)
+		if err != nil {
+			return t, err
+		}
+		if err = boundary(Observe); err != nil {
+			return t, err
+		}
+	}
 	var inspection string
 	if prev := s.effect; s.experimentalTools && prev != nil && (prev.width != p.Width || prev.height != p.Height || prev.monitor != p.Source.Monitor) {
 		t.InspectionSkipped = "display changed"
@@ -396,26 +411,10 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	} else {
 		t.Branches[len(t.Branches)-1].Answer.Text = answer
 	}
-	if t.Op.Pointer() && !s.legacyInference {
-		direct := func(target string) (Point, error) {
-			if !strings.HasPrefix(strings.ToUpper(target), "AT ") {
-				return Point{}, ErrPoint
-			}
-			return parsePoint(target[3:], p.Width, p.Height)
-		}
-		if t.Point, err = direct(t.Target); err != nil {
-			return t, err
-		}
-		if t.Op == Drag {
-			if t.To, err = direct(t.Destination); err != nil {
-				return t, err
-			}
-		}
-	}
 	if err = boundary(Decide); err != nil {
 		return t, err
 	}
-	if s.legacyInference && t.Op.Pointer() {
+	if t.Op.Pointer() {
 		// Locate both endpoints before switching the pinned image to any detail crop.
 		type endpoint struct {
 			target string
@@ -428,20 +427,22 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		}
 		refinable := make([]endpoint, 0, len(ends))
 		for _, end := range ends {
-			pt, cell, e := t.Grid.resolve(end.target)
-			if strings.HasPrefix(strings.ToUpper(end.target), "AT ") {
-				pt, e = parsePoint(end.target[3:], p.Width, p.Height)
-				cell = true
-			}
-			if e != nil {
-				return t, e
-			}
-			if cell {
-				*end.point = pt
-				if err = boundary(Locate); err != nil {
-					return t, err
+			if s.experimentalTools {
+				pt, cell, e := t.Grid.resolve(end.target)
+				if strings.HasPrefix(strings.ToUpper(end.target), "AT ") {
+					pt, e = parsePoint(end.target[3:], p.Width, p.Height)
+					cell = true
 				}
-				continue
+				if e != nil {
+					return t, e
+				}
+				if cell {
+					*end.point = pt
+					if err = boundary(Locate); err != nil {
+						return t, err
+					}
+					continue
+				}
 			}
 			refinable = append(refinable, end)
 			coords, e := ask(Locate, locatePrompt(end.target), nil)
@@ -529,7 +530,7 @@ func (s *Session) archive(entries []memory) {
 func (s *Session) note(t Turn, status string) {
 	d := t.Decision
 	d.Text = ""
-	m := memory{Decision: d, Receipt: status}
+	m := memory{Decision: d, Observed: t.Reading, Receipt: status}
 	s.history = append(s.history, m)
 	s.feedback = ""
 	if status == acknowledged {
@@ -644,11 +645,7 @@ func (s *Session) Verify(ctx context.Context, id string) (qwen4.Result, error) {
 		return qwen4.Result{}, ErrSuperseded
 	default:
 	}
-	proofCtx, trace := s.thinkingContext(ctx, id, Proof, 0)
-	r, err := s.stream.Verify(proofCtx, s.task.Condition, qwen4.RemainingContext)
-	if trace.err != nil {
-		return qwen4.Result{}, trace.err
-	}
+	r, err := s.stream.Verify(ctx, s.task.Condition, qwen4.RemainingContext)
 
 	if err == qwen4.ErrVerdict || err == qwen4.ErrLimit || err == qwen4.ErrOutput {
 		s.note(done, "Verification returned no usable model answer. Check the new screen.")

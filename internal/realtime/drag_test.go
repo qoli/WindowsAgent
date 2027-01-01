@@ -81,7 +81,7 @@ func TestDragReceiptDoesNotProveMove(t *testing.T) {
 }
 
 func TestStationaryDragDecision(t *testing.T) {
-	e, _, h := episodeFixture(t, "DRAG AT 350,400 | AT 350,400", "HANDOFF")
+	e, _, h := episodeFixture(t, "DRAG tile | slot", "350,400", "350,400", "HANDOFF")
 	e.config.Scope = DesktopScope()
 	if err := e.run(context.Background()); err != nil || h.calls != 1 || e.result.Receipts != 1 || e.result.Vetoes != 0 {
 		t.Fatal(err, h, e.result)

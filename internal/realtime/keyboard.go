@@ -231,8 +231,8 @@ func (s Scope) permitKeyboard(d Decision) bool {
 	return false
 }
 
-const movePolicy = "\nMOVE AT x,y (move pointer only, no click)"
-const dragPolicy = "\nDRAG AT x1,y1 | AT x2,y2 (one left-button drag from source to destination)"
+const movePolicy = "\nMOVE <target> (move pointer only, no click)"
+const dragPolicy = "\nDRAG <source> | <destination> (one left-button drag from source to destination)"
 
 func (s Scope) inputPolicy(debugDone bool) string {
 	var b strings.Builder
@@ -244,7 +244,7 @@ func (s Scope) inputPolicy(debugDone bool) string {
 	}
 	if s.Desktop {
 		b.WriteString(movePolicy + dragPolicy)
-		b.WriteString("\nCLICK AT x,y or RIGHT AT x,y. Optional distinct Key_Left or Key_Right modifiers (Control, Shift, Alt, Win) before AT, e.g. CLICK Key_LeftShift AT x,y or RIGHT Key_LeftControl+Key_LeftShift AT x,y.")
+		b.WriteString("\nCLICK <target> or RIGHT <target>. Optional distinct Key_Left or Key_Right modifiers (Control, Shift, Alt, Win) before the target, e.g. CLICK Key_LeftShift <target> or RIGHT Key_LeftControl+Key_LeftShift <target>.")
 		fmt.Fprintf(&b, "\nPRESS key, CHORD keys (2-8), HOLD milliseconds keys (1-%d ms, 1-8 keys). Use distinct space-separated Windows Key_* names.", maxHoldMS)
 		fmt.Fprintf(&b, "\nTEXT followed by a JSON quoted string, 1 to %d Unicode characters, no NUL. Escape line breaks.", maxTextChars)
 		return b.String()
@@ -258,7 +258,7 @@ func (s Scope) inputPolicy(debugDone bool) string {
 			b.WriteString(dragPolicy)
 		case Click, Right:
 			if !s.limitsButton(op) {
-				fmt.Fprintf(&b, "\n%s AT x,y", op)
+				fmt.Fprintf(&b, "\n%s <target>", op)
 			}
 			for _, chord := range s.ModifiedClicks {
 				if chord.Button != op.button() {
@@ -268,7 +268,7 @@ func (s Scope) inputPolicy(debugDone bool) string {
 				if len(chord.Keys) > 0 {
 					fmt.Fprintf(&b, " %s", strings.Join(chord.Keys, "+"))
 				}
-				b.WriteString(" AT x,y")
+				b.WriteString(" <target>")
 			}
 		case Press:
 			fmt.Fprintf(&b, "\nPRESS followed by one of: %s", strings.Join(k.Keys, ", "))

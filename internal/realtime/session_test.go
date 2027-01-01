@@ -114,7 +114,7 @@ func TestModelOwnedRecoveryAndIsolatedProof(t *testing.T) {
 		if i == 0 && strings.Contains(policy, "Backspace") {
 			t.Fatal("injected correction")
 		}
-		if i == 1 && (!strings.Contains(policy, "digit six") || !strings.Contains(policy, "acknowledged, effect unverified") || strings.Contains(policy, "reading")) {
+		if i == 1 && (!strings.Contains(policy, "digit six") || !strings.Contains(policy, "acknowledged, effect unverified") || strings.Contains(policy, `"observed":`)) {
 			t.Fatal("lost recovery evidence")
 		}
 		guard := m.sample(turn.Frame.Sequence)
@@ -190,7 +190,7 @@ func TestBoundariesAndInvalidAnswers(t *testing.T) {
 	if _, err := parseDecision("CLICK <label> " + strings.Repeat("x", 141)); err != nil {
 		t.Fatal(err)
 	}
-	for _, reply := range []string{"click a", "Right  menu", "wait", "press\t Key_I", "click  Key_LeftShift AT 500,500"} {
+	for _, reply := range []string{"click a", "Right  menu", "wait", "press\t Key_I", "click  Key_LeftShift button"} {
 		if _, err := parseDecision(reply); err != nil {
 			t.Fatal(reply, err)
 		}
@@ -357,12 +357,13 @@ type testCapacity struct{ *synthetic }
 
 func (testCapacity) FitsPrompt(p string, n int) bool { return len(p) <= 8192 }
 func TestHistoryUsesWorkerContext(t *testing.T) {
-	s, _ := fixtureSession(t)
+	s, m := fixtureSession(t)
+	s.stream = testCapacity{m}
 	for i := range 100 {
 		s.note(Turn{Reading: fmt.Sprintf("observation-%d %s", i, strings.Repeat("x", 100))}, waited)
 	}
 	p, err := s.decisionPrompt("now")
-	if err != nil || strings.Contains(p, "observation-") || strings.Count(p, waited) != 100 {
+	if err != nil || len(p) > 8192 || strings.Contains(p, "observation-0 ") || !strings.Contains(p, "observation-99 ") || !strings.Contains(p, waited) {
 		t.Fatal(err, len(p))
 	}
 }
@@ -381,17 +382,22 @@ func TestRecentReceiptSurvivesLongArchive(t *testing.T) {
 	}
 }
 
-func TestDirectDecisionUsesEntireGuide(t *testing.T) {
+func TestObserveIsolatedAndDecisionUsesEntireGuide(t *testing.T) {
 	for _, guide := range []string{"Choose the visible tab.", "First line,\ncontinued here.\n\nConfirm the visible selection."} {
-		s, m := fixtureSession(t, "WAIT", "HANDOFF")
+		s, m := fixtureSession(t, "first", "WAIT", "second", "HANDOFF")
+		s.legacyInference = false
 		s.task.Guide = guide
+		first, _, _ := strings.Cut(guide, "\n")
 		for i := 0; i < 2; i++ {
 			tr, err := s.Next(context.Background(), allowBoundary)
-			if err != nil || len(tr.Branches) != 1 || tr.Branches[0].Stage != Decide || tr.Reading != "" || len(m.prompts) != i+1 {
+			if err != nil || len(tr.Branches) != 2 || tr.Branches[0].Stage != Observe || tr.Branches[1].Stage != Decide ||
+				tr.Reading != []string{"first", "second"}[i] || len(m.prompts) != 2*i+2 || m.prompts[2*i] != "Use ONLY this latest screenshot. "+first {
 				t.Fatal(tr, err)
 			}
-			prompt := m.prompts[i]
-			if !strings.Contains(prompt, guide) || strings.Contains(prompt, "Your reading repeats") || strings.Contains(prompt, "LATEST SCREEN NOW") || strings.Contains(prompt, waited) != (i == 1) {
+			prompt := m.prompts[2*i+1]
+			if !strings.Contains(prompt, guide) || !strings.Contains(prompt, fixtureTask.Goal) || !strings.Contains(prompt, fixtureTask.Condition) ||
+				!strings.Contains(prompt, "LATEST SCREEN NOW: "+fmt.Sprintf("%q", tr.Reading)) ||
+				strings.Contains(prompt, `"observed":"first"`) != (i == 1) || strings.Contains(prompt, waited) != (i == 1) {
 				t.Fatal(prompt)
 			}
 			if i == 0 {
@@ -407,10 +413,10 @@ func (m *synthetic) Snapshot() (*evidencereader.Sample, <-chan struct{}, error) 
 	return nil, nil, nil
 }
 
-func TestPromptKeepsOnlyNormalizedEndpoints(t *testing.T) {
+func TestPromptKeepsOnlyTargetDescriptions(t *testing.T) {
 	s, _ := fixtureSession(t)
 	tr := Turn{Sample: fixtureSample(2, 1, nil)}
-	tr.Op, tr.Target, tr.Destination = Drag, "AT 155,125", "AT 365,155"
+	tr.Op, tr.Target, tr.Destination = Drag, "source tile", "empty slot"
 	tr.Point, tr.To = Point{397, 180}, Point{935, 223}
 	s.note(tr, acknowledged)
 	for range 2 {

@@ -13,7 +13,8 @@ import (
 
 const beat = 2 * time.Second
 
-func directory() (string, error) {
+// StateRoot returns the validated private WindowsAgent state directory.
+func StateRoot() (string, error) {
 	base := os.Getenv("XDG_STATE_HOME")
 	if base == "" {
 		home, err := os.UserHomeDir()
@@ -25,8 +26,8 @@ func directory() (string, error) {
 	if !filepath.IsAbs(base) || filepath.Clean(base) != base {
 		return "", os.ErrInvalid
 	}
-	dir := filepath.Join(base, "windowsagent", "Core", "state", "realtime-active")
-	for p := dir; ; p = filepath.Dir(p) {
+	dir := filepath.Join(base, "windowsagent")
+	for p := filepath.Join(dir, "Core", "state", "realtime-active"); ; p = filepath.Dir(p) {
 		if _, err := os.Lstat(filepath.Join(p, ".git")); !os.IsNotExist(err) {
 			return "", os.ErrPermission
 		}
@@ -38,6 +39,14 @@ func directory() (string, error) {
 		}
 	}
 	return dir, nil
+}
+
+func directory() (string, error) {
+	root, err := StateRoot()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, "Core", "state", "realtime-active"), nil
 }
 
 // Announce never blocks the episode on a viewer. Atomic publication keeps
@@ -59,7 +68,8 @@ func Announce(path string) (func(), error) {
 	if closeErr := f.Close(); err != nil || closeErr != nil {
 		return nil, errors.Join(err, closeErr)
 	}
-	name := filepath.Join(dir, fmt.Sprintf("runner-%d", os.Getpid()))
+	// Several journals may share a single host process.
+	name := filepath.Join(dir, "runner-"+strings.TrimPrefix(filepath.Base(f.Name()), ".pending-"))
 	if err = os.Rename(f.Name(), name); err != nil {
 		return nil, err
 	}

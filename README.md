@@ -504,7 +504,8 @@ this before replacing the binary set. A repeated preview should report
 
 [Realtime Action](tools/realtime_action/README.md) uses local Qwen4 Streaming
 on the Harness. Astra writes one fixed guide. Qwen4 reads the latest screen,
-chooses one operation at a time and checks the result on fresh captures.
+chooses one operation and locates each required pointer target on that
+same frame. It checks the result on a fresh capture after the receipt.
 The [Go episode runner](cmd/realtime-action/README.md) keeps pulling
 Evidence v1 through [native inference](runtimes/qwen4-vision/README.md)
 and Windows input. Read-only is the default. Input requires explicit

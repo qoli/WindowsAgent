@@ -36,9 +36,9 @@ func TestGridRejectsBadAddress(t *testing.T) {
 
 func TestLiveGridDisabled(t *testing.T) {
 	for _, command := range []string{"GRID 9,117 337,699 12x12 question", "grid 0,0 999,999 1x1 color", "DRAG CELL 1,2 | CELL 9,8"} {
-		e, m, h := liveEpisodeFixture(t, command, "HANDOFF")
+		e, m, h := liveEpisodeFixture(t, "ready", command, "ready", "HANDOFF")
 		e.config.Scope = DesktopScope()
-		if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.ByStage[Zoom].Requests != 0 || len(m.prompts) != 2 || e.result.End != "handoff" {
+		if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.ByStage[Zoom].Requests != 0 || len(m.prompts) != 4 || e.result.End != "handoff" {
 			t.Fatal(command, err, e.result)
 		}
 		for _, p := range m.prompts {

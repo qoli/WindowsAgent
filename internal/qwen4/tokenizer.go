@@ -75,7 +75,8 @@ func loadTokenizer(data []byte, special []string, patches int) (*tokenizer, erro
 	t.prefix = append(t.prefix, endVision)
 	t.suffix = t.encode([]int{endMessage}, "\n")
 	t.suffix = t.encode(append(t.suffix, startMessage), "assistant\n")
-	t.suffix = append(t.suffix, startThink)
+	// Close the empty reasoning block in the prompt. Generation starts with the answer.
+	t.suffix = append(t.suffix, startThink, endThink)
 	return t, nil
 }
 
@@ -155,19 +156,6 @@ func (t *tokenizer) merge(dst []int, piece string) []int {
 		dst = append(dst, t.ranks[piece[parts[i].pos:parts[i+1].pos]])
 	}
 	return dst
-}
-
-// Only text following the reasoning boundary may reach a caller, even on truncation.
-func (t *tokenizer) finalText(ids []int) (string, error) {
-	for i, id := range ids {
-		if id == endThink {
-			return t.decode(ids[i+1:])
-		}
-		if id < 0 || id >= len(t.bytes) {
-			return "", ErrOutput
-		}
-	}
-	return "", ErrOutput
 }
 
 func (t *tokenizer) decode(ids []int) (string, error) {

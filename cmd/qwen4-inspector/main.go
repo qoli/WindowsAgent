@@ -40,7 +40,7 @@ func load(dir string) (episode, error) {
 	}
 	e.dir = path
 	e.Name = filepath.Base(path)
-	if e.Name == "episode" {
+	if e.Name == "episode" || e.Name == "go" {
 		e.Name = filepath.Base(filepath.Dir(path))
 	}
 	b, err := e.read("manifest.json")
@@ -148,8 +148,7 @@ func (e episode) stream(w http.ResponseWriter, r *http.Request) {
 
 var digest = regexp.MustCompile("^[0-9a-f]{64}$")
 
-func handler(host, base string, episodes []episode) http.Handler {
-	lib := &library{items: episodes}
+func (lib *library) handler(host, base string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /live", lib.live)
 	mux.HandleFunc("GET /catalog", func(w http.ResponseWriter, r *http.Request) {
@@ -269,11 +268,6 @@ func main() {
 		}
 		episodes = append(episodes, e)
 	}
-	if len(episodes) == 0 && *service == "" {
-		if latest, ok := recent(); ok {
-			episodes = append(episodes, latest)
-		}
-	}
 	listener, err := net.Listen("tcp4", net.JoinHostPort("0.0.0.0", strconv.Itoa(cfg.Port)))
 	if err != nil {
 		log.Fatal(err)
@@ -292,6 +286,15 @@ func main() {
 			}
 		}
 	}
-	server := http.Server{Handler: handler(host, base, episodes), ReadHeaderTimeout: 5 * time.Second}
+	lib := &library{items: episodes}
+	if *service != "" || flag.NArg() == 0 {
+		go func() {
+			for {
+				lib.scanHistory()
+				time.Sleep(10 * time.Second)
+			}
+		}()
+	}
+	server := http.Server{Handler: lib.handler(host, base), ReadHeaderTimeout: 5 * time.Second}
 	log.Fatal(server.Serve(listener))
 }

@@ -1,4 +1,4 @@
-// realtime-action-preview formats one offline desktop decision or checks its
+// realtime-action-preview formats an offline stage prompt or checks a decision’s
 // raw reply. It cannot attach to a recording or dispatch a proposal.
 package main
 
@@ -13,21 +13,25 @@ import (
 )
 
 func main() {
+	stage := flag.String("stage", "decide", "render observe, decide or locate")
 	debug := flag.Bool("debug-done", false, "require a brief visible reason on the DONE line")
 	reply := flag.Bool("reply", false, "parse a raw model reply from stdin instead of rendering a task JSON")
 	flag.Parse()
-	if err := run(os.Stdin, os.Stdout, *debug, *reply); err != nil {
+	if err := run(os.Stdin, os.Stdout, realtime.Stage(*stage), *debug, *reply); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(in io.Reader, out io.Writer, debug, reply bool) error {
+func run(in io.Reader, out io.Writer, stage realtime.Stage, debug, reply bool) error {
 	data, err := io.ReadAll(in)
 	if err != nil {
 		return err
 	}
-	preview := realtime.DecisionPreview{DebugDone: debug}
+	if stage != realtime.Decide && (reply || debug) {
+		return fmt.Errorf("--reply and --debug-done require --stage decide")
+	}
+	preview := realtime.DecisionPreview{Stage: stage, DebugDone: debug}
 	if reply {
 		d, err := preview.Parse(string(data))
 		if err != nil {
@@ -35,11 +39,16 @@ func run(in io.Reader, out io.Writer, debug, reply bool) error {
 		}
 		return json.NewEncoder(out).Encode(d)
 	}
-	var task realtime.Task
-	if err = json.Unmarshal(data, &task); err != nil {
+	var input struct {
+		realtime.Task
+		Reading string `json:"reading"`
+		Target  string `json:"target"`
+	}
+	if err = json.Unmarshal(data, &input); err != nil {
 		return err
 	}
-	prompt, err := preview.Prompt(task)
+	preview.Reading, preview.Target = input.Reading, input.Target
+	prompt, err := preview.Prompt(input.Task)
 	if err != nil {
 		return err
 	}

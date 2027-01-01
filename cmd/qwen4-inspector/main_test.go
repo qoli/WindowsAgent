@@ -30,7 +30,7 @@ func TestReadOnlyReplay(t *testing.T) {
 	}
 	write("events.jsonl", `{"event":"tu`)
 	s := httptest.NewUnstartedServer(nil)
-	s.Config.Handler = handler(s.Listener.Addr().String(), "/private", []episode{e})
+	s.Config.Handler = (&library{items: []episode{e}}).handler(s.Listener.Addr().String(), "/private")
 	s.Start()
 	defer s.Close()
 	c := http.Client{Timeout: 4 * time.Second}
@@ -74,7 +74,7 @@ func TestReadOnlyReplay(t *testing.T) {
 }
 
 func TestLANHost(t *testing.T) {
-	h := handler("0.0.0.0:8090", "/private", nil)
+	h := (&library{}).handler("0.0.0.0:8090", "/private")
 	for host, want := range map[string]int{"192.168.1.2:8090": 200, "other.example:8090": 404, "192.168.1.2:1234": 404} {
 		req := httptest.NewRequest("GET", "http://"+host+"/private/live", nil)
 		addr := &net.TCPAddr{IP: net.IPv4(192, 168, 1, 2), Port: 8090}

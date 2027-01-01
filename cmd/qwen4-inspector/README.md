@@ -7,21 +7,24 @@ go run ./cmd/qwen4-inspector
 ```
 
 **Live** opens the newest active task automatically. When idle it shows
-the last known record and waits for the next announcement. On startup
-without arguments it finds the most recent episode under WindowsAgent's
-private state root. Optional episode directories provide an explicit replay
-list instead of searching history. Live still follows new announcements.
+the last known record and waits for the next announcement. Service mode
+and launches without arguments automatically index valid episode journals
+under the private WindowsAgent state root at startup and every ten seconds.
+This includes synthetic runs and episodes completed while the viewer was
+offline. A journal needs a recognized manifest and a regular events.jsonl.
+No frames are copied. Service configuration entries remain available.
+Explicit command-line directories limit historical discovery to those paths.
 Selecting a stage pins it in Live. Selecting an older turn opens Replay.
 Click Live to resume following.
 
-Build the [current Go runner](../realtime-action/README.md) for auto-attach.
-It publishes only the output directory to a private file under
+Rebuild each runner or experiment binary for Live auto-attach.
+The shared Go Journal publishes only the output directory to a private file under
 `${XDG_STATE_HOME:-$HOME/.local/state}/windowsagent/Core/state/realtime-active/`.
 Runner and viewer must share this state root. A heartbeat every two seconds
 expires after eight seconds if the runner crashes. Normal shutdown removes
 the file. Discovery errors are reported separately from episode execution.
 The viewer checks presence every 750 ms and follows journal rows over SSE.
-Old runners without announcements support explicit replay only.
+Old runners without announcements can still appear in historical replay.
 
 The viewer listens on 0.0.0.0 with an ephemeral TCP port. On an iPhone
 on the same Wi-Fi, open the printed URL for the Mac's LAN IPv4 address.
@@ -40,14 +43,9 @@ The viewer creates no additional store and has no control endpoints.
 - **Performance** summarizes recorded inference requests. A missing
   assessment leaves the stream open and cannot establish liveness.
 
-Rebuild both the runner and Inspector to capture Thinking. Live follows
-the newest step. Select a step in Live or Replay to inspect its Thinking,
-Prompt and Response. The private journal streams `inference.thinking`
-deltas keyed by turn ID, stage and zero-based request index. The count is
-cumulative for tokens before the closing thinking marker. The final response
-and action parser receive only text after the marker. An interruption may
-leave an incomplete trace. Older episodes cannot recover missing Thinking
-from total generated tokens.
+The Go runner uses `reasoningEffort=off`. Live and Replay display the
+prompt and response for Observe, Decide and each Locate request. The Inspector can still
+show `inference.thinking` events recorded in historical episodes.
 
 Rebuild the [Go runner](../realtime-action/README.md) for trace version 2.
 The manifest also identifies the episode source path. Each inference.start

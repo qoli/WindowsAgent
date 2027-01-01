@@ -167,9 +167,16 @@ func parseCommand(text string, experimental, debugDone bool) (Decision, error) {
 	if !ok || !Operation(op).Pointer() || target == "" || strings.Contains(what, "|") {
 		return Decision{}, ErrOutput
 	}
+	// Only Locate supplies coordinates. Validate both descriptions before
+	// starting either request, including on a modified click.
+	if !experimental && (coordinateTarget.MatchString(target) || coordinateTarget.MatchString(d.Destination)) {
+		return Decision{}, ErrPoint
+	}
 	d.Target = target
 	return d, nil
 }
+
+var coordinateTarget = regexp.MustCompile(`(?i)^(?:(?:AT|CELL)[ \t]+)?[\[(]?[ \t]*[-+0-9.]+[ \t]*[,，][ \t]*[-+0-9.]+[ \t]*[\])]?$`)
 
 var normalized = regexp.MustCompile(`^([0-9]{1,3})[ \t]*,[ \t]*([0-9]{1,3})$`)
 
@@ -191,7 +198,7 @@ func parsePoint(text string, w, h int) (Point, error) {
 
 func nativeAxis(at, size int) int { return ((size-1)*at + 499) / 999 }
 
-// Invert the exact dispatch rounding, including native pixels unreachable by AT.
+// Invert the exact dispatch rounding, including native pixels unreachable by normalized coordinates.
 func normalizedBounds(r Rect, w, h int) string {
 	first := func(pixel, size int) int {
 		return sort.Search(1000, func(i int) bool { return nativeAxis(i, size) >= pixel })
@@ -199,9 +206,9 @@ func normalizedBounds(r Rect, w, h int) string {
 	x0, x1 := first(r.Left, w), first(r.Right, w)
 	y0, y1 := first(r.Top, h), first(r.Bottom, h)
 	if w < 1 || h < 1 || x0 >= x1 || y0 >= y1 {
-		return "\nNo AT point is inside the authorized region."
+		return "\nNo normalized point is inside the authorized region."
 	}
-	return fmt.Sprintf("\nAllowed AT coordinates (inclusive): x %d..%d, y %d..%d.", x0, x1-1, y0, y1-1)
+	return fmt.Sprintf("\nAuthorized pointer region (normalized 0-999, inclusive): x %d..%d, y %d..%d.", x0, x1-1, y0, y1-1)
 }
 
 func (t Task) validate() error {
@@ -221,7 +228,15 @@ const (
 
 type memory struct {
 	Decision
-	Receipt string `json:"receipt"`
+	Observed string `json:"observed,omitempty"`
+	Receipt  string `json:"receipt"`
+}
+
+// As in the Python actor, the guide opens with a standalone visual
+// question. Keep history, the goal and the remaining instructions out.
+func observePrompt(guide string) string {
+	question, _, _ := strings.Cut(guide, "\n")
+	return "Use ONLY this latest screenshot. " + strings.TrimSpace(question)
 }
 
 func (s *Session) decisionPrompt(read string, extra ...string) (string, error) {
@@ -240,7 +255,7 @@ func (s *Session) renderDecisionPrompt(read string, debugDone bool, extra ...str
 		instructions += "\nYour latest progress (unverified, check against screen): " + string(note)
 	}
 	if scope.hasPointer() {
-		instructions += "\nUse AT x,y with integer coordinates normalized 0-999 on the full screen, x right and y down. Do not describe targets."
+		instructions += "\nDescribe each visible pointer target in words. No coordinates."
 	}
 	if r := scope.Region; r != nil {
 		instructions += normalizedBounds(*r, s.frameWidth, s.frameHeight)
@@ -248,10 +263,14 @@ func (s *Session) renderDecisionPrompt(read string, debugDone bool, extra ...str
 	if s.feedback != "" {
 		instructions += "\nLast attempt: " + s.feedback
 	}
-	prefix := instructions + strings.Join(extra, "") + "\nGoal: " + s.task.Goal + "\nEarlier turns across windows, oldest first. Past addresses are historical. Receipts confirm only delivery: "
-	suffix := "\nGuide:\n" + s.task.Guide + "\nCompletion condition for DONE: " + s.task.Condition
+	prefix := instructions + strings.Join(extra, "") + "\nGoal: " + s.task.Goal + "\nEarlier turns across windows, oldest first. Receipts confirm only delivery: "
+	guideHeading := "\nGuide:\n"
+	if read != "" && strings.Contains(s.task.Guide, "\n") {
+		guideHeading = "\nGuide (the first line was already answered in LATEST SCREEN NOW, reply with one command):\n"
+	}
+	suffix := guideHeading + s.task.Guide + "\nCompletion condition for DONE: " + s.task.Condition
 	if read != "" {
-		suffix += "\nAdditional observations for this decision: " + strconv.Quote(read)
+		suffix += "\nLATEST SCREEN NOW: " + strconv.Quote(read)
 	}
 	// Drop only the oldest context when the actual worker cannot encode
 	// the prompt. Keep the guide and latest reading intact.

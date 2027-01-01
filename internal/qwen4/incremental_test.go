@@ -61,7 +61,7 @@ func TestNativeQwen4Incremental(t *testing.T) {
 		if err != nil || m.Finish != "stop" || m.Reused != wantReuse {
 			t.Fatalf("expected prefix %d, got %+v: %v", wantReuse, m, err)
 		}
-		text, err := tk.finalText(tokens)
+		text, err := tk.decode(tokens)
 		if err != nil {
 			t.Fatal(err)
 		}

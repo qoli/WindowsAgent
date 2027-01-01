@@ -71,6 +71,10 @@ func (c Config) Validate() error {
 		(len(s.Operations) > 0) != (l.Actions > 0) {
 		return ErrScope
 	}
+	return s.validate()
+}
+
+func (s Scope) validate() error {
 	for i, op := range s.Operations {
 		if !op.input() || slices.Contains(s.Operations[:i], op) {
 			return ErrScope

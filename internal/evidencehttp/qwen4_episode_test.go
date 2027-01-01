@@ -202,12 +202,13 @@ func TestNativeQwen4Episode(t *testing.T) {
 				expectIdenticalEpisode(t, dir, a, runtime.Plan.Identity().PrefixTokens)
 				return
 			}
-			wantEnd, refreshes := "model_done", 2
+			wantEnd := "model_done"
 			if verdict == "NO" {
-				wantEnd, refreshes = "handoff", 3
+				wantEnd = "handoff"
 			}
-			if a.End != wantEnd || a.Proof != nil || a.Accepted || len(a.ByStage) != 1 || a.ByStage[realtime.Decide].Requests != 3 ||
-				a.Inputs != 2 || a.Receipts != 2 || index.Load() != 2 || a.Feed.Barriers != 2 || int(a.Feed.Refreshes) != refreshes {
+			if a.End != wantEnd || a.Proof != nil || a.Accepted || len(a.ByStage) != 3 ||
+				a.ByStage[realtime.Observe].Requests != 3 || a.ByStage[realtime.Decide].Requests != 3 || a.ByStage[realtime.Locate].Requests != 2 ||
+				a.Inputs != 2 || a.Receipts != 2 || index.Load() != 2 || a.Feed.Barriers != 2 || a.Feed.Refreshes != 2 {
 				t.Fatalf("unexpected episode: %+v", a)
 			}
 			for _, file := range []string{"assessment.json", "manifest.json", "events.jsonl"} {
@@ -227,10 +228,31 @@ func expectIdenticalEpisode(t *testing.T, dir string, a realtime.Assessment, pre
 	}
 	turns := replayTurns(t, dir)
 	if len(turns) != 2 || turns[0].Op != realtime.Wait || turns[1].Op != realtime.Done || turns[1].Frame.Sequence <= turns[0].Frame.Sequence ||
-		turns[1].Frame.Digest != turns[0].Frame.Digest || len(turns[1].Branches) != 1 || turns[1].Branches[0].Stage != realtime.Decide ||
+		turns[1].Frame.Digest != turns[0].Frame.Digest || !stagedTurn(turns[0]) || !stagedTurn(turns[1]) ||
 		turns[1].Branches[0].ReusedImage != turns[0].Frame.Sequence || turns[1].Branches[0].Answer.Reused != prefix {
 		t.Fatal("did not reuse a verified identical observation across WAIT")
 	}
+}
+
+// The production stream can publish new frames between prompts. Only
+// the first request of the next turn may bind another image.
+func stagedTurn(turn realtime.Turn) bool {
+	stages := []realtime.Stage{realtime.Observe, realtime.Decide}
+	if turn.Op.Pointer() {
+		stages = append(stages, realtime.Locate)
+	}
+	if turn.Op == realtime.Drag {
+		stages = append(stages, realtime.Locate)
+	}
+	if len(turn.Branches) != len(stages) || turn.Reading == "" {
+		return false
+	}
+	for i, stage := range stages {
+		if b := turn.Branches[i]; b.Stage != stage || b.Frame != turn.Frame || b.Region != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func replayTurns(t *testing.T, dir string) []realtime.Turn {

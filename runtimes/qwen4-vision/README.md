@@ -208,12 +208,14 @@ path. When cancelled, the owner still finishes the pending record and
 drains Strata. Torn features terminate the pair. A stalled drain kills
 both owned workers after two seconds.
 
-Both the standalone Go runtime and Realtime Action use low reasoning effort.
+The standalone Go runtime and Realtime Action fix `reasoningEffort` to
+`off`. The shared prompt ends with an empty `<think></think>` block.
+Generation starts directly with the response. Unexpected control tokens
+inside the response invalidate it.
 Every GENI request uses temperature 1.0, top_p 0.95, top_k 20, min_p 0,
 presence_penalty 0 and repetition_penalty 1. Strata chooses a fresh seed
 per request. The runtime identity reports the effort and sampling settings.
-The generated token budget includes reasoning. Only the final response
-after the reasoning boundary can become an answer or action.
+Only complete answers can reach the action parser.
 
 User text cannot introduce special
 tokens. At 960×544 the 510 image tokens terminate a 528-token shared prefix.
@@ -351,16 +353,18 @@ QWEN4_NATIVE_ACCEPTANCE=1 go test -count=1 -timeout=8m -v \
 
 The real workers run against the recorder mux over reverse mutual TLS
 with synthetic capture ticks and receipts. An immediate update requires
-two model-selected operations and an independent proof. A one-turn delay
+two model-selected operations followed by a new observation and DONE.
+Each turn checks the visible word and the frame shared by Observe, Decide
+and any Locate request. A one-turn delay
 after each input requires the model to wait both times. A persistent
 unchanged panel must lead to handoff. These fixtures issue no real input.
 
 `TestNativeQwen4Episode` runs the full Go loop, including the direct pointer
 controller with an isolated synthetic driver. For the same terminal screen,
-a true condition must produce `YES` and a false condition must produce
-`NO`. A stop during cursor preflight must issue no clicks and release the
+the matching condition must produce `DONE` and the mismatched condition
+must produce `HANDOFF`. A stop during cursor preflight must issue no clicks and release the
 reader. A read-only run across `WAIT` must record the exact source of the
-second frame's prefix and obtain a fresh proof. These tests do not touch
+second frame's prefix and read the screen again. These tests do not touch
 the Windows desktop.
 
 **Recovery replay.** Set `QWEN4_RECOVERY_DIR` to a private directory of

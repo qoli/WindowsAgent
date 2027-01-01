@@ -70,20 +70,17 @@ func (f *changingScreen) Ask(ctx context.Context, prompt string, n int) (qwen4.R
 			return qwen4.Result{}, err
 		}
 	}
-	if f.change {
-		return f.synthetic.Ask(ctx, prompt, n)
-	}
-	return f.result("CLICK thing", f.current), nil
+	return f.synthetic.Ask(ctx, prompt, n)
 }
 
 // Multiple publications during one Ask must not restart it. The next
 // request gets the latest post-WAIT frame, skipping all intermediate publications.
 func TestLiveContinuousFramesDoNotCancelInference(t *testing.T) {
-	e, m, h := liveEpisodeFixture(t, "WAIT", "DONE")
+	e, m, h := liveEpisodeFixture(t, "loading", "WAIT", "ready", "DONE")
 	f := &changingScreen{fakeLive: m, change: true, update: make(chan struct{})}
 	e.stream = f
 	e.session.stream = f
-	if err := e.run(context.Background()); err != nil || e.result.Waits != 1 || e.result.Decisions != 2 || e.result.Discarded != 0 || len(f.prompts) != 2 || f.current.Sequence != 67 || h.calls != 0 || e.result.End != "model_done" {
+	if err := e.run(context.Background()); err != nil || e.result.Waits != 1 || e.result.Decisions != 2 || e.result.Discarded != 0 || len(f.prompts) != 4 || f.current.Sequence != 67 || h.calls != 0 || e.result.End != "model_done" {
 		t.Fatal(err, e.result, f.current.Sequence)
 	}
 	// Begin and the final pre-Ask selection each read the slot once per turn.
@@ -91,13 +88,23 @@ func TestLiveContinuousFramesDoNotCancelInference(t *testing.T) {
 		t.Fatalf("unexpected frame monitoring: %d snapshots", f.snapshots)
 	}
 }
-func TestLocalizationUsesLatestEvenIfPixelsMatch(t *testing.T) {
-	e, m, _ := episodeFixture(t, "500,500")
-	f := &changingScreen{fakeLive: m, update: make(chan struct{})}
-	e.session.stream = f
-	tr, err := e.session.Next(context.Background(), allowBoundary)
-	if err != nil || tr.Frame.Sequence != 2 || tr.Op != Click {
-		t.Fatal(err, tr.Frame)
+func TestPinnedImageThroughBothLocations(t *testing.T) {
+	for _, change := range []bool{false, true} {
+		e, m, _ := liveEpisodeFixture(t, "two items", "DRAG tile | slot", "100,200", "900,800")
+		f := &changingScreen{fakeLive: m, change: change, update: make(chan struct{})}
+		e.session.stream = f
+		tr, err := e.session.Next(context.Background(), allowBoundary)
+		if err != nil || tr.Frame.Sequence != 1 || tr.Op != Drag || f.latest.Sequence <= 1 ||
+			tr.Point != (Point{100, 100}) || tr.To != (Point{900, 400}) || len(tr.Branches) != 4 ||
+			f.prompts[2] != locatePrompt("tile") || f.prompts[3] != locatePrompt("slot") {
+			t.Fatal(err, tr.Frame, f.prompts)
+		}
+		for i, stage := range []Stage{Observe, Decide, Locate, Locate} {
+			b := tr.Branches[i]
+			if b.Stage != stage || b.Frame != tr.Frame || b.Region != nil {
+				t.Fatal(i, b)
+			}
+		}
 	}
 }
 
@@ -119,12 +126,12 @@ func (f *replaceBeforeAsk) Begin(ctx context.Context, after uint64) (*evidencere
 	f.replacement = f.frame(fixtureSample(8, 1, f.invalid))
 	return p, err
 }
-func TestLatestFrameBeforeFirstDecision(t *testing.T) {
-	e, m, _ := liveEpisodeFixture(t, "DONE")
+func TestLatestFrameBeforeObserve(t *testing.T) {
+	e, m, _ := liveEpisodeFixture(t, "result", "DONE")
 	f := &replaceBeforeAsk{fakeLive: m}
 	e.session.stream = f
 	tr, err := e.session.Next(context.Background(), allowBoundary)
-	if err != nil || tr.Frame.Sequence != 8 || len(tr.Branches) != 1 || tr.Branches[0].Frame.Sequence != 8 || len(f.prompts) != 1 {
+	if err != nil || tr.Frame.Sequence != 8 || len(tr.Branches) != 2 || tr.Branches[0].Frame.Sequence != 8 || tr.Branches[1].Frame.Sequence != 8 || len(f.prompts) != 2 {
 		t.Fatal(err, tr.Frame)
 	}
 }

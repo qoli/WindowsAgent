@@ -14,8 +14,9 @@ The [Python CLI](streaming/README.md) is a separate experiment.
 2. Go provides tools, streaming and the [inference loop](../../docs/design/realtime-action.md#required-loop-and-acceptance).
    For authorized interaction use `--enable-input` and supply only the task
    by default. Use explicit grants or limits only when the user requires them.
-3. Qwen4 reads the latest frame, returns one command per inference.
-   Pointer commands include normalized AT coordinates for all endpoints. It checks the effect
+3. Qwen4 answers the guide’s first-line visual question, then chooses one
+   command using that reading and the full guide. Each pointer target gets a
+   separate location request on the same frame. Qwen4 checks the effect
    on a new frame after the receipt. The Go runner accepts `CLICK`, `RIGHT`, `MOVE`, `DRAG`,
    `PRESS`, `CHORD`, `HOLD`, `TEXT`, `WAIT`, `DONE` and `HANDOFF`.
    For a modified click Qwen4 names the physical modifiers. One invocation holds them through a left or right click.

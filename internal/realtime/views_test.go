@@ -77,13 +77,13 @@ func TestChainNativeQueries(t *testing.T) {
 
 func TestLiveSessionUsesOnlyFullFrameCommands(t *testing.T) {
 	for _, command := range []string{"ZOOM 0,0 999,999 title", "NEXT stage | done", "DETAIL DRAG AT 300,500 | AT 600,500", "REFINE item", "BASELINE source", "INSPECT destination"} {
-		e, m, h := liveEpisodeFixture(t, command, "HANDOFF")
+		e, m, h := liveEpisodeFixture(t, "ready", command, "ready", "HANDOFF")
 		e.config.Scope = DesktopScope()
-		if err := e.run(context.Background()); err != nil || h.calls != 0 || len(m.prompts) != 2 || e.result.End != "handoff" || e.result.Progress != nil || len(e.result.ByStage) != 1 || e.result.ByStage[Decide].Requests != 2 {
+		if err := e.run(context.Background()); err != nil || h.calls != 0 || len(m.prompts) != 4 || e.result.End != "handoff" || e.result.Progress != nil || len(e.result.ByStage) != 2 || e.result.ByStage[Decide].Requests != 2 {
 			t.Fatal(command, err, e.result)
 		}
 		for _, token := range []string{"ZOOM", "NEXT", "DETAIL", "REFINE", "BASELINE", "INSPECT"} {
-			if strings.Contains(m.prompts[0], token) {
+			if strings.Contains(m.prompts[1], token) {
 				t.Fatal("disabled tool advertised", token)
 			}
 		}

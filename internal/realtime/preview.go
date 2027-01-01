@@ -1,16 +1,35 @@
 package realtime
 
+import "strings"
+
 // DecisionPreview is an offline first turn. Its options are never read by Run.
 type DecisionPreview struct {
 	DebugDone bool
+	Stage     Stage
+	Reading   string
+	Target    string
 }
 
 func (p DecisionPreview) Prompt(task Task) (string, error) {
+	if p.Stage == Locate {
+		target := strings.TrimSpace(p.Target)
+		if target == "" || strings.ContainsAny(target, "\r\n\x00|") || coordinateTarget.MatchString(target) {
+			return "", ErrPoint
+		}
+		return locatePrompt(target), nil
+	}
 	if err := task.validate(); err != nil {
 		return "", err
 	}
-	s := Session{task: task, scope: DesktopScope()}
-	return s.renderDecisionPrompt("", p.DebugDone)
+	switch p.Stage {
+	case Observe:
+		return observePrompt(task.Guide), nil
+	case "", Decide:
+		s := Session{task: task, scope: DesktopScope()}
+		return s.renderDecisionPrompt(strings.TrimSpace(p.Reading), p.DebugDone)
+	default:
+		return "", ErrTask
+	}
 }
 
 // Parse checks command syntax only. A model's reason is not independent proof.

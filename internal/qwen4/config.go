@@ -17,7 +17,7 @@ import (
 )
 
 // Shared by the standalone and streaming paths. Omit seed for fresh Strata sampling.
-const reasoningEffort = "low"
+const reasoningEffort = "off"
 const samplingParameters = "temperature=1.0 top_p=0.95 top_k=20 min_p=0 penalty_present=0 penalty_repeat=1"
 
 // Config is supplied locally at launch. No IPC request can select an

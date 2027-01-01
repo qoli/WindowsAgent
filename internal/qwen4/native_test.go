@@ -113,12 +113,11 @@ func TestWorkerHelper(t *testing.T) {
 			fmt.Printf("DONE 1 %d 2.0 1.0 length 0 0 %d\n", prompt, reuse)
 			continue
 		}
-		generated := 3
+		generated := 2
 		if mode == "limits" && len(limits) == 2 {
 			fmt.Print(strings.Repeat("T 3\n", 4096))
 			generated += 4096
 		}
-		fmt.Println("T", endThink)
 		fmt.Println("T", features[20])
 		fmt.Println("T", endMessage)
 		fmt.Printf("DONE %d %d 2.0 1.0 stop 1 2 %d 0 0\n", generated, prompt, reuse)
@@ -168,12 +167,12 @@ func TestNativeBranches(t *testing.T) {
 		for j := range 2 {
 			b.warm = j > 0
 			out, err := n.ask(ctx, b)
-			if err != nil || out.Text != []string{"yes", "no"}[i] || out.Reused != 3*j || out.Tokens != 3 {
+			if err != nil || out.Text != []string{"yes", "no"}[i] || out.Reused != 3*j || out.Tokens != 2 {
 				t.Fatalf("%+v %v", out, err)
 			}
 		}
 	}
-	if out, err := n.ask(ctx, branch{key: 3, prompt: "a", limit: 1}); !errors.Is(err, ErrLimit) || out.Text != "" {
+	if out, err := n.ask(ctx, branch{key: 3, prompt: "a", limit: 1}); !errors.Is(err, ErrLimit) || out.Text != "" || out.Partial != "yes" {
 		t.Fatalf("partial answer escaped %v", err)
 	}
 }
@@ -442,7 +441,11 @@ func TestNativeRemainingContext(t *testing.T) {
 	for i, b := range []branch{{prompt: "a", limit: RemainingContext}, {prompt: "aa", limit: RemainingContext}, {prompt: "a", limit: 4057}} {
 		b.key = uint64(i + 1)
 		a, err := n.ask(ctx, b)
-		if err != nil || a.Text != "yes" || (i == 0 && a.Tokens != 4099) {
+		want := "yes"
+		if i == 0 {
+			want = strings.Repeat("a", 4096) + want
+		}
+		if err != nil || a.Text != want || (i == 0 && a.Tokens != 4098) {
 			t.Fatal(i, a, err)
 		}
 	}

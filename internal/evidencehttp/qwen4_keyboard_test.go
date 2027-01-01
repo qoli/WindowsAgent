@@ -105,7 +105,7 @@ A nonzero number must start with 9. If it does not start with 9, or has a wrong 
 	for i := range turns {
 		x := turns[i]
 		want := []realtime.KeySequence{"Key_9", "Key_Backspace", "Key_9", "Key_7", ""}[i]
-		if x.Reading != "" || x.Keys != want || len(x.Branches) != 1 || x.Branches[0].Stage != realtime.Decide ||
+		if !stagedTurn(x) || x.Keys != want ||
 			(i < 4 && x.Op != realtime.Press) || (i == 4 && x.Op != realtime.Done) {
 			t.Fatalf("unexpected keyboard turn %d", i+1)
 		}

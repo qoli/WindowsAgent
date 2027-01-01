@@ -98,7 +98,7 @@ func TestSingleReceiptDoesNotSuggestStalling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, tail, ok := strings.Cut(p, "Additional observations for this decision:")
+	_, tail, ok := strings.Cut(p, "LATEST SCREEN NOW:")
 	if !ok || strings.Contains(tail, "PIVOT") || strings.Contains(tail, "HANDOFF") ||
 		strings.Contains(p, "same gesture") || strings.Contains(p, "1x CLICK") ||
 		!strings.Contains(p, "numbered tab") {

@@ -18,9 +18,9 @@ historical experiments. They are neither dependencies nor fallback options.
   writes one fixed guide plus an independently understandable visible
   completion condition. Follow the [authoring contract](../../.agents/skills/realtime-action-guide-authoring/SKILL.md).
   Guide authoring grants no permission to operate a live surface.
-- **Qwen4** chooses one operation directly from the current unmarked screen,
-  the goal, the entire guide and available execution history. It supplies all pointer coordinates in that same decision. It checks
-  effects and decides when to stop.
+- **Qwen4** reads the unmarked screen, chooses one operation, and locates
+  any pointer targets on the same image. It checks effects and decides
+  when to stop.
 - **Go Runtime** exposes tools, runs the inference loop, streams the latest
   screen and reports execution facts. It has no task policy. The Guideline
   goes to Qwen4 intact. The runtime must not infer permissions, quotas,
@@ -29,49 +29,45 @@ historical experiments. They are neither dependencies nor fallback options.
 ## Required loop and acceptance
 
 ```text
-Windows ── continuous stream ──► Latest Frame
-                                     │
-                                     ▼
-Guideline + history ──────────► Qwen4 ◄─────────┐
-                                  │  │          │
-                                  │  └──────────┼──► DONE / HANDOFF → Astra
-                                  │             │
-                      ┌───────────┼────────┐    │
-                visual query   action    wait   │
-                      └───────────┼────────┘    │
-                                  ▼             │
-                      latest frame + result ────┘
+Continuous Evidence pull → latest eligible frame
+                                  ↓
+                      ┌─ Observe (pin frame)
+                      │           ↓
+                      │  Decide ──┬── DONE / HANDOFF → Astra
+                      │           ├── WAIT → fresh capture → Observe
+                      │           ↓
+                      │  Locate each pointer target, if any
+                      │           ↓
+                      │  Check binding and record visual changes
+                      │           ↓
+                      │  Dispatch → Receipt
+                      │           ↓
+                      └─ Fresh post-receipt capture
 ```
 
-Visual queries belong to Qwen4. Today it reads the image directly in
-DECIDE. There is no separate live query command or compulsory READ.
-When an authorized command is well formed, execute it as supplied even
-if its target seems wrong. Let Qwen4 observe and correct mistakes.
-Frame freshness, the foreground binding, explicit user constraints and
-tool protocol errors are transport facts. Report them without advice.
+Astra supplies one guide. Qwen4 owns every visual judgment. Each turn
+starts with the latest eligible frame. Observe, Decide and all Locate
+requests share its immutable image and binding. New publications keep
+replacing the latest slot during prefill and decoding. A pixel change
+cannot interrupt inference or veto a valid command. The host records
+the change even if it affects the target. Qwen4 checks the effect using
+a frame acquired after the receipt and chooses how to proceed.
 
-Astra supplies one guide. Qwen4 owns the loop. At every inference boundary
-sample the latest verified frame. Pin it for the entire request.
-The producer keeps replacing the latest slot during prefill and decoding.
-New pixels never interrupt inference or invalidate a decision. Preserve
+Honor authorized commands even if the target seems wrong. Report
+transport, authorization and binding facts without advice. Preserve
 receipts, the objective and the guide across foreground transitions.
-
-Qwen4 may act, wait, finish or hand off. No fixed
-READ or application-specific planner intervenes. Tell it what was actually
-sent, which requests were blocked and what remains unverified. A receipt
-is evidence of delivery only. Use a fresh observation to check effects.
-Astra checks the original goal after exit.
+A receipt proves delivery only. Astra checks the original goal after exit.
 
 Test the production episode path with these independent oracles:
 
 | Stimulus | Required evidence |
 |---|---|
-| Replace A by B during prefill in the same foreground | Finish A exactly once, honor its command, use the newest eligible frame on the next request |
-| Same pixels at a higher sequence or continuous animation | Make progress and use the newest published image for the next request |
+| Replace A by B during prefill in the same foreground | Finish A exactly once, honor its command, use the newest eligible frame on the next turn |
+| Same pixels at a higher sequence or continuous animation | Make progress and use the newest published image for the next turn |
 | Change pixels after a decision without changing foreground or display | Preserve the command and observe the effect on the next frame |
 | Loading completes while handing off | Honor HANDOFF and let Astra check the fresh screen |
 | Return a disabled command | Discard the answer without extra tool inference or input, then decide on the latest full frame |
-| Wrong placement, delay or missing effect | Model sees the delivered endpoints and new screen, can correct, wait or hand off |
+| Wrong placement, delay or missing effect | Model sees the target descriptions, receipt and new screen, can correct, wait or hand off |
 | Change foreground A to B to A, STOP, uncertain write | Revoke stale work, respect cancellation, never replay uncertain input |
 | Claim success | End without another inference, then Astra assesses the goal |
 
@@ -108,9 +104,9 @@ another can start. A broken worker ends the session.
 An answer is evidence for the episode runner. It grants no input authority.
 
 The [Go stream](../../internal/qwen4/stream.go) separates the Evidence
-pull loop from the decision owner. Each inference request uses an immutable observation.
-Before every request the episode samples the latest slot. It rebinds a
-new publication and records the source sequence on each branch.
+pull loop from the decision owner. The episode samples the latest slot
+immediately before Observe. Every branch records the same source sequence,
+digest and epoch. Only the image prefix is shared between requests.
 The [session](../../internal/realtime/session.go) calls the worker directly.
 STOP and binding revocation remain independent of frame publication.
 
@@ -127,13 +123,19 @@ image history.
 ## Conversation and receipts
 
 The [Go session](../../internal/realtime/session.go) has one owner, one
-immutable goal and guide, and one visible completion condition. Every decision receives the full guide including its first line.
-Each decision includes the completion condition. Qwen4 supplies normalized AT points. GRID, CELL, ZOOM, NEXT and DETAIL are disabled. Live sessions
-run only DECIDE, with no LOCATE, REFINE, BASELINE, INSPECT or PROOF.
-History includes the original normalized AT endpoints, unsent status and receipts.
-Raw text inputs and obsolete visual tables stay out of prompt history.
+immutable goal and guide, and one visible completion condition.
 
-Qwen4 assesses progress from the latest frame and command history. The runtime adds no repetition counts or proximity hints.
+1. **Observe** asks only the guide's first line about the pinned full image.
+2. **Decide** sees the full guide, goal, completion condition, quoted reading,
+   earlier observations, actions and delivery status. It chooses one command.
+   Pointer arguments describe visible targets. The host adds no recovery policy.
+3. **Locate** asks for just the center of one described target in 0–999
+   coordinates. It receives no guide, history or prior answers. A drag needs
+   two requests, source first. Keyboard and non-input commands skip this stage.
+
+History omits location answers and literal TEXT arguments. A bad location
+discards the entire proposal. Live sessions use no GRID, CELL, ZOOM, NEXT,
+DETAIL, REFINE, BASELINE, INSPECT or independent PROOF request.
 
 The [local tool protocol](../../internal/realtime/tool.go),
 `windowsagent-realtime-tool-v1`, has no network listener. Its call binds a
@@ -141,7 +143,7 @@ unique turn ID, source and newer guard references and one literal input.
 Pointer calls carry native screen coordinates. `CLICK` and `RIGHT` select
 the button and optionally carry ordered physical `modifierKeys`. The Harness resolves local
 bindings once when authoring the guide and grants. Qwen4 chooses a literal
-combination and provides its target coordinates. The adapter checks the complete
+combination and locates its target separately. The adapter checks the complete
 combination, sends one [modified click](windows-action-runtime.md#modified-clicks)
 and verifies its ordered key receipts and release. It never translates
 key names or sequences independent key and pointer invocations. Keyboard
@@ -167,8 +169,8 @@ conversation. See the [native replay scenarios](../../runtimes/qwen4-vision/READ
 ## Execution and foreground changes
 
 The producer continues to pull frames during inference and input.
-The [episode loop](../../internal/realtime/episode.go) samples the stream again before
-each call. A revoked foreground binding requires a new observation.
+The [episode loop](../../internal/realtime/episode.go) takes a fresh guard
+after preflight and checks the latest binding again before dispatch. A revoked foreground binding requires a new observation.
 A parsed decision
 spends one decision even if the proposal is later discarded or vetoed.
 A rebind before Decide only spends elapsed time. The episode deadline
@@ -180,7 +182,12 @@ paths use one post-preflight capture. Evidence enforces acquisition freshness.
 A foreground change invalidates pending input even if the original window
 returns. The next turn retains the task and receipt history.
 
-After inference, only input dispatch needs a fresh guard. Neither terminal command waits for another frame.
+The `guard` and `input.sending` journal events compare their frames with the
+pinned observation. Their `changes` fields report digest, native full-screen
+and overlapping tile differences. Pointer events also report the target
+neighborhood and, for a drag, the destination. None of these metrics enter
+the model prompt or the authorization check. Neither terminal command waits
+for another frame.
 A stable region cannot establish identity or keyboard focus.
 
 The [Windows adapter](../../internal/realtime/windows.go) binds direct
