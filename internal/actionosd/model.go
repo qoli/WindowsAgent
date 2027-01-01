@@ -1,5 +1,3 @@
-// Package actionosd reduces explicit streaming Action lifecycle and activity
-// events into the small, display-only state consumed by the Windows OSD.
 package actionosd
 
 import (

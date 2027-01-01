@@ -38,7 +38,7 @@ PixelRect PrecisionArea(PixelPoint cursor, PixelRect screen) {
     const long top = std::clamp(cursor.y - h / 2, screen.top, screen.bottom - h);
     return {left, top, left + w, top + h};
 }
-} // namespace
+}
 
 bool ReadAppShortcuts(std::istream& input, AppShortcuts* shortcuts, std::wstring* error) {
     AppShortcuts next;
@@ -357,4 +357,4 @@ Actions Controls::Tick(ControllerState pad, std::uint64_t now, PixelPoint cursor
     }
     return out;
 }
-} // namespace navshift
+}

@@ -42,7 +42,7 @@ array gelu(const array& x) {
   return fn({x}).front();
 }
 
-}  // namespace
+}
 
 Tower::Tower(Size size, std::span<char*> shards) : size_(size) {
   if (!size.model()) throw std::invalid_argument("invalid model size");
@@ -177,4 +177,4 @@ array Tower::encode(std::span<const float> patches) const {
   return result;
 }
 
-}  // namespace qwen4
+}

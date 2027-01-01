@@ -61,7 +61,6 @@ func TestNativeReadOnlyStillPair(t *testing.T) {
 			http.Error(w, "unexpected", 400)
 			return
 		}
-		// The first binding already has a frame. Replace it during inference.
 		once.Do(func() { time.AfterFunc(200*time.Millisecond, func() { index.Store(1) }) })
 		fmt.Fprint(w, `{"rules":[]}`)
 	}))

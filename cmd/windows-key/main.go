@@ -1,6 +1,3 @@
-// Command windows-key invokes one foreground-pinned keyboard operation through the
-// WindowsAgent game-neutral input runtime and waits for its durable terminal
-// result.
 package main
 
 import (

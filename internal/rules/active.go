@@ -227,7 +227,6 @@ func OpenObservation(name, id, kind string) (store *Store, dir, owner string, er
 	return store, dir, owner, nil
 }
 
-// ObservationDirectory resolves an executable spelling to its canonical Rule.
 func (s *Store) ObservationDirectory(id string) (dir, owner string, err error) {
 	view, err := s.View()
 	if err != nil {

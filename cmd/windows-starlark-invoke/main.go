@@ -1,5 +1,3 @@
-// Command windows-starlark-invoke preflights and uploads one ephemeral
-// windows-starlark-action-v1 package to a WindowsAgent instance.
 package main
 
 import (

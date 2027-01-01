@@ -1,4 +1,3 @@
-// Package screenparser runs a pinned, read-only detector on a stored capture.
 package screenparser
 
 import (

@@ -96,7 +96,6 @@ func (w *saleWorld) Call(ctx context.Context, id string, in snapshotObject) (jso
 		if err := w.shop.quick.ValidateInput(in); err != nil {
 			return nil, err
 		}
-		// The game placed the three items in non-monotonic order.
 		slots := []int{2, 0, 1}
 		if w.shop.sales >= len(slots) {
 			return nil, fmt.Errorf("replayed sale")

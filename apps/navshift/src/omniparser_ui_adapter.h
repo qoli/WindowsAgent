@@ -28,4 +28,4 @@ public:
         std::wstring* error);
 };
 
-}  // namespace navshift
+}

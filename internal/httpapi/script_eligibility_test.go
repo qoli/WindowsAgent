@@ -21,7 +21,6 @@ import (
 func TestScriptCatalogAndInvocationAgree(t *testing.T) {
 	exec := &fakeScriptExecutor{result: json.RawMessage(`{"ok":true,"output":{"ok":true}}`)}
 	server, _, root := newTestServerAndRuleRootWithExecutor(t, &fakeCapturer{}, time.Second, exec)
-	// Exercise the production Script adapter with a recording observation launcher.
 	adapter, err := actionlaunch.New(server.rules, exec, struct{ capture.RegionCapturer }{}, struct{ ocrworker.Recognizer }{},
 		struct{ actionlaunch.InputExecutor }{}, struct{ actionlaunch.PointerExecutor }{}, func() (foreground.Info, error) { return foreground.Info{}, nil })
 	if err != nil {

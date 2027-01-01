@@ -39,7 +39,6 @@ func TestNotificationOrderAndIndependentExpiry(t *testing.T) {
 	for i, name := range []string{"一", "二", "三", "四"} {
 		at := base.Add(time.Duration(i*1250) * time.Millisecond)
 		g, _ := s.start(at, 123, 456, Item{Name: name})
-		// Cache, Radar and multiple market rounds share the same slot.
 		for _, source := range []string{"快取", "Radar", "第 1 組", "第 2 組"} {
 			s.Card = Card{Title: name, Source: source}
 			if len(s.summaries()) > 2 {

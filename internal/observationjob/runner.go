@@ -1,5 +1,3 @@
-// Package observationjob launches and brokers one registered Script Package
-// against one isolated unified observer process.
 package observationjob
 
 import (

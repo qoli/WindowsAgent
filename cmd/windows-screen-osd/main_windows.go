@@ -1,6 +1,5 @@
 //go:build windows && amd64
 
-// windows-screen-osd draws a single local channel without owning the hotkey.
 package main
 
 import (

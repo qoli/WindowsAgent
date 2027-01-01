@@ -31,7 +31,6 @@ const (
 	testRecognizer = "ppocrv6-small-rec-onnx-official-w480"
 )
 
-// This test Rule declares workers but has no Actions, including OCR Actions.
 func ocrTestServer(t *testing.T) *Server {
 	t.Helper()
 	s, _ := newTestServer(t, &fakeCapturer{captureErr: errors.New("unexpected recapture")})
@@ -286,7 +285,6 @@ func TestCaptureOCRDoesNotQueueOrUseEvictedCapture(t *testing.T) {
 	path := "/v1/captures/" + m.ID + "/ocr"
 	in := ocrInput(m, "ocr/w480", capture.PixelRegion{Width: 3, Height: 2})
 	body := ocrBody(t, in)
-	// Re-enter from inside the worker while the frame is in use.
 	f.after = func() { assertErrorCode(t, ruleResponse(t, s, path, body, 429), "ocr_busy") }
 	ruleResponse(t, s, path, body, 200)
 	f.after = nil

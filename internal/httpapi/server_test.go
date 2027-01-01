@@ -962,7 +962,6 @@ func TestFullCaptureQueueReturnsBusy(t *testing.T) {
 		firstDone <- response
 	}()
 	<-fake.started
-	// Reserve both waiting slots.
 	server.admission <- struct{}{}
 	server.admission <- struct{}{}
 	second := httptest.NewRecorder()

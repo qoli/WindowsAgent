@@ -61,4 +61,4 @@ public:
     int completed() const { return completed_; }
 };
 
-}  // namespace wa_pp
+}

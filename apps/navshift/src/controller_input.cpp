@@ -65,7 +65,7 @@ std::uint32_t DecodeButtons(const DIJOYSTATE2& native_state, bool ultimate) {
     return buttons;
 }
 
-} // namespace
+}
 
 ControllerInput::ControllerInput(IDirectInput8W* direct_input, IDirectInputDevice8W* device,
                                  std::wstring product_name)
@@ -246,4 +246,4 @@ const std::wstring& ControllerInput::ProductName() const {
     return product_name_;
 }
 
-} // namespace navshift
+}

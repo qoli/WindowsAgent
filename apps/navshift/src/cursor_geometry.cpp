@@ -43,4 +43,4 @@ float NormalizeScreenY(long y, const PixelRect& screen) {
         1.0F);
 }
 
-}  // namespace navshift
+}

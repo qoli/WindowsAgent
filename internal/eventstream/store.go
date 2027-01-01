@@ -1,5 +1,3 @@
-// Package eventstream owns the durable, append-only event journal shared by
-// game-scoped producers, reactors, actions, and model consumers.
 package eventstream
 
 import (

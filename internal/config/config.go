@@ -1,4 +1,3 @@
-// Package config owns process-level Windows Agent configuration.
 package config
 
 import (

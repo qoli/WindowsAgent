@@ -13,7 +13,6 @@ import (
 	"github.com/qoli/WindowsAgent/internal/scriptpackage"
 )
 
-// Use the existing synthetic board, but reverse the direction of transfer.
 type returnItemUI struct {
 	*cleanupUI
 	previews int

@@ -1,4 +1,3 @@
-// Package reactionaction defines finite, foreground-bound visual registrations.
 package reactionaction
 
 import (

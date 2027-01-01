@@ -24,4 +24,4 @@ bool SyntheticUiAdapter::Capture(UiSnapshot* snapshot, std::wstring* error) {
     return true;
 }
 
-}  // namespace navshift
+}

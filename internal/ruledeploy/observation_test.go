@@ -61,7 +61,6 @@ func TestObservationHotUpdate(t *testing.T) {
 	held, err := store.View()
 	must(t, err)
 
-	// Resolve the active index as the observation processes do at startup.
 	configPath := func(kind string) string {
 		t.Helper()
 		dir, _, err := rules.ResolveConfig(filepath.Join(e.root, rules.ActiveFile), "GAME.EXE", kind)

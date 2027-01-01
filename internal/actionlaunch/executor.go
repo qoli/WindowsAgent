@@ -1,4 +1,3 @@
-// Package actionlaunch dispatches finite and streaming Actions to their declared runtimes.
 package actionlaunch
 
 import (

@@ -58,4 +58,4 @@ class HudHints {
     std::uint64_t status_until_ = 0, guide_until_ = 0, help_until_ = 0;
 };
 
-} // namespace navshift
+}

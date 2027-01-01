@@ -64,7 +64,7 @@ D2D1_COLOR_F Color(float red, float green, float blue, float alpha = 1.0F) {
     return D2D1::ColorF(red, green, blue, alpha);
 }
 
-} // namespace
+}
 
 class HudWindow::Impl {
   public:
@@ -1561,4 +1561,4 @@ int HudWindow::Run() {
     return implementation_->Run();
 }
 
-} // namespace navshift
+}

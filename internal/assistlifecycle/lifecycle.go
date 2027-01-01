@@ -1,5 +1,3 @@
-// Package assistlifecycle wraps the installed WindowsAgent Watchdog lifecycle
-// contract for AssistGUI.
 package assistlifecycle
 
 import (

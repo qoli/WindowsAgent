@@ -123,7 +123,6 @@ func (u *pagedUI) Call(ctx context.Context, id string, in snapshotObject) (json.
 				return nil, errors.New("wrong support")
 			}
 			u.cut = append(u.cut[:c], u.cut[c+1:]...)
-			// Compact the rest of this multi-row group.
 			r = len(u.sizes) - 1
 		}
 		u.sizes[r]--

@@ -114,7 +114,6 @@ button:focus-visible {
   border: 1px solid var(--line); border-radius: 99px; padding: 0.2rem 0.75rem;
 }
 
-/* ---------- AssistGUI entry ---------- */
 .setup-path {
   position: relative;
   display: flex; flex-direction: column; gap: 0.65rem;
@@ -203,7 +202,6 @@ button:focus-visible {
 }
 .maturity-note strong { color: var(--text); }
 
-/* ---------- normal Windows control ---------- */
 .control-map {
   display: grid; grid-template-columns: minmax(180px, 0.72fr) minmax(180px, 0.5fr) minmax(320px, 1.35fr);
   gap: 1.2rem; align-items: center;
@@ -340,7 +338,6 @@ button:focus-visible {
   content: "▸"; position: absolute; left: 0; color: var(--cyan);
 }
 
-/* ---------- three-line design ---------- */
 .advanced-flow {
   display: grid; grid-template-columns: 0.8fr 1.2fr; gap: 1rem;
   margin-bottom: 1.2rem;
@@ -472,7 +469,6 @@ button:focus-visible {
   border: 1px solid var(--line); border-radius: 12px;
 }
 
-/* ---------- developer path ---------- */
 .qs-grid {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.2rem;
   margin-bottom: 2rem;

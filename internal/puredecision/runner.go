@@ -1,5 +1,3 @@
-// Package puredecision executes permission-free Starlark decision packages in
-// process for bounded runtime-internal composition.
 package puredecision
 
 import (

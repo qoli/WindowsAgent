@@ -1,5 +1,3 @@
-// Package installerscripts exposes the repository-owned Windows installers to
-// local installation and recovery. Harness and GUI share the same scripts.
 package installerscripts
 
 import _ "embed"

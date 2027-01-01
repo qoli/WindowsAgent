@@ -1,5 +1,3 @@
-// Command windows-action-check validates external Rule Action packages and
-// their static child-Action dependencies without starting WindowsAgent.
 package main
 
 import (

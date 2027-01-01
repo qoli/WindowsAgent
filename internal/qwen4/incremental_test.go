@@ -86,7 +86,6 @@ func TestNativeQwen4Incremental(t *testing.T) {
 	}
 	t.Logf("ckpt=0 same-key reuse %d, new-key reuse %d", same.Reused, fresh.Reused)
 
-	// Pin a longer, exactly shared text prefix, with different suffixes.
 	common := "This panel is shown during a user interface check. " + strings.Repeat("Please report the current state of this panel only. ", 9)
 	read, err := tk.prompt(common+"\n"+wordPrompt, maxIPCOutputTokens)
 	if err != nil {

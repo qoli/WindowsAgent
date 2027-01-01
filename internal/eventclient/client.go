@@ -1,4 +1,3 @@
-// Package eventclient is the authenticated loopback client for windows-event-stream.
 package eventclient
 
 import (

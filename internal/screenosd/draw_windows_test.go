@@ -66,7 +66,6 @@ func TestRenderLayout(t *testing.T) {
 		t.Fatal("queue strip obscures card")
 	}
 	if *preview {
-		// This is a memory bitmap of fixture strings. It never reads the desktop.
 		windows.NewLazySystemDLL("gdi32.dll").NewProc("GdiFlush").Call()
 		bgra := unsafe.Slice((*byte)(pixels), screen.X*screen.Y*4)
 		out := image.NewRGBA(image.Rectangle{Max: screen})

@@ -52,7 +52,6 @@ func TestStabilityOutputIsNotACommand(t *testing.T) {
 
 func TestStabilityIsModelOwnedDespiteMotion(t *testing.T) {
 	e, m, _ := liveEpisodeFixture(t, "READY", "visible", "CLICK item", "500,500")
-	// Latest supplies a dark baseline, Begin supplies the bright current frame.
 	m.nextPixels = make([]byte, len(m.pixels))
 	tr, err := e.session.Next(context.Background(), allowBoundary)
 	if err != nil || tr.Op != Click || len(tr.StabilityFrames) != 4 || len(m.windows) != 1 ||

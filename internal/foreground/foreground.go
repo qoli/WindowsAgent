@@ -1,4 +1,3 @@
-// Package foreground defines foreground-window process observations.
 package foreground
 
 import (

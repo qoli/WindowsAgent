@@ -1,4 +1,3 @@
-// Package windowsinput defines game-neutral Windows input injection.
 package windowsinput
 
 import (

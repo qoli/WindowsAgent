@@ -1,4 +1,3 @@
-// Package observer implements the finite, read-only unified observer call surface.
 package observer
 
 import (

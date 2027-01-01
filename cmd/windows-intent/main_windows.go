@@ -1,6 +1,5 @@
 //go:build windows && amd64
 
-// windows-intent is a per-user F9 companion. It never injects input.
 package main
 
 import (

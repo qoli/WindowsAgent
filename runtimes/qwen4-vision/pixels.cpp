@@ -58,7 +58,7 @@ uint8_t clip(int v) {
   return uint8_t(std::clamp(v >> 22, 0, 255));
 }
 
-}  // namespace
+}
 
 std::vector<float> patches(std::span<const uint8_t> pixels, Size src, Size dst) {
   if (!src.native() || !dst.model() ||
@@ -112,4 +112,4 @@ std::vector<float> patches(std::span<const uint8_t> pixels, Size src, Size dst) 
   return out;
 }
 
-}  // namespace qwen4
+}

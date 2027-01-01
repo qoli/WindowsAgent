@@ -1,4 +1,3 @@
-// Package builtin is the composition point for trusted binding adapters.
 package builtin
 
 import (

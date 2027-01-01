@@ -125,7 +125,6 @@ func testSyntheticRegions(ctx context.Context, frame capturedFrame, texture, sha
 		return err
 	}
 
-	// Uneven widths and gaps exercise the device row pitch and copy ordering.
 	var plan regionbatch.Plan
 	for i := range regionbatch.MaxRegions {
 		r := capture.PixelRegion{Left: 11 * i, Top: 120 - i*7, Width: 767, Height: 5}

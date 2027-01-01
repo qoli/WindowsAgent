@@ -1,4 +1,3 @@
-// Command windows-runtime builds a private runtime and pairs it with AssistGUI.
 package main
 
 import (

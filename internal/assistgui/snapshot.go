@@ -1,5 +1,3 @@
-// Package assistgui owns the user-facing WindowsAgent installation and access
-// summary consumed by the native Assist GUI.
 package assistgui
 
 import (

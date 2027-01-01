@@ -18,7 +18,6 @@ const (
 	maxSide = 16_384
 )
 
-// Validate rejects ambiguous requests before starting a capture session.
 func Validate(req capture.RegionRequest) error {
 	if req.Region != (capture.ReferenceRegion{}) || req.Sampling != capture.SamplingNative {
 		return errors.New("a region batch requires native sampling and no single region")

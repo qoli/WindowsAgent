@@ -1,7 +1,5 @@
 package pixels
 
-// Pixel conversion tests stay platform-independent so they can run on macOS.
-
 import (
 	"encoding/binary"
 	"math"

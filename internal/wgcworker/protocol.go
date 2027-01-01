@@ -1,5 +1,3 @@
-// Package wgcworker owns the persistent Windows Graphics Capture worker
-// process contract and the Agent-side capture adapter.
 package wgcworker
 
 import (

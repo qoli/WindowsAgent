@@ -36,4 +36,4 @@ float NormalizeAxis(long value, int deadzone);
 ControllerState DecodeXbox(std::uint16_t buttons, unsigned char left, unsigned char right, short lx, short ly,
                            short rx, short ry);
 
-} // namespace navshift
+}

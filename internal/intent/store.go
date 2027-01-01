@@ -1,4 +1,3 @@
-// Package intent owns the Windows F9 snapshot journal, forwarder and display.
 package intent
 
 import (

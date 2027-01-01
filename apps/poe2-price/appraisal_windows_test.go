@@ -110,7 +110,6 @@ func TestSmartPriceAlignment(t *testing.T) {
 	card := v.card(Item{Name: "測試樣本", Base: "綠寶石"}, "", "")
 	s := Session{Rarity: "rare", Card: card, Until: now.Add(displayTime)}
 	for _, pct := range []int32{78, 85, 100, 111, 165} {
-		// Inspect the rendered glyphs, not just the nominal GDI rectangles.
 		img := writeTestBitmap(t, s, pct, "", now)
 		c := canvas{pct: pct}
 		edge := int(c.u(textRight))

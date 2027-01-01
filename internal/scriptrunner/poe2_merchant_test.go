@@ -381,7 +381,6 @@ func TestMerchantEditorTarget(t *testing.T) {
 				case fault == "uniform":
 					return 0x202020
 				case fault == "sockets" && x < 900 && y > 706 && y < 774:
-					// Two socket rims cover the middle of the held gear.
 					if x > 373 {
 						return 0xffffff
 					}
@@ -442,7 +441,6 @@ func TestMerchantTooltipAmount(t *testing.T) {
 		{"one", "ONE"}, {"two", "TWO"}, {"three", "THREE"}, {"lock", "ONE"}, {"missing-x", "UNKNOWN"}, {"extra", "UNKNOWN"}, {"wrong-currency", "UNKNOWN"}, {"missing-heading", "UNKNOWN"}, {"partial", "UNKNOWN"}, {"wrong-pid", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// Synthetic ink bands exercise the registration, without game images.
 			heading := []int{12, 32, 33, 25, 66, 75, 33, 34, 52, 29, 41, 50, 38, 43, 42, 50, 46, 35, 38, 24, 35, 41, 23}
 			currency := []int{6, 10, 51, 64, 26, 7, 19, 29, 28, 22, 39, 35, 40, 28, 32, 44, 24, 18, 25, 42, 33, 24, 13}
 			digit := []string{
@@ -759,7 +757,6 @@ func merchantHudRim(y int) int {
 }
 
 func TestMerchantLifeFringe(t *testing.T) {
-	// Construct non-font ink using independent row and column totals.
 	ink := merchantInk([]int{0, 0, 6, 7, 11, 10, 25, 28, 23, 9, 5, 17, 17, 24, 24, 10, 10, 13, 16, 9, 25, 23, 2},
 		[]int{0, 21, 31, 52, 24, 22, 4, 34, 37, 38, 26, 27}, 0, 0)
 	var pixels [24][48]int
@@ -826,7 +823,6 @@ func TestMerchantLifeFringe(t *testing.T) {
 					if fault == "right-covered" && y == 7 {
 						return 0
 					}
-					// Pack ink against the boundary crossed by the translation.
 					if fault == "left" {
 						x++
 					} else {

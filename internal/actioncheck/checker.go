@@ -1,5 +1,3 @@
-// Package actioncheck validates Rule-owned Action packages and their static
-// child-Action dependency graph without involving the WindowsAgent runtime.
 package actioncheck
 
 import (
@@ -31,7 +29,6 @@ const (
 	CodeInvalidDecisionAction = "INVALID_DECISION_ACTION"
 )
 
-// Result is the stable machine-readable validation report.
 type Result struct {
 	SchemaVersion   int     `json:"schemaVersion"`
 	Valid           bool    `json:"valid"`
@@ -41,7 +38,6 @@ type Result struct {
 	Issues          []Issue `json:"issues"`
 }
 
-// Issue describes one independently actionable validation failure.
 type Issue struct {
 	Code       string   `json:"code"`
 	RuleID     string   `json:"ruleId,omitempty"`

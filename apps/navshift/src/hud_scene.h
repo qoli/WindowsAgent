@@ -38,4 +38,4 @@ struct HudScene {
 [[nodiscard]] std::size_t MoveSelection(const HudScene& scene, Direction direction, float aspect = 1.F);
 bool MovePointer(HudScene* scene, float delta_x, float delta_y);
 
-}  // namespace navshift
+}

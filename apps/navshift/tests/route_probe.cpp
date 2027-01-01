@@ -26,7 +26,7 @@ LRESULT CALLBACK Receive(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
-} // namespace
+}
 
 int main(int argc, char** argv) {
     const std::string_view expected = argc == 2 ? argv[1] : "";

@@ -45,7 +45,6 @@ func TestEliteVisibleReticleKeepsDenseThreePlaneEvidenceWithinStepBudget(t *test
 		}
 	}
 	for i := 0; i < len(pixels) && orangeCount < 2400; i++ {
-		// Distribute the dense foreground without drawing an extra ring.
 		index := (i * 1543) % len(pixels)
 		radius := math.Hypot(float64(index%140-70), float64(index/140-70))
 		if pixels[index] == background && (radius < 35 || radius > 57) {

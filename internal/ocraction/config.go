@@ -1,4 +1,3 @@
-// Package ocraction owns raw-text OCR Action manifests and their image preparation.
 package ocraction
 
 import (

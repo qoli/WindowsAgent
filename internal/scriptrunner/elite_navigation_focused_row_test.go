@@ -82,7 +82,6 @@ func navigationHighlightPixels(highlights ...navigationHighlight) []any {
 					pixel = band.color
 				}
 			}
-			// Thin bright and dark strokes interrupt both the background and the fill.
 			if x%13 < 2 && y%18 < 10 {
 				pixel = 0xfa9512
 			}

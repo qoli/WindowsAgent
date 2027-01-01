@@ -48,4 +48,4 @@ class VirtualPad {
     Update update_ = nullptr;
     Index index_ = nullptr;
 };
-} // namespace navshift
+}

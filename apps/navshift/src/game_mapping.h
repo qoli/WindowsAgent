@@ -165,4 +165,4 @@ int KeyCode(std::string_view value);
 std::string KeyName(int key);
 std::string_view Trim(std::string_view text);
 
-} // namespace navshift
+}

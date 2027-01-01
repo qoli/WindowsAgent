@@ -1,5 +1,3 @@
-// Package eventhttp exposes the authenticated local append and replay surface
-// for the independent Windows event-stream process.
 package eventhttp
 
 import (

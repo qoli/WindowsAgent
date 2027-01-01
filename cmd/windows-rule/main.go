@@ -1,4 +1,3 @@
-// Command windows-rule builds, checks and compares executable workspaces.
 package main
 
 import (

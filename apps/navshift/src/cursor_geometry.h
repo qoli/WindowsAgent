@@ -22,4 +22,4 @@ struct PixelPoint {
 [[nodiscard]] float NormalizeScreenX(long x, const PixelRect& screen);
 [[nodiscard]] float NormalizeScreenY(long y, const PixelRect& screen);
 
-}  // namespace navshift
+}

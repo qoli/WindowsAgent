@@ -1,4 +1,3 @@
-// Package ocrworker owns the bounded resident PP-OCR DirectML worker client.
 package ocrworker
 
 import (

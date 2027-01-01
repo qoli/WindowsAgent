@@ -428,7 +428,6 @@ func TestPoE2SnapshotInputMode(t *testing.T) {
 	}
 }
 
-// Synthetic interior shading only. No chrome or grid lines.
 func slotArt(x int, small bool) int {
 	if x < 24 || x > 727 {
 		return 0
@@ -591,7 +590,6 @@ func TestPoE2BoundedIndex(t *testing.T) {
 	}
 }
 
-// Coloured occupied backing with textured art, no slot boundaries.
 func gemItem(x, y int) int {
 	if x >= 64 && x < 80 && y%3 == 0 {
 		return 0x98c9cd
@@ -1149,7 +1147,6 @@ func TestPoE2SnapshotGroupCounters(t *testing.T) {
 }
 
 func TestPoE2SnapshotTrials(t *testing.T) {
-	// Simple strokes exercise the badge geometry independently of slot occupancy.
 	one := func(x, y int) bool {
 		return x >= -5 && x <= 4 && y >= -8 && y <= 7 &&
 			(x >= -1 && x <= 1 || y >= 6 || y >= -7 && y <= -6 && x >= -4 && x <= -1)

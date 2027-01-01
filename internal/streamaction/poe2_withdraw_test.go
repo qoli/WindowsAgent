@@ -242,7 +242,6 @@ func (u *gemUI) Call(ctx context.Context, id string, in snapshotObject) (json.Ra
 		}
 		if u.x < 1000 {
 			u.takeSource()
-			// Deliberately non-linear, non-bottom-row selection.
 			dst := []int{23, 0, 39, 8, 25}[u.shortcuts-1]
 			if u.bag[dst] != "" {
 				return nil, errors.New("simulated game slot busy")

@@ -84,7 +84,6 @@ func TestNotificationBitmap(t *testing.T) {
 			t.Fatal("stack height mismatch")
 		}
 	}
-	// A long set of mixed currencies and an explicitly dated cache entry.
 	long := Card{Title: "星光之印  ·  多稜寶石", Source: "同類掛價   ·   進階", Price: "12 崇高石   ·   1 混沌石   ·   15 點金石\n20 增幅石   ·   10 神聖石", Detail: "物品等級 ≥ 82   ·   品質 ≥ 15%"}
 	s.Card, s.Rarity = cards[1].card, "rare"
 	s.recent[0].card, s.recent[0].rarity = long, "magic"

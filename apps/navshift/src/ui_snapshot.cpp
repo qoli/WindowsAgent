@@ -40,4 +40,4 @@ std::vector<UiElement> BoxedElements(const UiSnapshot& snapshot) {
     return result;
 }
 
-}  // namespace navshift
+}

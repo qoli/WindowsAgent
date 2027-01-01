@@ -47,4 +47,4 @@ class MacroEngine {
     std::size_t layer_ = 0;
     bool cancelled_ = false;
 };
-} // namespace navshift
+}

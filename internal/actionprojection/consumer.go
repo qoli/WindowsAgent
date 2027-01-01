@@ -1,5 +1,3 @@
-// Package actionprojection owns the shared event subscription and readiness
-// contract of the two local Action projections.
 package actionprojection
 
 import (

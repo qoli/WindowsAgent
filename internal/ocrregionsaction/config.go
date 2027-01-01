@@ -1,4 +1,3 @@
-// Package ocrregionsaction owns fixed-region PP-OCR text detection Action manifests.
 package ocrregionsaction
 
 import (

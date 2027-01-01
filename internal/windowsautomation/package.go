@@ -1,4 +1,3 @@
-// Package windowsautomation executes host-owned ephemeral Starlark Actions.
 package windowsautomation
 
 import (
@@ -69,7 +68,6 @@ func LoadDirectory(root string) (*Package, error) {
 	return loadMembers(members)
 }
 
-// ArchiveDirectory validates a package and returns its canonical ZIP form.
 func ArchiveDirectory(root string) ([]byte, error) {
 	members, err := readDirectoryMembers(root)
 	if err != nil {

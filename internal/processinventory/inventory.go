@@ -1,5 +1,3 @@
-// Package processinventory exposes one read-only snapshot of Windows processes
-// and services using osquery-aligned field names and relationship semantics.
 package processinventory
 
 import (

@@ -47,7 +47,7 @@ XINPUT_GAMEPAD Report(PadOutput state) {
             static_cast<SHORT>(state.rx),
             static_cast<SHORT>(state.ry)};
 }
-} // namespace
+}
 
 bool VirtualPad::Open(const std::filesystem::path& library, const std::wstring& digest, int source_slot,
                       std::wstring* error) {
@@ -169,4 +169,4 @@ bool VirtualPad::Close() {
     last_ = {};
     return ok;
 }
-} // namespace navshift
+}

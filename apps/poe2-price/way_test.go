@@ -248,7 +248,6 @@ func TestWayParallelAndRareGate(t *testing.T) {
 	defer cancel()
 	done := make(chan Card, 1)
 	delivered := make(chan struct{})
-	// Force the official result to arrive AFTER the reference was painted.
 	go func() {
 		done <- e.withWay(ctx, it, q, func(report func(Card)) Card {
 			report(pending(it))

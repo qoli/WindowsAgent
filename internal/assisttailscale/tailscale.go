@@ -1,4 +1,3 @@
-// Package assisttailscale owns AssistGUI's installed TailscaleAdapter lifecycle.
 package assisttailscale
 
 import (

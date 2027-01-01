@@ -281,7 +281,6 @@ func (c *planCaller) Call(ctx context.Context, id string, in snapshotObject) (js
 		times := []string{"2026-01-01T00:00:02.123Z"}
 		switch c.fault {
 		case "shape-only":
-			// Equal class distance to two different 1x1 prototypes.
 			codes[1] = 0xf00600
 		case "details", "wrong-class", "bad-details":
 			d := emptyDetails()

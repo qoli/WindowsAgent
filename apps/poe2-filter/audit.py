@@ -128,7 +128,6 @@ def audit(folder=ROOT):
             ("Gold Amulet", "82", below),
         ]:
             changed["normal"][name][level].update(ex=x, p10=x * 0.75, lo=x * 0.95, hi=x * 1.05)
-        # Exercise the style boundary without relying on current market prices.
         bow = changed["normal"]["Warmonger Bow"]
         for band, value in (("80", 29.99), ("82", 30), ("83+", 30.01)):
             bow[band] = dict(bow["81"], ex=value)

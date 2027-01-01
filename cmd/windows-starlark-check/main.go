@@ -1,5 +1,3 @@
-// Command windows-starlark-check performs local package and syntax preflight
-// without executing the Starlark Action.
 package main
 
 import (

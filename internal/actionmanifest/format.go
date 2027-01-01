@@ -1,4 +1,3 @@
-// Package actionmanifest distinguishes source manifests from runtime projections.
 package actionmanifest
 
 import (

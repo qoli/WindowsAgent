@@ -26,4 +26,4 @@ class GamepadRoute {
     DWORD error_ = 0;
 };
 
-} // namespace navshift
+}

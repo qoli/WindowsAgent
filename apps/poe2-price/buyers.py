@@ -296,7 +296,6 @@ def candidates(item, table, impact=None):
             default=(),
         )
 
-    # Start with the original compatibility and mandatory-stat limits.
     full = ()
     for width in range(
         min(max(3, len(fixed)), len(fixed) + len(rest)), max(len(fixed), 1) - 1, -1

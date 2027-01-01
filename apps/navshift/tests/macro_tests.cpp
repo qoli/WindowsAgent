@@ -43,7 +43,7 @@ struct Harness {
 bool Empty(const Actions& out) {
     return out.held.empty() && !out.tap && !out.dx && !out.dy && !out.wheel && out.pad == PadOutput{};
 }
-} // namespace
+}
 
 int main() {
     constexpr auto a = controller_a, b = controller_b, x = controller_x, y = controller_y;

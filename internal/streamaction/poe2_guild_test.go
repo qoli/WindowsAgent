@@ -68,7 +68,6 @@ func (g *guildSnapshot) Call(ctx context.Context, id string, in snapshotObject) 
 			if fmt.Sprint(expected["index"]) != fmt.Sprint(tab) || fmt.Sprint(expected["count"]) != fmt.Sprint(g.count) {
 				return nil, fmt.Errorf("wrong tab")
 			}
-			// Reuse the personal fixture's example grid and substitute its selection.
 			g.tab = 1
 			in["expectedTab"] = snapshotObject{"index": 1, "count": 4}
 		}

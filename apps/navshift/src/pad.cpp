@@ -41,4 +41,4 @@ ControllerState DecodeXbox(std::uint16_t buttons, unsigned char left, unsigned c
     return state;
 }
 
-} // namespace navshift
+}

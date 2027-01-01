@@ -33,7 +33,6 @@ func TestSingleFlightWhileEvidenceAdvances(t *testing.T) {
 	if _, err := s.Send(ctx, turn.ID, turn.Sample, invoke, recorded); err != ErrFrame {
 		t.Fatal("guard not newer")
 	}
-	// Discard edits made by the caller after the model's decision.
 	initial := turn.Point
 	turn.Point = Point{9, 9}
 	turn.Op = Click

@@ -84,4 +84,4 @@ GamepadRoute::State GamepadRoute::Update(bool request) {
     return state_;
 }
 
-} // namespace navshift
+}

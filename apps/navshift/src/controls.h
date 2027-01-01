@@ -97,4 +97,4 @@ class Controls {
     std::uint64_t last_tick_ = 0, next_move_ = 0, lb_start_ = 0, last_tap_ = 0, next_scroll_ = 0;
     double x_ = 0, y_ = 0;
 };
-} // namespace navshift
+}

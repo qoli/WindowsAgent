@@ -1,4 +1,3 @@
-// Package pixels converts WGC frame data into PNG-ready SDR pixels.
 package pixels
 
 import (

@@ -27,4 +27,4 @@ class ParserClient {
     bool pending_ = false;
     std::string buffer_;
 };
-} // namespace navshift
+}

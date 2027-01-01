@@ -122,4 +122,4 @@ bool MovePointer(HudScene* scene, float delta_x, float delta_y) {
     return scene->pointer_x != previous_x || scene->pointer_y != previous_y;
 }
 
-}  // namespace navshift
+}

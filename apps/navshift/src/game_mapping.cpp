@@ -26,7 +26,7 @@ const std::map<std::string_view, int> game_keys{
     {"Comma", 0xbc},     {"Period", 0xbe},         {"Minus", 0xbd},        {"Plus", 0xbb},
     {"Slash", 0xbf},     {"Semicolon", 0xba},      {"Quote", 0xde},        {"Backtick", 0xc0},
     {"Backslash", 0xdc}, {"LeftBracket", 0xdb},    {"RightBracket", 0xdd}, {"MiddleMouse", mouse_middle}};
-} // namespace
+}
 
 std::string KeyName(int key) {
     if (key == game_control)
@@ -692,10 +692,10 @@ class ProfileCompiler {
     std::set<std::string> path_;
     std::map<std::pair<std::size_t, std::pair<int, int>>, unsigned> lines_;
 };
-} // namespace
+}
 
 bool ReadProfile(std::istream& input, GameProfile* profile, std::wstring* error, ProfileScope scope) {
     return ProfileCompiler(*profile, *error, scope).Read(input, *profile);
 }
 
-} // namespace navshift
+}

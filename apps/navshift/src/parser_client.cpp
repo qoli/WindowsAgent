@@ -118,4 +118,4 @@ bool ParserClient::Poll(UiSnapshot* snapshot, std::wstring* error) {
         }
     }
 }
-} // namespace navshift
+}

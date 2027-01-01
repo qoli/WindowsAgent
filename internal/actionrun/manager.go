@@ -1,4 +1,3 @@
-// Package actionrun adapts finite, streaming and host operations to the common invocation runtime.
 package actionrun
 
 import (

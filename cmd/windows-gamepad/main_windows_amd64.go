@@ -1,4 +1,3 @@
-// Command windows-gamepad is an opt-in local Xbox controller for a Windows x64 login.
 package main
 
 import (

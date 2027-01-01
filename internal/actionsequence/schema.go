@@ -9,7 +9,6 @@ import (
 
 var ErrNoAllowedActions = errors.New("Action Sequence requires at least one allowed Action")
 
-// Candidate is one Rule-approved Action exposed to the model-facing tool.
 type Candidate struct {
 	ID          string
 	Description string

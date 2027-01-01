@@ -1,4 +1,3 @@
-// Package actionsequence defines the bounded, ephemeral Action Sequence contract.
 package actionsequence
 
 import (
@@ -58,7 +57,6 @@ type StepCompletedEvent struct {
 	ChildExecutionID string `json:"childExecutionId"`
 }
 
-// Request is one immutable sequence submitted for immediate execution.
 type Request struct {
 	ExpectedRule *rules.Identity `json:"expectedRule,omitempty"`
 	RuleID       string          `json:"ruleId"`

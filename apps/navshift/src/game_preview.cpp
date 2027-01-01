@@ -34,7 +34,7 @@ std::string Describe(const Actions& a) {
         append("Move");
     return output;
 }
-} // namespace
+}
 
 bool GamePreview::Update(const Actions& actions, std::uint64_t now) {
     const auto output = Describe(actions);
@@ -68,4 +68,4 @@ std::wstring GamePreview::Text() const {
     }
     return text;
 }
-} // namespace navshift
+}

@@ -1,5 +1,3 @@
-// Package scriptlaunch owns the generic request contract accepted by the
-// Windows Starlark Script launcher.
 package scriptlaunch
 
 import (

@@ -175,7 +175,6 @@ func TestVendorScreen(t *testing.T) {
 	}
 }
 
-// Synthetic bright strokes on black exercise the actual native anchor path.
 func TestVendorDialogueRounding(t *testing.T) {
 	root, _ := filepath.Abs("../../Rules/PathOfExileSteam.exe/Actions/observe-vendor")
 	pkg, err := scriptpackage.Load(root, "poe2/observe-vendor")

@@ -114,7 +114,6 @@ func (u *gemScrollUI) thumb() (string, []int) {
 
 func (u *gemScrollUI) Call(ctx context.Context, id string, in snapshotObject) (json.RawMessage, error) {
 	u.nested = u
-	// A focused scan can jump directly from the first pinned tab to Gems.
 	if id == "poe2/stash-section-click" && in["x"] == int64(756) && u.panel == "STASH" &&
 		(u.tab == 1 && in["y"] == int64(175) || u.tab == 4 && in["y"] == int64(104)) {
 		if err := u.sectionClick.ValidateInput(in); err != nil {

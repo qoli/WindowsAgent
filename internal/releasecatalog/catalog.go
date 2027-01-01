@@ -1,4 +1,3 @@
-// Package releasecatalog validates private WindowsAgent runtime inventories.
 package releasecatalog
 
 import (

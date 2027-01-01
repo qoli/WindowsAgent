@@ -1,5 +1,3 @@
-// Package mfvideo writes strict H.264 MP4 video segments through Windows
-// Media Foundation.
 package mfvideo
 
 import (

@@ -77,7 +77,7 @@ bool Duplicate(NormalizedRect a, NormalizedRect b) {
     const float area = (a.right - a.left) * (a.bottom - a.top) + (b.right - b.left) * (b.bottom - b.top);
     return w * h > .6F * (area - w * h);
 }
-} // namespace
+}
 
 bool DecodeScan(const std::string& reply, unsigned long long sequence, int width, int height, UiSnapshot* result,
                 std::wstring* error) {
@@ -129,4 +129,4 @@ bool DecodeScan(const std::string& reply, unsigned long long sequence, int width
     error->clear();
     return true;
 }
-} // namespace navshift
+}

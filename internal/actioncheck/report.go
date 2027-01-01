@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-// WriteText writes a stable human-readable report.
 func WriteText(writer io.Writer, result Result) error {
 	if result.Valid {
 		_, err := fmt.Fprintf(

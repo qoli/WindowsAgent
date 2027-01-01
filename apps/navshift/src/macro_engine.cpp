@@ -64,7 +64,7 @@ void Change(Outputs& held, const Outputs& keys, bool down) {
             std::erase(held.keys, key);
     }
 }
-} // namespace
+}
 
 void MacroEngine::Clear() {
     sources_ = {};
@@ -389,4 +389,4 @@ void MacroEngine::Tick(const GameProfile& profile, ControllerState pad, std::uin
     }
     std::stable_partition(out.held.begin(), out.held.end(), IsModifier);
 }
-} // namespace navshift
+}

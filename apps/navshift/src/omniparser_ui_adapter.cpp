@@ -40,4 +40,4 @@ bool OmniParserUiAdapter::Adapt(
     return true;
 }
 
-}  // namespace navshift
+}

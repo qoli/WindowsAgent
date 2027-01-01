@@ -1,6 +1,5 @@
 //go:build windows && amd64
 
-// Package transport owns the Visual Log model connection on Windows.
 package transport
 
 import (

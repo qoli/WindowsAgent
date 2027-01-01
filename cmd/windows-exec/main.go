@@ -1,5 +1,3 @@
-// Command windows-exec invokes one structured process operation through a
-// WindowsAgent instance and waits for its durable invocation to terminate.
 package main
 
 import (

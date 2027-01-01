@@ -25,4 +25,4 @@ class Tower {
   void prepare_positions();
 };
 
-}  // namespace qwen4
+}

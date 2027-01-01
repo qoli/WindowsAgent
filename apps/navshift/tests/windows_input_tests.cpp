@@ -34,7 +34,7 @@ UINT WINAPI Record(UINT count, LPINPUT event, int size) {
     events.push_back(*event);
     return 1;
 }
-} // namespace
+}
 
 #define CHECK(expr)                                                                                               \
     do {                                                                                                          \
@@ -207,7 +207,6 @@ int main() {
         CHECK(input.Apply({}, &error) && events.size() == 2);
         CHECK(events.back().ki.dwFlags == (flags | KEYEVENTF_KEYUP));
     }
-    // Exercise the CoH3 controller path with a recording mouse and real keyboard scan codes.
     Controls c;
     c.SetMode(Mode::game);
     c.game.coh3 = true;
@@ -274,7 +273,6 @@ int main() {
         CHECK(guarded.ReleaseAll() && events.size() == 4);
         down_key = 0;
     }
-    // Full macro path, with the real Windows key translation and recording senders.
     c.SetMode(Mode::game);
     std::istringstream macro("Adapter=None\nY=Macro.Play\n[Macro.Play]\n"
                              "Steps=Down(Shift),Click(X1,32),Click(X2,32),Click(Middle,16),Up(Shift),Wheel(2)");

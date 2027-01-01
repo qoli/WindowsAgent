@@ -1,4 +1,3 @@
-// Package scriptrunner executes one validated Starlark observation package.
 package scriptrunner
 
 import (

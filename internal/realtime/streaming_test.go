@@ -11,7 +11,6 @@ import (
 	"github.com/qoli/WindowsAgent/internal/qwen4"
 )
 
-// Publish while Ask is in flight, with no foreground or reader change.
 type changingScreen struct {
 	*fakeLive
 	mu        sync.Mutex

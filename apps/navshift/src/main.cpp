@@ -171,7 +171,7 @@ void ShowFailure(const std::wstring& message) {
     MessageBoxW(nullptr, message.c_str(), L"Navshift HUD", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
 }
 
-} // namespace
+}
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     HudOptions options;

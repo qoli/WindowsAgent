@@ -1,4 +1,3 @@
-// Package capture defines the still-capture capability contract.
 package capture
 
 import (

@@ -1,4 +1,3 @@
-# Installs the screenshot capability hosted by the broader Windows Agent project.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]

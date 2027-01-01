@@ -10,7 +10,6 @@ import (
 	"github.com/qoli/WindowsAgent/internal/evidencereader"
 )
 
-// EnginePlan is an immutable, launcher-selected inference profile.
 type EnginePlan interface {
 	Identity() Identity
 	StartEngine(context.Context, io.Writer) (Engine, error)

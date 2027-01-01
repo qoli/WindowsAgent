@@ -66,7 +66,7 @@ int serve(qwen4::Size size, std::span<char*> shards) {
   }
 }
 
-}  // namespace
+}
 
 int main(int argc, char** argv) {
   try {

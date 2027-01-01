@@ -171,7 +171,6 @@ func TestSnapshotRealLifecycle(t *testing.T) {
 			verify("")
 			id, finish := startFixture(t, m, snapshotAction, terminal)
 			verify(id)
-			// Startup in the middle of a running scan.
 			p := r.check(context.Background(), 1)
 			if p.running != id {
 				t.Fatal("pending scan not rediscovered")
@@ -377,8 +376,6 @@ func TestSnapshotSeparateCopyQueue(t *testing.T) {
 	}
 }
 
-// Exercise the actual monitor, admission, queue, cancellation and first
-// subsequent price check. No Win32 calls, live clipboard or network required.
 func TestSnapshotMonitorToManualLookup(t *testing.T) {
 	reader, manager := lifecycleFixture(t)
 	now := time.Now()

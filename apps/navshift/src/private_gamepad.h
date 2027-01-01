@@ -83,4 +83,4 @@ class PrivateGamepad final {
     std::uint64_t last_ = 0, retry_ = 0;
     ControllerState state_{};
 };
-} // namespace navshift
+}

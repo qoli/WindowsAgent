@@ -26,7 +26,6 @@ func TestBridgeWaitsForBusyReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Verify the OS actually denies access to this file first.
 	if _, err := boundedRead(path, 4096); !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
 		windows.CloseHandle(h)
 		t.Fatal("missing sharing violation", err)

@@ -18,4 +18,4 @@ struct Size {
 // RGB in merge-cell order, four spatial patches per cell, two time samples.
 std::vector<float> patches(std::span<const uint8_t> pixels, Size src, Size dst);
 
-}  // namespace qwen4
+}

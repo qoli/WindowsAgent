@@ -249,7 +249,7 @@ bool ReadGameFiles(const std::wstring& filename, bool required, GameProfile* pro
     error->clear();
     return true;
 }
-} // namespace
+}
 
 bool CheckProfileFile(const std::wstring& filename, GameProfile* profile, std::wstring* error) {
     if (filename.find_first_of(L"\\/:") != std::wstring::npos ||
@@ -282,4 +282,4 @@ bool LoadGameProfile(HWND foreground, GameProfile* profile, std::wstring* name, 
     *name = matched ? exe : L"Default";
     return true;
 }
-} // namespace navshift
+}

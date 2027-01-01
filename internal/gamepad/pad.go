@@ -1,4 +1,3 @@
-// Package gamepad owns one temporary, foreground-guarded gamepad.
 package gamepad
 
 import (

@@ -1,5 +1,3 @@
-// Package eventweb exposes a browser-facing, read-only projection of the
-// authenticated loopback event journal and Action OSD state.
 package eventweb
 
 import (

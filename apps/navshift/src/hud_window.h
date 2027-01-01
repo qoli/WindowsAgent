@@ -45,4 +45,4 @@ class HudWindow final {
     std::unique_ptr<Impl> implementation_;
 };
 
-} // namespace navshift
+}

@@ -27,7 +27,7 @@ DWORD WINAPI Read(DWORD slot, XINPUT_STATE* state) {
         state->Gamepad.wButtons = XINPUT_GAMEPAD_A;
     return result;
 }
-} // namespace
+}
 
 int main(int argc, char** argv) {
     using namespace navshift;

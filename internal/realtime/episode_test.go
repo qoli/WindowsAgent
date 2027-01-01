@@ -63,7 +63,6 @@ func (f *fakeLive) Latest(ctx context.Context, after uint64) (*evidencereader.Sa
 }
 func (f *fakeLive) Refresh(ctx context.Context, after uint64) (*evidencereader.Sample, error) {
 	if f.guardChange {
-		// A small change at the click site on the refresh frame.
 		f.nextPixels = append([]byte(nil), f.pixels...)
 		for y := 245; y < 255; y++ {
 			i := 4 * (y*1000 + 495)

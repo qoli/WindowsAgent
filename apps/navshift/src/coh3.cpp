@@ -25,7 +25,7 @@ int ShortcutKey(std::uint32_t direction) {
 
 constexpr auto clicks = controller_a | controller_b | rt | lt;
 constexpr auto dpad = controller_dpad_up | controller_dpad_down | controller_dpad_left | controller_dpad_right;
-} // namespace
+}
 
 bool Controls::TickCoh3(std::uint32_t buttons, std::uint32_t previous, bool move, PixelPoint cursor,
                         PixelRect screen, Actions& out) {
@@ -103,4 +103,4 @@ bool Controls::TickCoh3(std::uint32_t buttons, std::uint32_t previous, bool move
     }
     return true;
 }
-} // namespace navshift
+}

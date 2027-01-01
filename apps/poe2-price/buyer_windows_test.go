@@ -35,8 +35,6 @@ func TestAutomaticPricingBitmap(t *testing.T) {
 	}
 }
 
-// Exercise the actual GDI font, suffixes, upper-bound glyph and a long
-// refinement on a memory bitmap. No input, hotkeys or visible window.
 func TestBuyerBitmap(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -76,8 +74,6 @@ func TestBuyerBitmap(t *testing.T) {
 	}
 }
 
-// A second screenshot exercises the source-specific plan and a mixed
-// currency sample, with the loose comparison promoted above zero-hit rows.
 func TestSourceBitmap(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

@@ -72,7 +72,6 @@ type Proposal struct {
 	ID    string   `json:"id"`
 	Frame FrameRef `json:"frame"`
 	Decision
-	// Point is used only for pointer operations.
 	Point Point `json:"point"`
 	To    Point `json:"to"`
 }
@@ -86,7 +85,6 @@ func (p Proposal) trace(reason string) any {
 	}{p, p.Op.point(p.Point), p.Op.destination(p.To), reason}
 }
 
-// MaxTokens is the default per-request output budget.
 const MaxTokens = 1500
 
 // TokenBudget records the request even when no valid answer was returned.
@@ -340,7 +338,6 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 				}, false)
 			})
 		}
-		// Ask checks STOP and binding loss against the pinned frame.
 		var res qwen4.Result
 		var e error
 		if stage == Stability {

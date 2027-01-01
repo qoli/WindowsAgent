@@ -33,4 +33,4 @@ public:
     virtual bool Capture(UiSnapshot* snapshot, std::wstring* error) = 0;
 };
 
-}  // namespace navshift
+}

@@ -41,4 +41,4 @@ bool LoadAppShortcuts(AppShortcuts* shortcuts, std::wstring* error);
 bool CheckProfileFile(const std::wstring& filename, GameProfile* profile, std::wstring* error);
 bool LoadGameProfile(HWND foreground, GameProfile* profile, std::wstring* name, std::wstring* error);
 
-} // namespace navshift
+}

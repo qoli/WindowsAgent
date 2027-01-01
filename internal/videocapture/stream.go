@@ -1,5 +1,3 @@
-// Package videocapture defines the persistent sampled-frame stream seam used
-// by PC-side video recorders. It does not define request-driven screenshots.
 package videocapture
 
 import (

@@ -36,4 +36,4 @@ class ControllerInput final {
     std::wstring product_name_;
 };
 
-} // namespace navshift
+}
