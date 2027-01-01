@@ -84,7 +84,12 @@ count. Older journals may retain only the discard reason and token count. Trunca
 
 ## Report an issue
 
-Use **複製任務 ID** for the stable journal ID. **複製此步 ID** adds
+New episodes show the task name, 首輪 or HANDOFF count, and local start time.
+Other continuations show the episode number and reason. Guide initially compares
+against the parent when available. Expand Journal for the producer, task ID,
+parent journal ID and both counters. Older journals retain their labels.
+
+Use **複製本輪 ID** (formerly **複製任務 ID**) for the stable journal ID. **複製此步 ID** adds
 `/turn/stage` plus an optional occurrence, for example `/3/locate/2`.
 The [lookup skill](../../.agents/skills/qwen4-trace-lookup/SKILL.md)
 resolves this directly and retrieves the matching original call and receipt.

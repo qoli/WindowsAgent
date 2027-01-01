@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/qoli/WindowsAgent/internal/evidencereader"
+	"github.com/qoli/WindowsAgent/internal/journalstore"
 	"github.com/qoli/WindowsAgent/internal/realtime"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
@@ -115,6 +116,21 @@ func run() (retErr error) {
 	config := flag.String("config", "", "local inference JSON file (explicit flags override its fields)")
 	file := flag.String("episode", "", "absolute path to the immutable episode JSON")
 	input := flag.Bool("enable-input", false, "enable desktop input (an explicit scope narrows permitted operations)")
+	var options journalstore.Options
+	flag.Func("task-name", "short display name for a new task", func(value string) error {
+		if value == "" {
+			return journalstore.ErrTaskLink
+		}
+		options.Name = value
+		return nil
+	})
+	flag.Func("parent-journal", "previous closed journal ID for a continuation", func(value string) error {
+		if value == "" {
+			return journalstore.ErrTaskLink
+		}
+		options.ParentJournalID = value
+		return nil
+	})
 	dir := flag.String("out", "", "new link to the permanent private journal outside the checkout")
 	origin := flag.String("origin", "", "trusted WindowsAgent origin without trailing slash")
 	profile := flag.String("pull-config", "", "absolute Evidence reader TLS profile")
@@ -156,6 +172,11 @@ func run() (retErr error) {
 	out := json.NewEncoder(os.Stdout)
 	if *check {
 		checked := map[string]any{"event": "checked", "maxTokens": realtime.OutputLimit(p), "protocol": realtime.Protocol, "runtime": p.Identity(), "input": *input, "reuseIdentical": *reuse}
+		name, task, err := options.Resolve()
+		if err != nil {
+			return err
+		}
+		checked["taskName"], checked["journalTask"] = name, task
 		if slices.Contains(c.Scope.Operations, realtime.Drag) {
 			checked["dragDurationMs"] = c.EffectiveDragDurationMS()
 		}
@@ -171,7 +192,7 @@ func run() (retErr error) {
 	if err != nil {
 		return err
 	}
-	journal, err := realtime.NewJournal(*dir)
+	journal, err := realtime.NewTaskJournal(*dir, options)
 	if err != nil {
 		return err
 	}
@@ -185,12 +206,12 @@ func run() (retErr error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	rt := realtime.Runtime{EpisodePath: *file, Plan: p, ReuseIdentical: *reuse, Peer: peer, RunID: *runID, FPS: *fps, Origin: *origin, Stderr: os.Stderr, Listening: func() {
-		if err := out.Encode(map[string]any{"event": "listening", "journalId": journal.ID(), "protocol": realtime.Protocol}); err != nil {
+		if err := out.Encode(map[string]any{"event": "listening", "journalId": journal.ID(), "journalTask": journal.Task(), "protocol": realtime.Protocol}); err != nil {
 			cancel()
 		}
 	}}
 	a, err := realtime.Run(ctx, c, rt, journal)
-	if outputErr := out.Encode(map[string]any{"event": "result", "journalId": journal.ID(), "end": a.End, "accepted": a.Accepted, "decisions": a.Decisions, "inputs": a.Inputs, "receipts": a.Receipts, "elapsedMs": a.ElapsedMS, "tokenBudget": a.TokenBudget, "tokenBudgetByStage": a.ByStage}); outputErr != nil {
+	if outputErr := out.Encode(map[string]any{"event": "result", "journalId": journal.ID(), "journalTask": journal.Task(), "end": a.End, "accepted": a.Accepted, "decisions": a.Decisions, "inputs": a.Inputs, "receipts": a.Receipts, "elapsedMs": a.ElapsedMS, "tokenBudget": a.TokenBudget, "tokenBudgetByStage": a.ByStage}); outputErr != nil {
 		return errors.Join(err, outputErr)
 	}
 	if err != nil {

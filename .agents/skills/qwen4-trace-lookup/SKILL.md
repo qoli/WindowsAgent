@@ -5,7 +5,7 @@ description: 依 Qwen4 Inspector 的 jr_、arc-、evr_ ID 反查日誌。
 
 # Qwen4 Trace Lookup
 
-取得 Inspector 的「複製任務 ID」「複製此步 ID」或「複製目前請求 ID」時，先讀 [私有儲存約定](../manage-windowsagent-storage/SKILL.md)，在 WindowsAgent 根目錄執行 [唯讀查詢](scripts/lookup.py)。直接傳入整串 ID，保留時間精度與重複階段的 `#2`。無須啟動 View、模型或操作 Windows。
+取得 Inspector 的「複製本輪 ID」（舊版「複製任務 ID」）「複製此步 ID」或「複製目前請求 ID」時，先讀 [私有儲存約定](../manage-windowsagent-storage/SKILL.md)，在 WindowsAgent 根目錄執行 [唯讀查詢](scripts/lookup.py)。直接傳入整串 ID，保留時間精度與重複階段的 `#2`。無須啟動 View、模型或操作 Windows。
 
 ```sh
 python3 -B .agents/skills/qwen4-trace-lookup/scripts/lookup.py 'RUN_ID START_UTC TURN_ID observe INVOCATION_ID'

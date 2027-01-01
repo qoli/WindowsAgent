@@ -16,6 +16,7 @@ import (
 const Protocol = "windowsagent-realtime-journal-v1"
 
 type Metadata struct {
+	Task
 	Protocol string     `json:"protocol"`
 	ID       string     `json:"journalId"`
 	Created  time.Time  `json:"created"`
@@ -38,7 +39,7 @@ func (m Metadata) Canonical(root string) string {
 
 // Allocate creates an exclusive directory. The requested --out path is
 // published separately, after the journal is ready.
-func Allocate(alias string) (string, Metadata, error) {
+func Allocate(alias string, options Options) (string, Metadata, error) {
 	var m Metadata
 	root, err := episodelive.StateRoot()
 	if err != nil {
@@ -49,11 +50,20 @@ func Allocate(alias string) (string, Metadata, error) {
 	if _, err = rand.Read(nonce[:]); err != nil {
 		return "", m, err
 	}
-	name := filepath.Base(alias)
-	if name == "go" || name == "episode" {
-		name = filepath.Base(filepath.Dir(alias))
+	name, task, err := options.Resolve()
+	if err != nil {
+		return "", m, err
 	}
-	m = Metadata{Protocol: Protocol, ID: fmt.Sprintf("jr_%s_%x", now.Format("20060102"), nonce), Created: now, Name: name, Producer: filepath.Base(os.Args[0])}
+	if name == "" {
+		name = filepath.Base(alias)
+		if name == "go" || name == "episode" {
+			name = filepath.Base(filepath.Dir(alias))
+		}
+	}
+	m = Metadata{Task: task, Protocol: Protocol, ID: fmt.Sprintf("jr_%s_%x", now.Format("20060102"), nonce), Created: now, Name: name, Producer: filepath.Base(os.Args[0])}
+	if m.TaskID == "" {
+		m.TaskID = m.ID
+	}
 	if err = os.MkdirAll(root, 0700); err != nil {
 		return "", m, err
 	}

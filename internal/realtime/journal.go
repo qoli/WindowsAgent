@@ -38,6 +38,10 @@ type Journal struct {
 // The caller can remove its workspace without removing the journal.
 // Resolve parent symlinks before checking the checkout boundary.
 func NewJournal(dir string) (*Journal, error) {
+	return NewTaskJournal(dir, journalstore.Options{})
+}
+
+func NewTaskJournal(dir string, options journalstore.Options) (*Journal, error) {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
 		return nil, ErrJournal
 	}
@@ -57,7 +61,7 @@ func NewJournal(dir string) (*Journal, error) {
 	if _, err = os.Lstat(alias); !os.IsNotExist(err) {
 		return nil, ErrJournal
 	}
-	root, meta, err := journalstore.Allocate(alias)
+	root, meta, err := journalstore.Allocate(alias, options)
 	if err != nil {
 		return nil, fmt.Errorf("%w: allocate journal: %w", ErrJournal, err)
 	}
@@ -90,6 +94,8 @@ func NewJournal(dir string) (*Journal, error) {
 	j.withdraw = withdraw
 	return j, nil
 }
+
+func (j *Journal) Task() journalstore.Task { return j.meta.Task }
 
 func (j *Journal) ID() string { return j.meta.ID }
 

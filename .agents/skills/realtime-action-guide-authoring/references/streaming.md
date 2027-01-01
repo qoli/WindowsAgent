@@ -10,6 +10,15 @@
 - 使用者明訂限制時，依[輸入授權](../../../../cmd/realtime-action/README.md#explicit-input-authorization)填寫。只限定滑鼠工具時用 `scope.operations` 與 `fullScreen: true`。只有明確要求強制限制滑鼠區域時才用 `scope.region`。矩形採實體像素，顯示模式變更後不隨目標移動，也不限制鍵盤焦點。
 - 前景切換撤銷舊畫面的待發操作。保留指南、已派發紀錄和剩餘預算，依新幀重新決策。任務文件不列程式、PID、路徑或 Rule 版本。
 
+## 任務與回合
+
+檢查與執行使用相同的任務參數，每輪使用新的 `--out` 路徑。
+
+- 新委託用 `--task-name "整理倉庫珠寶"`。即使同名，新的委託仍獨立計算。
+- 接續用 `--parent-journal "$PREVIOUS_JOURNAL_ID"`，取剛退出那輪的 `result.journalId`，不傳名稱。不要拿首輪的 `taskId` 或錄製的 `runId` 代替。等程序退出，再核對 `--check` 的 `taskName` 與 `journalTask`。
+- 首輪為第 1 輪，HANDOFF 計數為 0。接續時只有上輪 `assessment.end` 為 `handoff` 才增加 HANDOFF 次數。`model_done` 後仍有工作、`halt` 後排障接續都只增加 Episode 序號。
+- 關聯檢查失敗時核對前輪 ID、儲存位置、關閉狀態和終局紀錄。不要省略參數另開任務。回合關聯不延長授權或預算。
+
 ## 保留段落與換行
 
 新寫的 `task.guide` 採用[段落式範本](worksheet.md#送審格式)。[Go 執行器](../../../../internal/realtime/decision.go)將指南全文交給每次決策。新任務另填非空的 `task.observePrompt`。JSON 解碼後保留兩欄各自的標題、換行和段落。只有省略該欄的舊任務會沿用 `task.guide` 首行。可另填 `task.stabilityPrompt`、`task.decidePrompt`、`task.locatePrompt`。這些欄位放在任務文件內，推理設定檔的 `tools` 只管理模型與推理參數。

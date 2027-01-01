@@ -80,3 +80,18 @@ test("stored journals address the original turn and repeated stage", () => {
   assert.equal(reference(m, { id: "trace-3" }, "observe"), m.journalId + "/3/observe");
   assert.equal(reference(m, { id: "trace-3" }, "locate #2"), m.journalId + "/3/locate/2");
 });
+
+test("task labels and guide comparison follow the journal chain", () => {
+  const { episodeLabel, comparisonIndex } = vm.runInNewContext(code + "\n;({episodeLabel,comparisonIndex})");
+  const item = (journal) => ({
+    name: "整理珠寶", manifest: { start: "2027-01-01T00:00:00Z" },
+    journal: { producer: "arc.test", ...journal },
+  });
+  assert.match(episodeLabel(item({})), /^整理珠寶 · arc\.test · /);
+  assert.match(episodeLabel(item({episodeIndex:1})), /^整理珠寶 · 首輪 · /);
+  const next = item({episodeIndex:3, continuationReason:"handoff", handoffRound:1, parentJournalId:"prev"});
+  assert.match(episodeLabel(next), /^整理珠寶 · HANDOFF 1 · /);
+  assert.match(episodeLabel(item({episodeIndex:4, continuationReason:"model_done"})), /第 4 輪 DONE 後接續/);
+  assert.doesNotMatch(episodeLabel(item({episodeIndex:5, continuationReason:"halt"})), /HANDOFF/);
+  assert.equal(comparisonIndex([next, item({}), item({journalId:"prev"})], 0), 2);
+});

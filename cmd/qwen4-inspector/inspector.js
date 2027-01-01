@@ -57,7 +57,7 @@ function openEpisode(i) {
   result = pending = proofPrompt = proofTrace = null;
   selected = stage = 0;
   follow = true;
-  compare = i === 0 ? 1 : 0;
+  compare = comparisonIndex(catalog, i);
   notice("");
   $("#catalog").value = i;
   stream = new EventSource("episode/" + (episode.journal?.journalId ?? i) + "/events");
@@ -205,7 +205,7 @@ function status() {
     ["Proof", result?.proof?.verdict ?? "—"],
   ];
   $("#stats").innerHTML =
-    `<div class="identity"><h1>${esc(episode.name)}</h1>${episode.journal ? "<small>" + esc(episode.journal.producer) + "</small>" : ""}${copyButton(reference(m), "複製任務 ID")}</div>` +
+    `<div class="identity"><h1>${esc(episode.name)}</h1>${episode.journal ? "<small>" + esc(episode.journal.producer) + "</small>" : ""}${copyButton(reference(m), episode.journal?.taskId ? "複製本輪 ID" : "複製任務 ID")}</div>` +
     metrics
       .map(([k, v]) => `<div><small>${k}</small>${esc(v)}</div>`)
       .join("") +
@@ -434,6 +434,7 @@ function guide() {
   const full = (x) => [x.goal, x.guide, x.condition].join("\n");
   return `<div class="grid"><div class="stack">${card("Goal · 任務目標", t.goal)}${card("Read · 讀屏問題", read)}${card("Guide · 決策指南", instructions.join("\n"))}${card("Proof · 終驗條件", t.condition)}</div>
  <div class="stack">${card("Snapshot · " + (episode.verified ? "指南雜湊相符" : "⚠ 指南雜湊未通過驗證"), [m.start, m.episodePath || "未記錄來源路徑", m.guideSha256].join("\n"))}
+ ${episode.journal?.taskId ? details("Journal · 第 " + episode.journal.episodeIndex + " 輪 · HANDOFF " + episode.journal.handoffRound, json(episode.journal)) : ""}
  ${card("Limits · 預算", json(c.limits))}${details("Scope · 權限", json(c.scope), true)}${details("Runtime", json(m.runtime))}${m.tools ? details("Tools · 各步驟設定", json(m.tools)) : ""}</div></div>
  ${catalog.length > 1 ? `<article class="timeline"><label class="compare">比較指南<select id="compare">${catalog.map((x, i) => (i === index ? "" : `<option value="${i}" ${i === compare ? "selected" : ""}>${esc(episodeLabel(x))}</option>`)).join("")}</select> → 目前版本</label><pre>${diff(full(catalog[compare].manifest.configuration.task), full(t))}</pre></article>` : ""}`;
 }
@@ -615,11 +616,6 @@ $("#catalog").onchange = (e) => {
   page = "Replay";
   openEpisode(+e.target.value);
 };
-function episodeLabel(e) {
-  const start = new Date(e.manifest.start);
-  if (!Number.isFinite(start.getTime())) return e.name;
-  return e.name + (e.journal ? " · " + e.journal.producer : "") + " · " + start.toLocaleString("zh-TW", { hour12: false });
-}
 async function refresh() {
   try {
     const response = await fetch("live");
@@ -648,7 +644,7 @@ async function refresh() {
           : item.manifest.runId === episode.manifest.runId &&
             item.manifest.start === episode.manifest.start);
         episode = catalog[index] ?? { ...episode, missing: true };
-        if (!catalog[compare]) compare = index === 0 ? 1 : 0;
+        if (!catalog[compare] || compare === index) compare = comparisonIndex(catalog, index);
         if (episode.missing) {
           stream?.close();
           notice("紀錄來源已移除，保留已載入內容。");

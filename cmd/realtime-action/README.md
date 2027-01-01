@@ -570,6 +570,25 @@ creation. Reading the files and creating `STOP` through that path still work.
 Deleting the link or its parent leaves the journal intact. Deleting files
 *through* the link deletes the originals. Retain the journal ID for later use.
 
+### Task identity and continuation
+
+Pass the same option to `--check` and execution. Astra supplies a concise
+single-line `--task-name "整理倉庫珠寶"` on the first episode. Without either
+option, older callers still get the output directory name. Each new task
+uses its first journal ID as `taskId`. Preflight allocates nothing, so the
+new ID is empty until launch. The listening and result events include
+`journalId` and `journalTask`. Naming never changes prompts or guide hashes.
+
+For each continuation pass only `--parent-journal "$PREVIOUS_JOURNAL_ID"`
+and a fresh output path. Use the immediate predecessor after process exit.
+The same private store must contain its closed journal and assessment.
+The runner inherits the name and task ID, records `parentJournalId`, and
+copies the previous assessment end into `continuationReason`. Along that
+chain `episodeIndex` starts at 1 and advances every episode. `handoffRound`
+starts at 0 and advances only after `handoff`. A legacy parent starts a
+chain at its own ID. Missing or invalid links fail with `REALTIME_JOURNAL_TASK`.
+Astra checks the goal, authorization and remaining budget before continuing.
+
 `journal.json` identifies the producer, display name, creation time and ID.
 A successful close adds the UTC close time independently of the assessment.
 A missing close time alone cannot establish liveness. A crash before the

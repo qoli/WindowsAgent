@@ -71,3 +71,32 @@ async function copyReference(code, label) {
     field.setSelectionRange(0, code.length);
   }
 }
+
+function episodeLabel(e) {
+  const j = e.journal;
+  const parts = [e.name];
+  if (j?.episodeIndex === 1) parts.push("首輪");
+  else if (j?.continuationReason === "handoff")
+    parts.push("HANDOFF " + j.handoffRound);
+  else if (j?.episodeIndex) {
+    const reason = {
+      model_done: "DONE 後接續",
+      halt: "中止後接續",
+      decision_budget: "決策額度後接續",
+    }[j.continuationReason] ?? "接續";
+    parts.push("第 " + j.episodeIndex + " 輪 " + reason);
+  } else if (j?.producer) parts.push(j.producer);
+  const start = new Date(e.manifest.start);
+  if (Number.isFinite(start.getTime()))
+    parts.push(start.toLocaleString("zh-TW", { hour12: false }));
+  return parts.join(" · ");
+}
+
+function comparisonIndex(items, current) {
+  const parent = items[current]?.journal?.parentJournalId;
+  if (parent) {
+    const i = items.findIndex((item) => item.journal?.journalId === parent);
+    if (i >= 0 && i !== current) return i;
+  }
+  return current === 0 ? 1 : 0;
+}
