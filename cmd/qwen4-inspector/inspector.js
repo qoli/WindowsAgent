@@ -35,9 +35,12 @@ function stop() {
   clearInterval(play);
   play = null;
 }
-function notice(text) {
-  $("#notice").className = "alert";
-  $("#notice").textContent = text;
+let streamNotice = "";
+function notice(text = streamNotice) {
+  streamNotice = text;
+  const message = text || (discoveryError ? "無法確認 Runner 狀態" : "");
+  const node = $("#notice");
+  if (node.textContent !== message) node.textContent = message;
 }
 function schedule() {
   if (raf) return;
@@ -60,9 +63,21 @@ function openEpisode(i) {
   compare = comparisonIndex(catalog, i);
   notice("");
   $("#catalog").value = i;
-  stream = new EventSource("episode/" + (episode.journal?.journalId ?? i) + "/events");
+  connectStream(0);
+  schedule();
+}
+function connectStream(received) {
+  // The journal is append-only. Each connection replays from the first row,
+  // including input and thinking events that are absent from the events array.
+  let position = 0;
+  stream = new EventSource("episode/" + (episode.journal?.journalId ?? index) + "/events");
+  stream.onopen = (e) => {
+    if (e.target === stream) notice("");
+  };
   stream.onmessage = (e) => {
     if (e.target !== stream) return;
+    if (++position <= received) return;
+    received = position;
     const row = JSON.parse(e.data),
       d = row.data;
     if (row.event === "inference.input") {
@@ -182,13 +197,12 @@ function openEpisode(i) {
     if (e.target !== stream) return;
     stream.close();
     if (episode.missing) return notice("紀錄來源已移除，保留已載入內容。");
-    notice("事件串流中斷");
-    if (page === "Live")
-      setTimeout(() => {
-        if (e.target === stream && page === "Live" && follow && catalog[index] && !episode.missing) openEpisode(index);
-      }, 1000);
+    notice("事件串流中斷，正在重新連線…");
+    setTimeout(() => {
+      if (e.target === stream && catalog[index] && !episode.missing)
+        connectStream(received);
+    }, 1500);
   };
-  schedule();
 }
 function status() {
   const m = episode.manifest,
@@ -509,12 +523,10 @@ function render() {
   const state =
     episode && !follow
       ? "檢視中"
-      : discoveryError
-        ? "無法確認 Runner 狀態"
-        : current
-          ? "正在執行" +
-            (active > 1 ? " · " + active + " 個任務，顯示最新一個" : "")
-          : "等待新任務";
+      : current
+        ? "正在執行" +
+          (active > 1 ? " · " + active + " 個任務，顯示最新一個" : "")
+        : "等待新任務";
   const goal = episode?.manifest.configuration.task.goal;
   const label =
     episode && !follow
@@ -623,8 +635,7 @@ async function refresh() {
     const state = await response.json();
     const changed =
       state.latest !== latest ||
-      state.active !== active ||
-      state.failed !== discoveryError;
+      state.active !== active;
     if (state.count !== catalog.length || revision !== state.revision) {
       const data = await fetch("catalog").then((r) => r.json());
       for (const item of data) {
@@ -662,6 +673,7 @@ async function refresh() {
     latest = state.latest;
     active = state.active;
     discoveryError = state.failed;
+    notice();
     if (
       page === "Live" &&
       (follow || !episode) &&
@@ -673,7 +685,7 @@ async function refresh() {
   } catch {
     if (!discoveryError) {
       discoveryError = true;
-      if (page === "Live") render();
+      notice();
     }
   } finally {
     setTimeout(refresh, 750);
