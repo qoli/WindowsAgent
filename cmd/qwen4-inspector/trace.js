@@ -146,8 +146,9 @@ function inferencePanels(t, i, episodeIndex) {
     ? `<h4>已解析的 GRID 請求</h4><pre>${esc(grid.Rows)} × ${esc(grid.Columns)}\n${esc(grid.Question)}</pre>`
     : "";
   return `<section class="reply" aria-labelledby="response-title">
- <h3 id="response-title">Response · 回應${rejected ? "（指令格式無效，未派發）" : ""}${s.truncated ? "（截斷）" : ""}<small>${label}</small></h3>
- <div class="response-body"><pre>${esc(response)}</pre>${parsed}</div></section>
+ <h3 id="response-title">Response · 回應${rejected ? "（指令格式無效，未派發）" : ""}${s.truncated ? "（截斷）" : ""}<small>${label}</small>
+ <button type="button" data-copy-response${raw && !s.responseRedacted ? "" : " disabled"}>複製回應</button></h3>
+ <div class="response-body"><pre><span>${esc(response)}</span></pre>${parsed}</div></section>
  <section class="prompt" aria-labelledby="prompt-title">
  <h3 id="prompt-title">Prompt · 提示詞<small>${label}</small>
  <button data-input>${s.input ? "Raw · 上下文" : "查看上下文"}</button></h3>

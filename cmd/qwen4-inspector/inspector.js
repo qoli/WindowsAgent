@@ -597,6 +597,10 @@ document.onclick = (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   const d = b.dataset;
+  if (d.copyResponse !== undefined && !b.disabled) {
+    const body = b.closest(".reply").querySelector(".response-body > pre");
+    return copyReference(body.textContent, b.textContent);
+  }
   if (d.input !== undefined) return showInput(turns[selected], stage);
   if (d.reference) return copyReference(d.reference, b.textContent);
   if (d.page) changePage(d.page);

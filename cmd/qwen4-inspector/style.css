@@ -806,7 +806,7 @@ del {
   }
 }
 
-#step-panels [data-input] {
+#step-panels :is([data-input], [data-copy-response]) {
   margin-left: auto;
   color: var(--mint);
   font-size: 13px;

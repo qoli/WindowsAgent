@@ -320,3 +320,16 @@ test("vision metadata follows the selected tool, including repeated Locate", () 
   assert.equal(visionSummary({ runtime, tools }, steps[2]), "LOCATE · Vision 1536 × 864 · pointer · effort low · 上限 256 tokens");
   assert.equal(visionSummary({ runtime, tools }, undefined), "Vision —");
 });
+
+test("copy response is enabled only for visible model text", () => {
+  const render = step => inferencePanels({ steps: [{ stage: "observe", ...step }] }, 0);
+  for (const step of [{ pending: true }, { generatedTokens: 30 },
+    { responseRedacted: true, answer: { text: "hidden" } }]) {
+    const html = render(step);
+    assert.match(html, /data-copy-response disabled>複製回應/);
+    assert.doesNotMatch(html, /hidden/);
+  }
+  for (const step of [{ answer: { text: "line one\nline two" } },
+    { truncated: true, partial: "partial" }])
+    assert.match(render(step), /data-copy-response>複製回應/);
+});
