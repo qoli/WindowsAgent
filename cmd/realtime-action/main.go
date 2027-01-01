@@ -114,6 +114,8 @@ func load(path string, input bool) (realtime.Config, error) {
 func run() (retErr error) {
 	var cfg inferenceConfig
 	ocrPython := flag.String("ocr-python", "python3", "PP-OCR Python executable")
+	dinoPython := flag.String("dino-python", "python3", "PyTorch MPS Grounding DINO Tiny Python executable")
+	dinoModel := flag.String("dino-model", "", "local Grounding DINO Tiny snapshot directory")
 	samPython := flag.String("sam-python", "python3", "MLX SAM 3 Python executable")
 	bundle := flag.String("ppocr-bundle", "", "local PP-OCRv6 small directory")
 	samModel := flag.String("sam-model", "", "local SAM 3 BF16 snapshot directory")
@@ -269,6 +271,7 @@ func run() (retErr error) {
 	}
 	rt.Locators.OCRPython, rt.Locators.SAMPython = *ocrPython, *samPython
 	rt.Locators.Bundle, rt.Locators.Model, rt.Locators.Root = *bundle, *samModel, *root
+	rt.Locators.DINOPython, rt.Locators.DINOModel = *dinoPython, *dinoModel
 	rt.Locators.Stderr = os.Stderr
 	a, err := realtime.Run(ctx, c, rt, journal)
 	if outputErr := out.Encode(map[string]any{"event": "result", "journalId": journal.ID(), "journalTask": journal.Task(), "end": a.End, "accepted": a.Accepted, "decisions": a.Decisions, "inputs": a.Inputs, "receipts": a.Receipts, "elapsedMs": a.ElapsedMS, "tokenBudget": a.TokenBudget, "tokenBudgetByStage": a.ByStage}); outputErr != nil {

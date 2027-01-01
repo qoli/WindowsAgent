@@ -464,7 +464,9 @@ the same selection. `--stage locate` previews only the VLM prompt.
   of a cell on each edge. The pinned PP-OCRv6 small CPU reader checks
   confidence, uniqueness and clipping, expanding on misses on the same frame.
 - Decide can describe a visual object and optionally its `container`.
-  SAM 3 searches the entire pinned image separately for each phrase.
+  SAM 3 searches for the object. Only a request with a container starts
+  Grounding DINO Tiny to locate that region. The two detectors receive
+  the same full pinned image through separate workers.
   An object `roi` can be a cell `[column,row]` or an inclusive rectangle
   `[left,top,right,bottom]`. Go filters by center after detection, without
   padding or cropping. Missing or malformed object ROIs are ignored.
@@ -484,8 +486,14 @@ the same selection. `--stage locate` previews only the VLM prompt.
   `~/.cache/windowsagent/realtime`). Use `--sam-python` with MLX,
   mlx-vlm SAM 3 support and Transformers on Apple Silicon. Set
   `--sam-model` to a local BF16 snapshot or install the pinned
-  mlx-community/sam3-bf16 snapshot in the local HF cache. Both interpreters
-  default to `python3`. No model downloads occur. Offline profile checks
+  mlx-community/sam3-bf16 snapshot in the local HF cache.
+- Use `--dino-python` with the [Tiny dependencies](../../tools/realtime_action/requirements-dino.txt)
+  and `--dino-model` with a local Grounding DINO Tiny snapshot. By default
+  the worker looks up `IDEA-Research/grounding-dino-tiny` revision
+  `a2bb814dd30d776dcf7e30523b00659f4f141c71` in the local HF cache.
+  It runs FP32 on Apple MPS with CPU fallback disabled. The journal records
+  `model` for the object and `containerModel` for the container.
+  All interpreters default to `python3`. No model downloads occur. Offline profile checks
   do not load detector dependencies.
 - Domain misses discard the proposal and pass the error to the next
   Decide. Worker and protocol failures end the episode. No tool is

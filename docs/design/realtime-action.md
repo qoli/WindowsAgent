@@ -205,8 +205,8 @@ per-stage prompts. Optional multiline prompts apply only to their own stage.
    Decide selects one enabled [locator](../../cmd/realtime-action/README.md#pointer-targets)
    per pointer target. Each drag endpoint is independent.
 3. **Locate** validates both requests before running either. By default
-   PP-OCR reads a label near an 8×8 ROI and SAM 3 finds visual objects
-   and optional containers on the full frame. Go filters object centers
+   PP-OCR reads a label near an 8×8 ROI. SAM 3 finds visual objects and
+   Grounding DINO Tiny finds optional containers on the same full frame. Go filters object centers
    by the optional grid ROI and container before resolving the requested spatial
    order and native center. Only explicitly enabled `locate-vlm` uses the
    `locate` inference profile and `task.locatePrompt` for normalized

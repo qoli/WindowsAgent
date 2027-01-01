@@ -14,10 +14,13 @@ import (
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
 
+const containerWorker = "grounding-dino-tiny"
+
 // Workers are owned by a single episode. Only trusted launcher flags choose
 // interpreters and artifacts. Frames leave the Harness process via stdin only.
 type Workers struct {
 	OCRPython, SAMPython, Bundle, Model, Root string
+	DINOPython, DINOModel                     string
 	Stderr                                    io.Writer
 	children                                  map[string]*child
 	seq                                       uint64
@@ -34,7 +37,10 @@ func (w *Workers) start(tool string) (*child, error) {
 		return c, nil
 	}
 	python, path := w.OCRPython, w.Bundle
-	if tool == Object {
+	switch tool {
+	case containerWorker:
+		python, path = w.DINOPython, w.DINOModel
+	case Object:
 		python, path = w.SAMPython, w.Model
 	}
 	if python == "" {
@@ -88,8 +94,25 @@ func (w *Workers) Detect(ctx context.Context, p *evidencereader.Sample, r Reques
 	if (r.Tool != Text && r.Tool != Object) || p.Width <= 0 || p.Height <= 0 || len(p.Pixels) != 4*p.Width*p.Height {
 		return Result{}, ErrProtocol
 	}
-	if r.Tool == Object {
-		r.ROI = nil
+	if r.Tool == Text {
+		return w.detectOne(ctx, p, r)
+	}
+	// Each backend sees the same full frame. Only Go interprets ROI and ordering.
+	result, err := w.detectOne(ctx, p, Request{Tool: Object, Object: r.Object})
+	if err != nil || r.Container == "" {
+		return result, err
+	}
+	region, err := w.detectOne(ctx, p, Request{Tool: containerWorker, Container: r.Container})
+	if err != nil {
+		return Result{}, err
+	}
+	result.Containers, result.ContainerModel = region.Boxes, region.Model
+	return result, nil
+}
+
+func (w *Workers) detectOne(ctx context.Context, p *evidencereader.Sample, r Request) (Result, error) {
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
 	}
 	c, err := w.start(r.Tool)
 	if err != nil {
@@ -123,7 +146,7 @@ func (w *Workers) Detect(ctx context.Context, p *evidencereader.Sample, r Reques
 	if strictjson.Validate(line) != nil || json.Unmarshal(line, &reply) != nil || reply.Seq != w.seq || reply.SHA != p.SHA256 || reply.Model == "" || reply.Boxes == nil || len(reply.Viewports) == 0 || reply.Viewports[0] != r.Viewport(p.Width, p.Height) {
 		return Result{}, ErrProtocol
 	}
-	if r.Container != "" && reply.Containers == nil {
+	if reply.Containers != nil || reply.ContainerModel != "" || (r.Tool != Text && reply.Miss != "") {
 		return Result{}, ErrProtocol
 	}
 	return reply.Result, nil

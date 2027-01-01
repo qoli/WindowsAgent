@@ -1,4 +1,4 @@
-"""Local inference only. One private stdin/stdout pipe per tool and episode."""
+"""Local inference only. One private stdin/stdout pipe per detector and episode."""
 
 import hashlib
 import json
@@ -68,22 +68,13 @@ class ObjectDetector:
 
     def detect(self, image, request, viewport):
         import mlx.core as mx
+        import numpy as np
 
         p = self.predictor
         pixels = mx.array(p.processor.preprocess_image(image)["pixel_values"])
         p._text_cache.clear()
-        result = dict(boxes=self._boxes(image, pixels, request["object"]),
-                      viewports=[[0, 0, image.width, image.height]])
-        if request.get("container"):
-            result["containers"] = self._boxes(image, pixels, request["container"])
-        return result
 
-    def _boxes(self, image, pixels, phrase):
-        import mlx.core as mx
-        import numpy as np
-
-        p = self.predictor
-        emb, mask = p._get_input_embeddings(phrase)
+        emb, mask = p._get_input_embeddings(request["object"])
         out = p.model.detect(pixels, inputs_embeds=emb, attention_mask=mask)
         scores = mx.sigmoid(out["pred_logits"].astype(mx.float32)).reshape(-1)
         scores *= mx.sigmoid(out["presence_logits"].astype(mx.float32)).reshape(-1)
@@ -98,14 +89,63 @@ class ObjectDetector:
                 continue
             bounds = rect.clip(0, 1) * ([image.width, image.height] * 2)
             boxes.append(dict(bounds=bounds.tolist(), score=float(score)))
-        return boxes
+        return dict(boxes=boxes, viewports=[[0, 0, image.width, image.height]])
+
+
+class ContainerDetector:
+    name = "Grounding-DINO-Tiny/fp32/mps"
+
+    def __init__(self, path):
+        os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = "0"
+        import torch
+        from transformers import AutoProcessor, GroundingDinoForObjectDetection
+
+        if not torch.backends.mps.is_available():
+            raise RuntimeError("DINO_MPS_REQUIRED")
+        if not path:
+            from huggingface_hub import snapshot_download
+            path = snapshot_download("IDEA-Research/grounding-dino-tiny", local_files_only=True,
+                                     revision="a2bb814dd30d776dcf7e30523b00659f4f141c71")
+        self.processor = AutoProcessor.from_pretrained(path, local_files_only=True, backend="pil")
+        self.model = GroundingDinoForObjectDetection.from_pretrained(
+            path, local_files_only=True, use_safetensors=True, dtype=torch.float32
+        ).eval().to("mps")
+
+    def detect(self, image, request, viewport):
+        import numpy as np
+        import torch
+
+        phrase = request["container"].strip().rstrip(".") + "."
+        with torch.inference_mode():
+            inputs = self.processor(images=image, text=phrase, return_tensors="pt")
+            # Single phrase, excluding the leading CLS and trailing period and SEP.
+            length = inputs.input_ids.shape[1]
+            out = self.model(**inputs.to("mps"))
+            logits = out.logits[0, :, 1:length-2].sigmoid().cpu().numpy()
+            coords = out.pred_boxes[0].cpu().numpy()
+        if not np.isfinite(coords).all() or not np.isfinite(logits).all():
+            raise ValueError("DINO_INVALID_DETECTIONS")
+        boxes = []
+        if logits.shape[1]:
+            scores = logits.max(axis=1)
+            center, half = coords[:, :2], coords[:, 2:] / 2
+            bounds = np.concatenate((center - half, center + half), axis=1).clip(0, 1)
+            for i in scores.argsort()[::-1]:
+                if scores[i] <= 0.30:
+                    break
+                rect = bounds[i] * ([image.width, image.height] * 2)
+                if rect[0] < rect[2] and rect[1] < rect[3]:
+                    boxes.append(dict(bounds=rect.tolist(), score=float(scores[i])))
+        return dict(boxes=boxes, viewports=[[0, 0, image.width, image.height]])
 
 
 def main(tool, path):
     os.environ["HF_HUB_OFFLINE"] = os.environ["TRANSFORMERS_OFFLINE"] = "1"
     output = sys.stdout
     sys.stdout = sys.stderr
-    detector = {"locate-text": TextDetector, "locate-object": ObjectDetector}[tool](path)
+    detectors = {"locate-text": TextDetector, "locate-object": ObjectDetector,
+                 "grounding-dino-tiny": ContainerDetector}
+    detector = detectors[tool](path)
     stream = sys.stdin.buffer
     while header := stream.readline():
         job = json.loads(header)

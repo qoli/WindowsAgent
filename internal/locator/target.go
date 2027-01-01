@@ -161,11 +161,12 @@ type Box struct {
 }
 
 type Result struct {
-	Containers []Box    `json:"containers,omitempty"`
-	Boxes      []Box    `json:"boxes"`
-	Miss       string   `json:"miss,omitempty"`
-	Model      string   `json:"model"`
-	Viewports  [][4]int `json:"viewports"`
+	ContainerModel string   `json:"containerModel,omitempty"`
+	Containers     []Box    `json:"containers,omitempty"`
+	Boxes          []Box    `json:"boxes"`
+	Miss           string   `json:"miss,omitempty"`
+	Model          string   `json:"model"`
+	Viewports      [][4]int `json:"viewports"`
 }
 
 type Miss string
