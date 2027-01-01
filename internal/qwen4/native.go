@@ -167,21 +167,6 @@ type generation struct {
 	onToken    func(int)
 }
 
-type decodeStartKey struct{}
-
-// WithDecodeStart signals the first generated token without exposing its contents.
-// This works independently of optional tracing and answer parsing.
-func WithDecodeStart(ctx context.Context, notify func()) context.Context {
-	return context.WithValue(ctx, decodeStartKey{}, notify)
-}
-
-// NotifyDecodeStart marks the prefill boundary for the request owner.
-func NotifyDecodeStart(ctx context.Context) {
-	if started, _ := ctx.Value(decodeStartKey{}).(func()); started != nil {
-		started()
-	}
-}
-
 func (n *Native) generate(ctx context.Context, r generation) ([]int, Metrics, error) {
 	if len(r.ids) == 0 || len(r.keys) == 0 || r.limit < 1 || r.limit > n.plan.identity.Context-len(r.ids)-contextReserve ||
 		r.pin < 0 || r.pin >= len(r.ids) || len(r.features) != len(n.features)*len(r.keys) || r.image != nil && len(r.keys) != 1 {
@@ -257,9 +242,6 @@ func (n *Native) generate(ctx context.Context, r generation) ([]int, Metrics, er
 
 		trace := thinkingStream{tokenizer: n.plan.tokenizer, emit: emit}
 		tokens, m, err = readResult(w.out, r.start, len(r.ids), r.limit, func(count, id int) {
-			if count == 1 {
-				NotifyDecodeStart(ctx)
-			}
 			if r.onToken != nil {
 				r.onToken(count)
 			}

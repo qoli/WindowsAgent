@@ -59,11 +59,9 @@ connection, starting a worker or issuing input.
   --strata-profile "$QWEN4_TEST_PROFILE"
 ```
 
-To allow cancellation during a long Metal prefill, select the private
-[two-layer worker profile](../../runtimes/qwen4-strata/README.md#interruptible-prefill)
-for both checks and execution. Check for `prefillLayers` in the runtime
-identity. The live worker must confirm the same group size at startup.
-The episode resamples before each inference and records per-branch frame identity.
+The episode selects the latest verified frame before each request and
+records its sequence. New frames replace the latest slot for the next
+request. They never interrupt prefill or decoding.
 
 For live operation, identify the foreground from a fresh WindowsAgent
 capture. Use the same signed-in PC for the trusted WindowsAgent origin and
@@ -221,10 +219,8 @@ are independent examples for that scope.
 - Both pointer and keyboard operations use one fresh pre-dispatch frame.
   Direct inputs use the foreground identity and need no Rule catalog.
   A held mouse button blocks that proposal and returns control to the model.
-  Pixel changes alone cannot veto a completed decision. A new frame can interrupt
-  prefill until the first generated token. Pixel changes during decoding
-  cannot discard the answer. STOP and binding revocation remain active. The watcher compares the full frame independently
-  of input permissions. `motionRegion` affects diagnostics only.
+  New pixels cannot veto a command. STOP and binding revocation remain
+  active. Legacy `motionRegion` is ignored.
   Explicit bounds exclude right and bottom edges. Never enter credentials or secrets.
   Keyboard input has no target pixel check. The foreground binding cannot
   guarantee focus within the application. A 60 ms click uses

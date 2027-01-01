@@ -191,7 +191,7 @@ and network variation. They measure read-only responses, with no game
 input or action completion time.
 
 Both replacement experiments used explicit `observe` requests through
-[`qwen4-runtime`](../../internal/qwen4/ipc.go). The [episode runner](../../internal/realtime/streaming.go)
-now monitors the Evidence slot during inference and cancels superseded
-requests through the same native STOP path. The measurements above
+[`qwen4-runtime`](../../internal/qwen4/ipc.go). The [episode runner](../../internal/realtime/session.go)
+samples the latest frame before each inference and lets the active request
+finish as new frames arrive. The measurements above
 exclude detection time and do not measure the episode scheduler.

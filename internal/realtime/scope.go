@@ -42,7 +42,7 @@ type Scope struct {
 	Operations     []Operation               `json:"operations,omitempty"`
 	FullScreen     bool                      `json:"fullScreen,omitempty"`
 	Region         *Rect                     `json:"region,omitempty"`
-	Motion         *Rect                     `json:"motionRegion,omitempty"`
+	Motion         *Rect                     `json:"motionRegion,omitempty"` // Legacy field, ignored.
 	Keyboard       *KeyboardScope            `json:"keyboard,omitempty"`
 	ModifiedClicks []windowsinput.ClickChord `json:"modifiedClicks,omitempty"`
 }
@@ -85,9 +85,6 @@ func (c Config) Validate() error {
 		return ErrScope
 	}
 	if (s.Region != nil || s.FullScreen) != slices.ContainsFunc(s.Operations, Operation.Pointer) || s.Region != nil && (s.FullScreen || !s.Region.valid()) {
-		return ErrScope
-	}
-	if s.Motion != nil && !s.Motion.valid() {
 		return ErrScope
 	}
 	return nil

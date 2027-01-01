@@ -280,8 +280,8 @@ func TestEpisodeAnimatedBackground(t *testing.T) {
 			t.Fatalf("keyboard=%v err=%v result=%+v", keyboard, err, e.result)
 		}
 		data, err := os.ReadFile(filepath.Join(e.log.root, "events.jsonl"))
-		if err != nil || !strings.Contains(string(data), `"sceneDrift":{"global":true,"tile":false}`) {
-			t.Fatal("missing background diagnostics", err)
+		if err != nil || strings.Contains(string(data), `"sceneDrift"`) || strings.Contains(string(data), `"digestChanged"`) {
+			t.Fatal("unexpected pixel comparison", err)
 		}
 	}
 }
@@ -612,7 +612,7 @@ func (m interruptedAsk) Ask(ctx context.Context, prompt string, limit int) (qwen
 	return m.fakeLive.Ask(ctx, prompt, limit)
 }
 
-func TestPrefillRetryPreservesActualFeedback(t *testing.T) {
+func TestBindingRetryPreservesActualFeedback(t *testing.T) {
 	e, f, h := liveEpisodeFixture(t, "CLICK missing coordinates", "HANDOFF")
 	e.stream = interruptedAsk{f}
 	e.session.stream = e.stream

@@ -82,7 +82,7 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 	if err := e.check(ctx); err != nil {
 		return err
 	}
-	// Each request independently watches its visual evidence.
+	// Only parsed decisions count toward an explicit decision limit.
 	switch stage {
 	case Inspect, Zoom, Baseline:
 		return nil
@@ -155,10 +155,9 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	if err = compareBinding(g, fresh); err != nil {
 		return err
 	}
-	if err = e.log.Record("guard", map[string]any{"proposal": t.ID, "frame": reference(fresh.Header), "ageMs": fresh.Age().Milliseconds(), "digestChanged": g.SHA256 != fresh.SHA256}); err != nil {
+	if err = e.log.Record("guard", map[string]any{"proposal": t.ID, "frame": reference(fresh.Header), "ageMs": fresh.Age().Milliseconds()}); err != nil {
 		return err
 	}
-	drift := sceneDiagnostics(t.Sample, fresh, scope.Motion)
 	if err = e.log.picture(fresh.Header, false); err != nil {
 		return err
 	}
@@ -169,7 +168,7 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	if err != nil {
 		return err
 	}
-	if err = e.log.Record("input.prepared", map[string]any{"call": prepared, "preflight": fresh.Header, "sceneDrift": drift}); err != nil {
+	if err = e.log.Record("input.prepared", map[string]any{"call": prepared, "preflight": fresh.Header}); err != nil {
 		return err
 	}
 
@@ -333,7 +332,7 @@ func (e *episode) run(ctx context.Context) error {
 		}
 		if err == ErrSuperseded || err == qwen4.ErrChanged {
 			e.result.Discarded++
-			// A replaced frame or interrupted prefill produced no command.
+			// A revoked binding can end a request before it produces a command.
 			// Preserve the last real receipt or parser error across that retry.
 			if t.Op.input() {
 				e.session.feedback = "Screen binding changed. Previous proposal not sent."

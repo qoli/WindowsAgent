@@ -25,9 +25,9 @@ func TestScopeRejectsAmbiguousGrants(t *testing.T) {
 	if err := full.Validate(); err != nil || !full.Scope.permit(Click, Point{0, 0}, 1000, 500) {
 		t.Fatal("explicit whole-screen grant rejected", err)
 	}
-	full.Scope.Motion = &Rect{0, 0, 100, 100}
+	full.Scope.Motion = &Rect{-1, 0, 100, 100}
 	if full.Validate() != nil {
-		t.Fatal("diagnostics blocked input")
+		t.Fatal("legacy motionRegion blocked input")
 	}
 	full.Scope.FullScreen = false
 	if full.Validate() != ErrScope || full.Scope.permit(Click, Point{0, 0}, 1000, 500) {
@@ -38,7 +38,7 @@ func TestScopeRejectsAmbiguousGrants(t *testing.T) {
 		func(c *Config) { c.Limits.Seconds = -1 }, func(c *Config) { c.Limits.Actions = -1 },
 		func(c *Config) { c.Limits.Actions = 0 }, func(c *Config) { c.Scope.Operations = nil },
 		func(c *Config) { c.Scope.Operations = []Operation{Done} }, func(c *Config) { c.Scope.Operations = []Operation{Click, Click} },
-		func(c *Config) { c.Scope.Region = nil }, func(c *Config) { c.Scope.Motion.Left = -1 },
+		func(c *Config) { c.Scope.Region = nil },
 		func(c *Config) { c.Limits.Decisions = -1 }, func(c *Config) { c.Limits.MaxAgeMS = -1 },
 	} {
 		c := fixtureConfig()
@@ -84,40 +84,11 @@ func TestBindingsObserveScreenAcrossProcesses(t *testing.T) {
 	}
 }
 
-func TestNativeDrift(t *testing.T) {
+func TestRevokedBindingWithIdenticalPixels(t *testing.T) {
 	binding := make(chan struct{})
 	a, b := fixtureSample(1, 1, binding), fixtureSample(2, 1, binding)
 	a.Pixels = make([]byte, 4*a.Width*a.Height)
 	b.Pixels = make([]byte, len(a.Pixels))
-	b.SHA256 = strings.Repeat("b", 64)
-	motion := &Rect{0, 0, 90, 90}
-
-	paint := func(s *evidencereader.Sample, x, y, w, h int, d byte) {
-		for j := y; j < y+h; j++ {
-			for i := x; i < x+w; i++ {
-				s.Pixels[4*((s.Height-1-j)*s.Width+i)] = d
-			}
-		}
-	}
-	paint(b, 15, 15, 3, 3, 61)
-	if !sceneDiagnostics(a, b, nil).Tile || sceneDiagnostics(a, b, motion).Tile {
-		t.Fatal("glyph spanning four tile corners or motion exemption")
-	}
-	paint(b, 200, 200, 1, 1, 1)
-	if !sceneDiagnostics(a, b, motion).Tile {
-		t.Fatal("exempted motion outside declared rectangle")
-	}
-	clear(b.Pixels)
-	paint(b, 10, 10, 80, 80, 20)
-	if !sceneDiagnostics(a, b, motion).Global {
-		t.Fatal("global change exempted")
-	}
-	clear(b.Pixels)
-	paint(b, 31, 31, 2, 4, 255)
-	if sceneDiagnostics(a, b, nil).Tile {
-		t.Fatal("sub-threshold glyph")
-	}
-	b.SHA256 = a.SHA256
 	close(binding)
 	if compareBinding(a, b) != ErrSuperseded {
 		t.Fatal("revoked binding survived identical pixels")

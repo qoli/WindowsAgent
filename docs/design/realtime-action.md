@@ -51,11 +51,10 @@ Frame freshness, the foreground binding, explicit user constraints and
 tool protocol errors are transport facts. Report them without advice.
 
 Astra supplies one guide. Qwen4 owns the loop. At every inference boundary
-sample the latest verified frame. A frame
-is immutable for one request. Cancel obsolete prefill, drain it, and use
-the latest frame for the replacement. Once the worker emits a token,
-pixel changes alone never cancel decoding or discard the completed answer.
-Preserve receipts, the objective and the guide. Advancing sequence numbers alone do not cancel inference.
+sample the latest verified frame. Pin it for the entire request.
+The producer keeps replacing the latest slot during prefill and decoding.
+New pixels never interrupt inference or invalidate a decision. Preserve
+receipts, the objective and the guide across foreground transitions.
 
 Qwen4 may act, wait, finish or hand off. No fixed
 READ or application-specific planner intervenes. Tell it what was actually
@@ -67,8 +66,8 @@ Test the production episode path with these independent oracles:
 
 | Stimulus | Required evidence |
 |---|---|
-| Replace A by B during prefill in the same foreground | Cancel A before natural completion, drain, answer B, zero writes from A |
-| Same pixels at a higher sequence or sub-threshold motion | Make progress and use the newest published image for the next request |
+| Replace A by B during prefill in the same foreground | Finish A exactly once, honor its command, use the newest eligible frame on the next request |
+| Same pixels at a higher sequence or continuous animation | Make progress and use the newest published image for the next request |
 | Change pixels after a decision without changing foreground or display | Preserve the command and observe the effect on the next frame |
 | Loading completes while handing off | Honor HANDOFF and let Astra check the fresh screen |
 | Return a disabled command | Discard the answer without extra tool inference or input, then decide on the latest full frame |
@@ -111,12 +110,9 @@ An answer is evidence for the episode runner. It grants no input authority.
 The [Go stream](../../internal/qwen4/stream.go) separates the Evidence
 pull loop from the decision owner. Each inference request uses an immutable observation.
 Before every request the episode samples the latest slot. It rebinds a
-new publication and records the source sequence on each branch. The
-[watcher](../../internal/realtime/streaming.go) observes publications
-during inference. A changed visual basis can interrupt prefill until the first token. Native STOP drains the old generation before a replacement.
-The [interruptible Metal worker](../../runtimes/qwen4-strata/README.md#interruptible-prefill)
-checks between groups of layers during prefill. This is cancellation
-and restart, without injecting pixels into ongoing generation.
+new publication and records the source sequence on each branch.
+The [session](../../internal/realtime/session.go) calls the worker directly.
+STOP and binding revocation remain independent of frame publication.
 
 With `--reuse-identical`, a later verified frame can reuse the last image's
 features and image-only prefix if the complete native digest, geometry,
@@ -172,8 +168,7 @@ conversation. See the [native replay scenarios](../../runtimes/qwen4-vision/READ
 
 The producer continues to pull frames during inference and input.
 The [episode loop](../../internal/realtime/episode.go) samples the stream again before
-each call. The original evidence remains a comparison reference across
-dependent calls. A superseded question returns control to Qwen4.
+each call. A revoked foreground binding requires a new observation.
 A parsed decision
 spends one decision even if the proposal is later discarded or vetoed.
 A rebind before Decide only spends elapsed time. The episode deadline
@@ -185,9 +180,6 @@ paths use one post-preflight capture. Evidence enforces acquisition freshness.
 A foreground change invalidates pending input even if the original window
 returns. The next turn retains the task and receipt history.
 
-The [pixel comparison](../../internal/realtime/drift.go) is a heuristic.
-Live inference monitors the full frame for scene and tile changes,
-independent of input grants and diagnostic motion regions.
 After inference, only input dispatch needs a fresh guard. Neither terminal command waits for another frame.
 A stable region cannot establish identity or keyboard focus.
 
@@ -227,7 +219,7 @@ enabled, an omitted scope covers the visible desktop. Pixel bounds cannot
 guarantee object protection or a once-only semantic operation. Report any
 required capability gap before issuing an interactive guide.
 
-The [Go tests](../../internal/realtime) cover authorization, drift,
+The [Go tests](../../internal/realtime) cover authorization, continuous frame replacement,
 cancellation, transitions and invocation failures. The
 [native episode test](../../internal/evidencehttp/qwen4_episode_test.go)
 exercises the production model and reverse mTLS on archived panels with

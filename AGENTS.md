@@ -24,7 +24,9 @@ Go provides tools, streaming and the inference loop. Qwen4 owns every GUI
 decision, including mistakes, correction, waiting and completion. Keep the
 Guideline as model input. Never compile its strategy into runtime limits,
 inject advice into receipts, or reject a valid authorized action because
-it appears wrong. Preserve latest-frame replacement and interruptible prefill.
+it appears wrong. Sample the latest frame before each inference. During prefill
+and decoding, new images only update the latest slot for the next request.
+Never use pixel changes to cancel, restart or veto model work.
 
 When writing, revising, reviewing or testing a Realtime Action execution
 guide, including before a live episode, use

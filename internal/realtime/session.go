@@ -94,7 +94,6 @@ type TokenBudget struct {
 }
 
 type Turn struct {
-	origin            *evidencereader.Sample
 	BeforeDrag        *dragBaseline `json:"beforeDrag,omitempty"`
 	Grid              *gridView     `json:"grid,omitempty"`
 	InspectionSkipped string        `json:"inspectionSkipped,omitempty"`
@@ -229,20 +228,13 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			if err != nil {
 				return "", err
 			}
-			if len(t.Branches) > 0 {
-				if err = s.basis(&t, nil).check(next); err != nil {
-					return "", err
-				}
-			} else if next.Invalid != p.Invalid {
+			if next.Invalid != p.Invalid {
 				return "", ErrSuperseded
 			}
 			if err = s.pin(next); err != nil {
 				return "", err
 			}
 			p, t.Sample, t.Frame, handle = next, next, s.previous, ""
-		}
-		if t.origin == nil {
-			t.origin = p
 		}
 		cold := handle == ""
 
@@ -261,7 +253,15 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			}
 		}
 		work, trace := s.thinkingContext(ctx, t.ID, stage, len(t.Budgets))
-		res, e := s.infer(work, s.basis(&t, region), region, prompt, qwen4.RemainingContext)
+		// Pin one frame for the entire request. The producer keeps replacing
+		// the latest slot independently. Ask handles STOP and binding loss.
+		var res qwen4.Result
+		var e error
+		if region == nil {
+			res, e = s.stream.Ask(work, prompt, qwen4.RemainingContext)
+		} else {
+			res, e = s.stream.AskRegion(work, *region, prompt, qwen4.RemainingContext)
+		}
 		if trace.err != nil {
 			return "", trace.err
 		}
@@ -269,14 +269,6 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if s.journal != nil {
 			if err := s.journal.picture(p.Header, false); err != nil {
 				return "", err
-			}
-		}
-		if e == ErrSuperseded && s.journal != nil {
-			newer, _, _ := s.stream.Snapshot()
-			if newer != nil {
-				if err := s.journal.Record("inference.superseded", map[string]any{"id": t.ID, "stage": stage, "from": t.Frame, "latest": reference(newer.Header)}); err != nil {
-					return "", err
-				}
 			}
 		}
 		budget := TokenBudget{Prompt: prompt, Stage: stage, Truncated: e == qwen4.ErrLimit, ElapsedMS: res.ElapsedMS}
@@ -649,9 +641,7 @@ func (s *Session) Verify(ctx context.Context, id string) (qwen4.Result, error) {
 	default:
 	}
 	proofCtx, trace := s.thinkingContext(ctx, id, Proof, 0)
-	r, err := s.watch(proofCtx, s.basis(&done, nil), func(work context.Context) (qwen4.Result, error) {
-		return s.stream.Verify(work, s.task.Condition, qwen4.RemainingContext)
-	})
+	r, err := s.stream.Verify(proofCtx, s.task.Condition, qwen4.RemainingContext)
 	if trace.err != nil {
 		return qwen4.Result{}, trace.err
 	}
