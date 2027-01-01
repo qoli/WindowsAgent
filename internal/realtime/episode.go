@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/qoli/WindowsAgent/internal/evidencepull"
 	"github.com/qoli/WindowsAgent/internal/evidencereader"
 	"github.com/qoli/WindowsAgent/internal/qwen4"
 )
@@ -48,16 +47,11 @@ type liveStream interface {
 	Refresh(context.Context, uint64) (*evidencereader.Sample, error)
 }
 
-type host interface {
-	Preflight(context.Context, evidencepull.Header, Operation) error
-	Dispatch(context.Context, evidencepull.Header, Call, func(Submission) error) (Receipt, error)
-}
-
 type episode struct {
 	config  Config
 	session *Session
 	stream  liveStream
-	host    host
+	host    Input
 	log     *Journal
 	result  *Assessment
 }

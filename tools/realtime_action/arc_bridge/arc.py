@@ -1,0 +1,308 @@
+"""Capture one existing Arc tab and play native CSS pointer gestures via CDP."""
+
+import base64
+import io
+import itertools
+import json
+import math
+import secrets
+import time
+import urllib.request
+from urllib.parse import urlparse
+
+from PIL import Image
+from websockets.sync.client import connect
+
+
+def check(ok, msg):
+    if not ok:
+        raise RuntimeError(msg)
+
+
+TARGET_URL = "https://winxp.si/"
+POINTER_OPS = ["CLICK", "MOVE", "DRAG"]
+
+
+def tab_url(url):
+    return url == TARGET_URL
+
+
+def address(target):
+    with urllib.request.urlopen("http://localhost:9222/json/list", timeout=3) as res:
+        entries = json.load(res)
+    t = next(
+        x
+        for x in entries
+        if x.get("id") == target and x["type"] == "page" and tab_url(x["url"])
+    )
+    ws = t["webSocketDebuggerUrl"]
+    u = urlparse(ws)
+    check(
+        u.scheme == "ws"
+        and u.hostname in ("localhost", "127.0.0.1", "::1")
+        and u.port == 9222
+        and u.path == "/devtools/page/" + target,
+        "unexpected CDP endpoint",
+    )
+    return ws
+
+
+# Passive diagnostic only. Do not use the event stream to gate, retry, or
+# infer success of a dispatch. A canceled pointerdown can suppress MouseEvents.
+EVENT_TAP = r"""target => {
+    const stop = new AbortController();
+    const options = {capture:true, passive:true, signal:stop.signal};
+    // The longest drag has 125 movement samples plus button and capture events.
+    let active = false, mouse = [], pointers = [], dropped = 0;
+    const reset = () => {mouse = []; pointers = []; dropped = 0};
+    for (const type of ["mousemove", "mousedown", "mouseup", "click"]) {
+        target.addEventListener(type, e => {
+            if (!active) return;
+            if (mouse.length >= 160) {dropped++; return}
+            mouse.push([e.type, e.clientX, e.clientY, e.buttons, e.isTrusted]);
+        }, options);
+    }
+    for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel",
+                        "gotpointercapture", "lostpointercapture"]) {
+        target.addEventListener(type, e => {
+            if (!active) return;
+            if (pointers.length >= 160) {dropped++; return}
+            // Read defaultPrevented at drain time, after target handlers ran.
+            pointers.push(e);
+        }, options);
+    }
+    return {
+        begin() {reset(); active = true; return true},
+        finish() {
+            active = false;
+            const pointerEvents = pointers.map(e => ({
+                type:e.type, x:e.clientX, y:e.clientY, buttons:e.buttons,
+                pointerId:e.pointerId, pointerType:e.pointerType,
+                trusted:e.isTrusted, defaultPrevented:e.defaultPrevented, timeMs:e.timeStamp
+            }));
+            const trace = {events:mouse, pointerEvents, droppedEvents:dropped};
+            reset();
+            return trace;
+        },
+        close() {active = false; stop.abort(); reset(); return true}
+    };
+}"""
+
+
+class Page:
+    def __init__(self, stack, addr):
+        self.ws = stack.enter_context(
+            connect(
+                addr,
+                compression=None,
+                max_size=64 << 20,
+                open_timeout=4,
+                close_timeout=1,
+            )
+        )
+        self.ids = itertools.count(1)
+        self.changed = False
+        self.call("Page.enable")
+        self.binding = self.current()
+        self.w, self.h, self.ratio = self.binding[-3:]
+
+    def call(self, method, **params):
+        i = next(self.ids)
+        self.ws.send(json.dumps(dict(id=i, method=method, params=params)))
+        while True:
+            v = json.loads(self.ws.recv(timeout=5))
+            if v.get("method") in (
+                "Page.frameNavigated",
+                "Page.navigatedWithinDocument",
+                "Inspector.detached",
+                "Inspector.targetCrashed",
+            ):
+                if (
+                    v["method"] != "Page.frameNavigated"
+                    or "parentId" not in v["params"]["frame"]
+                ):
+                    self.changed = True
+            if v.get("id") == i:
+                check("error" not in v, str(v.get("error")))
+                return v["result"]
+
+    def js(self, expr, **args):
+        v = self.call("Runtime.evaluate", expression=expr, returnByValue=True, **args)
+        check("exceptionDetails" not in v, "page diagnostic unavailable")
+        return v["result"]["value"]
+
+    def current(self):
+        f = self.call("Page.getFrameTree")["frameTree"]["frame"]
+        v = self.call("Page.getLayoutMetrics")["cssVisualViewport"]
+        check(
+            tab_url(f["url"]) and f["securityOrigin"] == "https://winxp.si",
+            "tab identity changed",
+        )
+        check(
+            v["scale"] == 1 and not v["offsetX"] and not v["offsetY"],
+            "unexpected visual offset",
+        )
+        return (
+            f["id"],
+            f["loaderId"],
+            f["url"],
+            int(v["clientWidth"]),
+            int(v["clientHeight"]),
+            self.js("window.devicePixelRatio"),
+        )
+
+    def guard(self):
+        check(
+            self.current() == self.binding and not self.changed,
+            "Arc document or geometry changed",
+        )
+
+    def frame(self, *, encode_png=True):
+        self.guard()
+        start = time.time_ns()
+        # Supplying clip (even for the full viewport) lets Chromium resize the
+        # live render view. Capture the current surface, then resample locally.
+        result = self.call(
+            "Page.captureScreenshot",
+            format="png",
+            fromSurface=True,
+            optimizeForSpeed=True,
+            captureBeyondViewport=False,
+        )
+        self.guard()
+        data = base64.b64decode(result["data"], validate=True)
+        check(data.startswith(b"\x89PNG\r\n\x1a\n"), "empty or invalid viewport PNG")
+        css = (self.w, self.h)
+        check(self.ratio > 0 and min(css) > 0, "invalid viewport geometry")
+        with Image.open(io.BytesIO(data)) as image:
+            # Fractional device scales can round a CSS edge by less than a pixel.
+            check(
+                all(
+                    abs(actual - edge * self.ratio) < 1
+                    for actual, edge in zip(image.size, css)
+                ),
+                f"unexpected surface {image.size} for viewport {css} at DPR {self.ratio}",
+            )
+            out = image if image.mode == "RGB" else image.convert("RGB")
+            if image.size != css:
+                factor = int(self.ratio)
+                if factor == self.ratio and factor > 1:
+                    out = out.reduce(factor)
+                else:
+                    out = out.resize(css, Image.Resampling.BOX)
+                if encode_png:
+                    buf = io.BytesIO()
+                    out.save(buf, format="PNG", compress_level=1)
+                    data = buf.getvalue()
+            check(out.size == css, "capture is not 1:1 with viewport")
+            body = out.tobytes("raw", "BGRX", 0, -1)
+        return start, data if encode_png else None, body
+
+    def event_tap(self):
+        self.realm = self.call(
+            "Page.createIsolatedWorld",
+            frameId=self.binding[0],
+            worldName="arc-proof-" + secrets.token_hex(6),
+        )["executionContextId"]
+        self.js(
+            "globalThis.tap=(" + EVENT_TAP + ")(globalThis);true", contextId=self.realm
+        )
+
+    def point(self, p):
+        check(isinstance(p, list) and len(p) == 2, "missing native point")
+        x, y = p
+        check(
+            type(x) is int and type(y) is int and 0 <= x < self.w and 0 <= y < self.h,
+            "invalid native point",
+        )
+        return x, y
+
+    def validate(self, c):
+        check(c["op"] in POINTER_OPS, "unsupported operation")
+        self.guard()
+        if c["type"] == "preflight":
+            return
+        check(c["type"] == "dispatch", "invalid request")
+        self.point(c.get("from"))
+        if c["op"] == "DRAG":
+            self.point(c.get("to"))
+            duration = c.get("durationMs")
+            check(
+                type(duration) is int and 32 <= duration <= 2000,
+                "invalid DRAG durationMs",
+            )
+            check(c.get("motion") in ("linear", "spring"), "unsupported motion")
+        else:
+            check(
+                not {"durationMs", "to", "motion"}.intersection(c),
+                "durationMs and path apply only to DRAG",
+            )
+
+    def project(self, c, check_active):
+        """Play one validated dispatch. Events are recorded for diagnostics only."""
+        check(c["type"] == "dispatch", "not a dispatch")
+        self.validate(c)
+        x, y = c["from"]
+        self.js("tap.begin()", contextId=self.realm)
+        dispatch = "Input.dispatchMouseEvent"
+        check_active()
+        self.call(dispatch, type="mouseMoved", x=x, y=y, buttons=0)
+        if c["op"] in ("CLICK", "DRAG"):
+            px, py = x, y
+            self.guard()
+            check_active()
+            try:
+                self.call(
+                    dispatch,
+                    type="mousePressed",
+                    x=x,
+                    y=y,
+                    button="left",
+                    buttons=1,
+                    clickCount=1,
+                )
+                if c["op"] == "DRAG":
+                    tx, ty = c["to"]
+                    duration = c["durationMs"]
+                    steps = duration // 16
+                    seconds = duration / 1000
+                    start = time.monotonic()
+                    i = 0
+                    while i < steps:
+                        i += 1
+                        time.sleep(
+                            max(0, start + seconds * i / steps - time.monotonic())
+                        )
+                        check_active()
+                        check(not self.changed, "document changed during drag")
+                        # Skip stale samples when CDP stalls. Never send a catch-up burst.
+                        i = min(
+                            steps,
+                            max(i, int((time.monotonic() - start) * steps / seconds)),
+                        )
+                        f = i / steps
+                        if c["motion"] == "spring" and i < steps:
+                            u = 5.83392170191739 * f
+                            f = (1 - (1 + u) * math.exp(-u)) / 0.98
+                        px, py = round(x + (tx - x) * f), round(y + (ty - y) * f)
+                        self.call(
+                            dispatch,
+                            type="mouseMoved",
+                            x=px,
+                            y=py,
+                            button="left",
+                            buttons=1,
+                        )
+                    time.sleep(0.016)
+            finally:
+                self.call(
+                    dispatch,
+                    type="mouseReleased",
+                    x=px,
+                    y=py,
+                    button="left",
+                    buttons=0,
+                    clickCount=1,
+                )
+        self.guard()
+        return self.js("tap.finish()", contextId=self.realm)

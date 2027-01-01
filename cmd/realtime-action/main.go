@@ -1,5 +1,5 @@
 // realtime-action runs one bounded, locally supervised model episode.
-// It attaches to a recording. It has no recorder credentials or start API.
+// It attaches to an existing recording or an explicit local device.
 package main
 
 import (
@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
+	"github.com/qoli/WindowsAgent/internal/devicesocket"
 	"github.com/qoli/WindowsAgent/internal/evidencereader"
 	"github.com/qoli/WindowsAgent/internal/journalstore"
 	"github.com/qoli/WindowsAgent/internal/realtime"
@@ -132,11 +133,12 @@ func run() (retErr error) {
 		return nil
 	})
 	dir := flag.String("out", "", "new link to the permanent private journal outside the checkout")
+	socket := flag.String("device-socket", "", "absolute Unix socket of an independent local device (instead of Windows Evidence and input)")
 	origin := flag.String("origin", "", "trusted WindowsAgent origin without trailing slash")
 	profile := flag.String("pull-config", "", "absolute Evidence reader TLS profile")
 	runID := flag.String("run-id", "", "existing Evidence run identifier")
 	reuse := flag.Bool("reuse-identical", true, "share identical Stability encodes and reuse the last verified image in the same epoch (local Qwen4 only)")
-	fps := flag.Int("fps", 15, "requested Evidence rate, 1 to 30")
+	fps := flag.Int("fps", 15, "requested frame rate, 1 to 30")
 	check := flag.Bool("check", false, "validate the task and inference profile without credentials, network or workers")
 	flag.Parse()
 	if flag.NArg() != 0 {
@@ -169,9 +171,18 @@ func run() (retErr error) {
 	if !explicitReuse {
 		*reuse = localOnly(p.Identity().API, realtime.ToolIdentities(p))
 	}
+	if *socket != "" && (!filepath.IsAbs(*socket) || *origin != "" || *profile != "" || *runID != "") {
+		return errors.New("--device-socket requires an absolute path and excludes --origin, --pull-config and --run-id")
+	}
 	out := json.NewEncoder(os.Stdout)
 	if *check {
 		checked := map[string]any{"event": "checked", "maxTokens": realtime.OutputLimit(p), "protocol": realtime.Protocol, "runtime": p.Identity(), "input": *input, "reuseIdentical": *reuse}
+		if *socket != "" {
+			checked["frameProtocol"] = devicesocket.FrameProtocol
+			if *input {
+				checked["inputProtocol"] = devicesocket.InputProtocol
+			}
+		}
 		name, task, err := options.Resolve()
 		if err != nil {
 			return err
@@ -189,12 +200,21 @@ func run() (retErr error) {
 		}
 		return out.Encode(checked)
 	}
-	if *runID == "" || (*input && *origin == "") || *fps < 1 || *fps > 30 {
+	if *fps < 1 || *fps > 30 {
 		return realtime.ErrTask
 	}
-	peer, err := evidencereader.LoadProfile(*profile)
-	if err != nil {
-		return err
+	var device realtime.Device
+	if *socket != "" {
+		device = devicesocket.Device{Path: *socket}
+	} else {
+		if *runID == "" || (*input && *origin == "") {
+			return realtime.ErrTask
+		}
+		peer, err := evidencereader.LoadProfile(*profile)
+		if err != nil {
+			return err
+		}
+		device = realtime.WindowsDevice{Peer: peer, Origin: *origin}
 	}
 	journal, err := realtime.NewTaskJournal(*dir, options)
 	if err != nil {
@@ -209,11 +229,19 @@ func run() (retErr error) {
 	defer stop()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	rt := realtime.Runtime{EpisodePath: *file, Plan: p, ReuseIdentical: *reuse, Peer: peer, RunID: *runID, FPS: *fps, Origin: *origin, Stderr: os.Stderr, Listening: func() {
-		if err := out.Encode(map[string]any{"event": "listening", "journalId": journal.ID(), "journalTask": journal.Task(), "protocol": realtime.Protocol}); err != nil {
-			cancel()
-		}
-	}}
+	sessionID := *runID
+	if *socket != "" {
+		sessionID = journal.ID()
+	}
+	rt := realtime.Runtime{
+		EpisodePath: *file, Plan: p, ReuseIdentical: *reuse, Device: device,
+		RunID: sessionID, FPS: *fps, Stderr: os.Stderr,
+		Listening: func() {
+			if err := out.Encode(map[string]any{"event": "listening", "journalId": journal.ID(), "journalTask": journal.Task(), "protocol": realtime.Protocol}); err != nil {
+				cancel()
+			}
+		},
+	}
 	a, err := realtime.Run(ctx, c, rt, journal)
 	if outputErr := out.Encode(map[string]any{"event": "result", "journalId": journal.ID(), "journalTask": journal.Task(), "end": a.End, "accepted": a.Accepted, "decisions": a.Decisions, "inputs": a.Inputs, "receipts": a.Receipts, "elapsedMs": a.ElapsedMS, "tokenBudget": a.TokenBudget, "tokenBudgetByStage": a.ByStage}); outputErr != nil {
 		return errors.Join(err, outputErr)

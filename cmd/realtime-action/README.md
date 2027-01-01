@@ -5,7 +5,8 @@
 Local Qwen4 Streaming is the default. A trusted launcher may explicitly
 select a remote API for the whole episode. The selected model reads the unmarked screen, proposes operations, chooses points,
 checks their effects and judges the final condition. The Windows service
-continues to own capture, foreground checks and literal input.
+owns Windows capture and literal input. A [local device](device-protocol.md)
+can provide frames and pointer input over a Unix socket independently of Windows.
 
 ## Prepare
 
@@ -346,7 +347,21 @@ After delivery all four captures must begin after the receipt. The journal
 stores the four ordered references in `turn.stabilityFrames` and each
 distinct image under `pixels/`. Identical pixels can have different sequences.
 
-For live operation, identify the foreground from a fresh WindowsAgent
+### Independent local device
+
+Use `--device-socket /absolute/private/path` instead of `--pull-config`,
+`--run-id` and `--origin`. These modes are mutually exclusive. The device
+must already be listening for a live run. The same binary, `--config`,
+`--episode`, journal options and `--enable-input` apply. An offline
+`--check` reports the requested protocol versions without connecting.
+See the [wire contract](device-protocol.md) and the
+[standalone Arc example](../../tools/realtime_action/arc_bridge/README.md).
+The default local-device grant covers only negotiated operations. Explicit
+unsupported scopes fail before inference or input.
+
+### Windows Evidence
+
+For live Windows operation, identify the foreground from a fresh WindowsAgent
 capture. Use the same signed-in PC for the trusted WindowsAgent origin and
 the [Evidence pull v1 recording](../../docs/design/evidence-pull-transport.md).
 The origin has no path or trailing slash. Direct input and inventory use
@@ -430,7 +445,7 @@ the screen-wide scope and remove that field before using them. New display geome
 Explicit rectangles still refer to physical pixels within the current frame.
 
 Without `--enable-input` an omitted scope is read-only and needs no input
-origin. **With `--enable-input`, omitting scope enables all existing direct
+origin. **On Windows with `--enable-input`, omitting scope enables all existing direct
 keyboard and pointer operations across the visible desktop.** Use this only
 when that scope matches the authorized task. A mistaken model action can
 affect any foreground window. The guide describes intent and cannot enforce

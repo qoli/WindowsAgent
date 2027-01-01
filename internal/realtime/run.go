@@ -20,16 +20,14 @@ const Protocol = "windowsagent-realtime-episode-v1"
 // InferencePlan is resolved once by the trusted launcher, never by an episode.
 type InferencePlan = qwen4.EnginePlan
 
-// Runtime binds an existing recorder run to a private inference plan,
-// which may select different workers per tool. The Harness gets no owner credentials.
+// Runtime binds one explicit device to a private inference plan.
 type Runtime struct {
 	EpisodePath    string
 	Plan           InferencePlan
-	Peer           *evidencereader.Peer
+	Device         Device
 	ReuseIdentical bool
 	RunID          string
 	FPS            int
-	Origin         string
 	Listening      func()
 	Stderr         io.Writer
 }
@@ -68,7 +66,7 @@ func Run(ctx context.Context, cfg Config, rt Runtime, j *Journal) (Assessment, e
 	if err := cfg.Validate(); err != nil {
 		return a, err
 	}
-	if rt.Plan == nil || rt.Peer == nil || rt.RunID == "" || !videocapture.ValidFPS(rt.FPS) || j == nil {
+	if rt.Plan == nil || rt.Device == nil || rt.RunID == "" || !videocapture.ValidFPS(rt.FPS) || j == nil {
 		return a, ErrTask
 	}
 	if cfg.Limits.MaxAgeMS == 0 {
@@ -109,15 +107,7 @@ func Run(ctx context.Context, cfg Config, rt Runtime, j *Journal) (Assessment, e
 }
 
 func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessment) (retErr error) {
-	var w *Windows
 	var err error
-	if cfg.Limits.Actions > 0 {
-		w, err = NewWindows(rt.Origin, j.Record)
-		if err != nil {
-			return err
-		}
-		defer w.Close()
-	}
 	manifest := map[string]any{"protocol": Protocol, "toolProtocol": ToolProtocol, "runtime": rt.Plan.Identity(), "runId": rt.RunID, "fps": rt.FPS, "reuseIdentical": rt.ReuseIdentical, "configuration": cfg, "start": time.Now().UTC(), "guideSha256": fmt.Sprintf("%x", sha256.Sum256([]byte(cfg.Task.Guide)))}
 	// Configuration is the immutable snapshot. Never reopen the source on replay.
 	manifest["journalId"] = j.ID()
@@ -145,29 +135,45 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 	if err = j.Record("ready", map[string]any{"startupMs": a.StartupMS}); err != nil {
 		return err
 	}
-	r, err := rt.Peer.Attach(ctx, rt.RunID, rt.FPS, rt.Listening)
+	device, err := rt.Device.Attach(ctx, DeviceRequest{
+		RunID: rt.RunID, FPS: rt.FPS, Input: cfg.Limits.Actions > 0,
+		Listening: rt.Listening, Record: j.Record,
+	})
 	if err != nil {
 		return err
+	}
+	if device == nil {
+		return ErrBinding
 	}
 	defer func() {
 		end, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		if err := r.Close(end); err != nil {
+		if err := device.Close(end); err != nil {
 			retErr = errors.Join(retErr, err)
 			return
 		}
-		if err := j.Record("detached", r.Lease().ReaderID); err != nil {
+		if err := j.Record("detached", device.ReaderID); err != nil {
 			retErr = errors.Join(retErr, err)
 		}
 	}()
-	if err = j.Record("attached", r.Lease()); err != nil {
+	if err = j.Record("attached", device.Attachment); err != nil {
+		return err
+	}
+	requestedScope := cfg.Scope
+	if err = device.bind(&cfg); err != nil {
+		return err
+	}
+	manifest["requestedScope"] = requestedScope
+	manifest["configuration"] = cfg
+	manifest["device"] = device.Info
+	if err = j.document("manifest.json", manifest); err != nil {
 		return err
 	}
 	validate := func(ctx context.Context, h evidencepull.Header) error {
 		return j.Record("bound", h)
 	}
 	pull := evidencereader.Options{Fresh: true, WaitMS: 200, MaxAgeMS: cfg.Limits.MaxAgeMS}
-	live, err := engine.OpenStream(ctx, r, qwen4.StreamOptions{Pull: pull, ReuseIdentical: rt.ReuseIdentical}, validate)
+	live, err := engine.OpenStream(ctx, device.Frames, qwen4.StreamOptions{Pull: pull, ReuseIdentical: rt.ReuseIdentical}, validate)
 	if err != nil {
 		return err
 	}
@@ -183,6 +189,6 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 	}
 	session.maxTokens = limit
 	session.tools = tools
-	e := episode{config: cfg, session: session, stream: live, host: w, log: j, result: a}
+	e := episode{config: cfg, session: session, stream: live, host: device.Input, log: j, result: a}
 	return e.run(ctx)
 }

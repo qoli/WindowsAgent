@@ -514,7 +514,10 @@ Decide chooses one operation and Locate finds each required pointer target on th
 same frame. The next turn checks a fresh capture after the receipt.
 The [Go episode runner](cmd/realtime-action/README.md) keeps pulling
 Evidence v1 during inference
-and Windows input. Read-only is the default. Input requires explicit
+and Windows input. The same executable also accepts an independent
+[local device](cmd/realtime-action/device-protocol.md), including the
+[Arc bridge](tools/realtime_action/arc_bridge/README.md), via
+`--device-socket` without Windows. Read-only is the default. Input requires explicit
 foreground, operation and action grants plus `--enable-input`. Left and
 right clicks require a screen region or explicit full-screen access.
 `CLICK` and `RIGHT` take optional ordered modifier keys. Explicit scopes

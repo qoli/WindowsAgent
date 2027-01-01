@@ -29,7 +29,7 @@ historical experiments. They are neither dependencies nor fallback options.
 ## Required loop and acceptance
 
 ```text
-Continuous Evidence pull → four fresh frames on the same binding
+Continuous frame pull    → four fresh frames on the same binding
                          ↓
                       ┌─ Stability (pin fourth frame) ── WAIT → fresh turn
                       │  ↓ READY
@@ -78,6 +78,19 @@ Test the production episode path with these independent oracles:
 Use real Windows evidence for final acceptance. Score intended versus
 delivered actions, visible effects and the final state separately. Do not
 provide the grader's expected moves or labels to the executor.
+
+## Device boundary
+
+The runner attaches one [device](../../internal/realtime/device.go) and
+uses the same feed, inference session, guard and receipt loop for both
+transports. Windows keeps its Evidence lease and direct input adapters.
+An explicitly selected local [Unix socket](../../cmd/realtime-action/device-protocol.md)
+implements `frame-stream-v1` plus optional `input-action-v1`. The
+[Arc process](../../tools/realtime_action/arc_bridge/README.md) uses only
+these wire contracts. Other device implementations can implement them
+without importing Go packages, accessing inference settings or emulating a
+Windows foreground. Local device tests cover the common loop. Windows
+capture and injection still need signed-in Windows acceptance.
 
 ## Windows capture boundary
 

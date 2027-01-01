@@ -32,10 +32,7 @@ var (
 type Source struct {
 	peer   *evidencereader.Peer
 	root   string
-	reader interface {
-		Next(context.Context, evidencereader.Options) (evidencepull.Header, error)
-		Close(context.Context) error
-	}
+	reader evidencereader.FrameStream
 }
 
 func Live(peer *evidencereader.Peer) *Source { return &Source{peer: peer} }

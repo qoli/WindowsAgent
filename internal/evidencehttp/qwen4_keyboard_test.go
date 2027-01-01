@@ -69,7 +69,7 @@ func TestNativeQwen4KeyboardRecovery(t *testing.T) {
 	defer cancel()
 	srv, control, index := replaySource(t, ctx, w, h, frames)
 	connected := make(chan int, 1)
-	rt := realtime.Runtime{Plan: acceptanceGrid(t, w, h), Peer: acceptancePeer(t, srv), Origin: keyboardReplayHTTP(t, index), RunID: "evr_test", FPS: 15, Stderr: os.Stderr,
+	rt := realtime.Runtime{Plan: acceptanceGrid(t, w, h), Device: realtime.WindowsDevice{Peer: acceptancePeer(t, srv), Origin: keyboardReplayHTTP(t, index)}, RunID: "evr_test", FPS: 15, Stderr: os.Stderr,
 		Listening: func() { go func() { connected <- local(srv, "POST", "/v1/evidence/runs/evr_test/connect").Code }() }}
 	cfg := realtime.Config{
 		Task: realtime.Task{

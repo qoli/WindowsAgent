@@ -43,7 +43,7 @@ type StreamOptions struct {
 // OpenStream reserves one native worker pair for this session and borrows
 // an attached reader. Close the stream before closing the reader and Native.
 // As with Serve, a new session needs a new language process.
-func (n *Native) OpenStream(ctx context.Context, r *evidencereader.Reader, opt StreamOptions, validate evidencereader.ValidateBinding) (*Stream, error) {
+func (n *Native) OpenStream(ctx context.Context, r evidencereader.FrameStream, opt StreamOptions, validate evidencereader.ValidateBinding) (*Stream, error) {
 	if n == nil || !n.claimed.CompareAndSwap(false, true) || n.plan == nil || n.vision == nil || n.language == nil {
 		return nil, ErrBusy
 	}
@@ -54,12 +54,12 @@ func (n *Native) OpenStream(ctx context.Context, r *evidencereader.Reader, opt S
 	return stream, err
 }
 
-func openStream(ctx context.Context, r *evidencereader.Reader, opt StreamOptions, validate evidencereader.ValidateBinding, engine backend) (*Stream, error) {
+func openStream(ctx context.Context, r evidencereader.FrameStream, opt StreamOptions, validate evidencereader.ValidateBinding, engine backend) (*Stream, error) {
 	s, err := newSession(&Source{reader: r}, engine)
 	if err != nil {
 		return nil, err
 	}
-	f, err := r.StartFeed(ctx, opt.Pull, validate)
+	f, err := evidencereader.StartFeed(ctx, r, opt.Pull, validate)
 	if err != nil {
 		return nil, err
 	}

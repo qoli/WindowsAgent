@@ -11,7 +11,7 @@ import (
 // Engine owns inference for one episode. Implementations share Stream's
 // binding checks, frame handles, barriers and cancellation.
 type Engine interface {
-	OpenStream(context.Context, *evidencereader.Reader, StreamOptions, evidencereader.ValidateBinding) (*Stream, error)
+	OpenStream(context.Context, evidencereader.FrameStream, StreamOptions, evidencereader.ValidateBinding) (*Stream, error)
 	Close()
 }
 
@@ -52,7 +52,7 @@ func (e *imageEngine) Close() {
 	e.ImageGenerator.Close()
 }
 
-func (e *imageEngine) OpenStream(ctx context.Context, r *evidencereader.Reader, opt StreamOptions, validate evidencereader.ValidateBinding) (*Stream, error) {
+func (e *imageEngine) OpenStream(ctx context.Context, r evidencereader.FrameStream, opt StreamOptions, validate evidencereader.ValidateBinding) (*Stream, error) {
 	if opt.ReuseIdentical {
 		return nil, ErrRequest
 	}

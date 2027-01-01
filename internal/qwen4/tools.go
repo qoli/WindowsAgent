@@ -65,7 +65,7 @@ func NewToolEngine(plans map[string]EnginePlan, stderr io.Writer) Engine {
 	return g
 }
 
-func (g *toolGroup) OpenStream(ctx context.Context, r *evidencereader.Reader, opt StreamOptions, validate evidencereader.ValidateBinding) (*Stream, error) {
+func (g *toolGroup) OpenStream(ctx context.Context, r evidencereader.FrameStream, opt StreamOptions, validate evidencereader.ValidateBinding) (*Stream, error) {
 	if !g.claimed.CompareAndSwap(false, true) {
 		return nil, ErrBusy
 	}

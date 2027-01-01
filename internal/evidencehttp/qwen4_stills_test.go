@@ -78,7 +78,7 @@ func TestNativeReadOnlyStillPair(t *testing.T) {
 	}
 	connected := make(chan int, 1)
 	rt := realtime.Runtime{
-		Origin: catalog.URL, Plan: acceptancePlan(t), Peer: acceptancePeer(t, srv),
+		Plan: acceptancePlan(t), Device: realtime.WindowsDevice{Peer: acceptancePeer(t, srv), Origin: catalog.URL},
 		RunID: "evr_test", FPS: 15, Stderr: os.Stderr,
 		Listening: func() { go func() { connected <- local(srv, "POST", "/v1/evidence/runs/evr_test/connect").Code }() },
 	}

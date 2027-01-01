@@ -5,6 +5,8 @@
 It supports [native workers](../../runtimes/qwen4-vision/README.md) and
 [explicit API profiles](../../cmd/realtime-action/README.md#inference-profiles),
 reads Evidence pull v1 and dispatches authorized input via WindowsAgent.
+The [independent Arc bridge](arc_bridge/README.md) supplies frames and
+literal pointer input to that same Go binary over a local Unix socket.
 The [Python CLI](streaming/README.md) is a separate experiment.
 
 ## Running an episode

@@ -59,10 +59,25 @@ type puller interface {
 	Next(context.Context, Options) (evidencepull.Header, error)
 }
 
+// FrameStream supplies serial, verified native frames. Fresh requests must
+// exclude any capture already in progress. Close releases the connection.
+type FrameStream interface {
+	puller
+	Close(context.Context) error
+}
+
 // StartFeed borrows a lease until Stop returns. Do not call Next or Close
 // directly while the feed owns the reader. Use a positive long poll.
 func (r *Reader) StartFeed(ctx context.Context, opt Options, validate ValidateBinding) (*Feed, error) {
-	if r == nil || r.transport == nil || !opt.Valid() || opt.WaitMS == 0 || validate == nil {
+	if r == nil || r.transport == nil {
+		return nil, ErrRequest
+	}
+	return StartFeed(ctx, r, opt, validate)
+}
+
+// StartFeed uses the same publication, revocation and barrier rules for all devices.
+func StartFeed(ctx context.Context, r FrameStream, opt Options, validate ValidateBinding) (*Feed, error) {
+	if r == nil || !opt.Valid() || opt.WaitMS == 0 || validate == nil {
 		return nil, ErrRequest
 	}
 	return startFeed(ctx, r, opt, validate), nil

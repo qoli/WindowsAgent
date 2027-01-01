@@ -146,7 +146,7 @@ func (o Options) Valid() bool {
 // cannot cause the next call to default back to the pre-receipt timeline.
 func (r *Reader) Next(ctx context.Context, o Options) (evidencepull.Header, error) {
 	var h evidencepull.Header
-	if !o.Valid() {
+	if r == nil || r.transport == nil || !o.Valid() {
 		return h, ErrRequest
 	}
 	q := url.Values{"afterSequence": {strconv.FormatUint(r.previous.Sequence, 10)}, "waitMs": {strconv.Itoa(o.WaitMS)}, "maxAgeMs": {strconv.Itoa(o.MaxAgeMS)}}

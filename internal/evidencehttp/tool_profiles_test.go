@@ -115,7 +115,7 @@ func TestToolProfileEpisode(t *testing.T) {
 	}
 	srv, c, index := replaySource(t, ctx, 2560, 1440, imgs)
 	connected := make(chan int, 1)
-	rt := realtime.Runtime{Plan: plan, Peer: acceptancePeer(t, srv), Origin: panelHTTP(t, index, nil), RunID: "evr_test", FPS: 15, Listening: func() { go func() { connected <- local(srv, "POST", "/v1/evidence/runs/evr_test/connect").Code }() }}
+	rt := realtime.Runtime{Plan: plan, Device: realtime.WindowsDevice{Peer: acceptancePeer(t, srv), Origin: panelHTTP(t, index, nil)}, RunID: "evr_test", FPS: 15, Listening: func() { go func() { connected <- local(srv, "POST", "/v1/evidence/runs/evr_test/connect").Code }() }}
 	dir := filepath.Join(t.TempDir(), "episode")
 	j, err := realtime.NewJournal(dir)
 	if err != nil {

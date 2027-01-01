@@ -93,6 +93,8 @@ type fixtureHost struct {
 	failure          error
 }
 
+func (h *fixtureHost) Close() {}
+
 func (h *fixtureHost) Preflight(context.Context, evidencepull.Header, Operation) error {
 	h.preflight++
 	return h.failure
