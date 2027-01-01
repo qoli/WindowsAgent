@@ -22,12 +22,12 @@ func (f *fakeDetector) Detect(_ context.Context, p *evidencereader.Sample, _ loc
 }
 
 const labelRequest = `{"tool":"locate-text","text":"Help","roi":[1,1]}`
-const iconRequest = `{"tool":"locate-object","object":"blue gem","relation":"LEFT@2, TOP@1"}`
+const iconRequest = `{"tool":"locate-object","object":"blue gem","container":"panel","relation":"LEFT@2, TOP@1"}`
 const visualRequest = `{"tool":"locate-vlm","target":"blue icon"}`
 
 func TestTypedLocatorDrag(t *testing.T) {
 	e, s, _ := liveEpisodeFixture(t, "READY", "labels", "DRAG "+labelRequest+" | "+iconRequest)
-	f := &fakeDetector{result: locator.Result{Boxes: []locator.Box{{Bounds: [4]float64{20, 20, 80, 50}, Score: .9}}}}
+	f := &fakeDetector{result: locator.Result{Containers: []locator.Box{{Bounds: [4]float64{0, 0, 1000, 500}, Score: .95}}, Boxes: []locator.Box{{Bounds: [4]float64{20, 20, 80, 50}, Score: .9}}}}
 	if err := e.session.SetLocators(nil, f); err != nil {
 		t.Fatal(err)
 	}
@@ -86,9 +86,9 @@ func TestExplicitVLM(t *testing.T) {
 }
 
 func TestIgnoreObjectROIWithoutReplanning(t *testing.T) {
-	cmd := `MOVE {"tool":"locate-object","object":"blue tile","roi":[99,0]}`
+	cmd := `MOVE {"tool":"locate-object","object":"blue tile","container":"panel","roi":[99,0]}`
 	e, m, _ := liveEpisodeFixture(t, "READY", "read", cmd)
-	f := &fakeDetector{result: locator.Result{Boxes: []locator.Box{{Bounds: [4]float64{900, 400, 960, 460}, Score: .97}}}}
+	f := &fakeDetector{result: locator.Result{Containers: []locator.Box{{Bounds: [4]float64{0, 0, 1000, 500}, Score: .95}}, Boxes: []locator.Box{{Bounds: [4]float64{900, 400, 960, 460}, Score: .97}}}}
 	if err := e.session.SetLocators(nil, f); err != nil {
 		t.Fatal(err)
 	}

@@ -71,11 +71,7 @@ func previewWithTools(in io.Reader, out io.Writer, stage realtime.Stage, debug, 
 	preview.Reading = input.Reading
 	if stage == realtime.Locate && len(input.Target) > 0 {
 		if err = json.Unmarshal(input.Target, &preview.Target); err != nil {
-			var endpoint realtime.Endpoint
-			if err = json.Unmarshal(input.Target, &endpoint); err != nil {
-				return err
-			}
-			preview.Target, preview.TargetTool = endpoint.Description, endpoint.Tool
+			preview.Target = string(input.Target)
 		}
 	}
 	prompt, err := preview.Prompt(input.Task)

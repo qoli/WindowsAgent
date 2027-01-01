@@ -202,15 +202,13 @@ per-stage prompts. Optional multiline prompts apply only to their own stage.
    optional decision guidance. Each retained turn appends a JSON line with its
    observation, command and receipt. Feedback, the current Observe text and
    the pinned frame follow. A question after the frame asks for one action.
-   Pointer actions supply a tool and a natural-language description
-   independently for the target and any drag destination.
-3. **Locate** uses the Decide worker for one [locator](../../cmd/realtime-action/README.md#pointer-targets)
-   argument request per detector endpoint. Explicit VLM endpoints use the
-   description directly. Legacy commands supply
-   locator arguments inline. Both drag requests are validated before detection. By default
-   PP-OCR reads a label near an 8×8 ROI. SAM 3 finds visual objects and
-   Grounding DINO Tiny finds optional containers on the same full frame. Go filters object centers
-   by the optional container before resolving the requested spatial
+   Pointer actions supply one complete [locator request](../../cmd/realtime-action/README.md#pointer-targets)
+   per endpoint. A drag uses `target` and `destination`.
+3. **Locate** validates both requests before detection. Detector arguments
+   come directly from Decide. By default
+   PP-OCR reads a label near a required 8×8 ROI cell. SAM 3 finds visual objects and
+   Grounding DINO Tiny finds the required container on the same full frame. Go filters object centers
+   by the container before resolving the requested spatial
    order and native center. Only explicitly enabled `locate-vlm` uses the
    `locate` inference profile and `task.locatePrompt` for normalized
    coordinates. All searches stay on the pinned frame. An unresolved

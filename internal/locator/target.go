@@ -51,9 +51,9 @@ func (t Tools) ArgumentPolicy() string {
 	for _, tool := range t.Effective() {
 		switch tool {
 		case Text:
-			s += "\nVisible label: " + `{"tool":"locate-text","text":"Settings","roi":[2,4]}` + fmt.Sprintf(" Use exact visible text. For text, roi is a coarse %[1]dx%[1]d grid [column,row]. The leftmost column is 1, the rightmost is %[1]d. The top row is 1, the bottom is %[1]d. Top left is [1,1].", GridSize)
+			s += "\nVisible label: " + `{"tool":"locate-text","text":"Settings","roi":[2,4]}` + fmt.Sprintf(" Use exact visible text. For text, roi is required on a coarse %[1]dx%[1]d grid [column,row]. The leftmost column is 1, the rightmost is %[1]d. The top row is 1, the bottom is %[1]d. Top left is [1,1].", GridSize)
 		case Object:
-			s += "\nVisual object: " + `{"tool":"locate-object","object":"blue gem","relation":"LEFT@1, BOTTOM@2"}` + " Use a short English visual noun (color + item only). Optionally describe a container by side and shape. Optional relation is text: DIRECTION@level. @1 selects the extreme column (LEFT/RIGHT) or row (TOP/BOTTOM). @2 breaks ties on the other axis if requested. Without relation use highest score."
+			s += "\nVisual object: " + `{"tool":"locate-object","object":"red jewel","container":"left grid","relation":"LEFT@1, BOTTOM@2"}` + " Use a short English visual noun (color + item only). A nonempty container identifying the enclosing region is required. Optional relation is text: DIRECTION@level. For a single direction always use @1, e.g. BOTTOM@1. @1 selects the extreme column (LEFT/RIGHT) or row (TOP/BOTTOM). @2 breaks ties on the other axis if requested. Without relation use highest score."
 		case VLM:
 			s += "\nVisual description: " + `{"tool":"locate-vlm","target":"small red button below the title"}`
 		}
@@ -143,6 +143,9 @@ func (t Tools) Parse(s string) (Request, error) {
 	if !slices.Contains(t.Effective(), r.Tool) {
 		return Request{}, ErrDisabled
 	}
+	if !r.hasRequiredScope() {
+		return Request{}, ErrRequest
+	}
 	label := r.Object + r.Text + r.Target
 	if strings.TrimSpace(label) == "" || strings.ContainsAny(label, "\r\n\x00") {
 		return Request{}, ErrRequest
@@ -184,6 +187,17 @@ func (r Request) directions() ([]string, error) {
 		return nil, ErrRequest
 	}
 	return ordered, nil
+}
+
+func (r Request) hasRequiredScope() bool {
+	switch r.Tool {
+	case Text:
+		return validROI(r.ROI)
+	case Object:
+		return strings.TrimSpace(r.Container) != "" && !strings.ContainsAny(r.Container, "\r\n\x00")
+	default:
+		return true
+	}
 }
 
 func validROI(roi []int) bool {

@@ -64,7 +64,7 @@ func TestLocatePreviewWithGuidanceOnly(t *testing.T) {
 
 func TestPreviewEndpoint(t *testing.T) {
 	var out strings.Builder
-	err := run(strings.NewReader(`{"target":{"tool":"locate-object","description":"left tile"}}`), &out, realtime.Locate, false, false)
+	err := run(strings.NewReader(`{"target":{"tool":"locate-object","object":"left tile","container":"board"}}`), &out, realtime.Locate, false, false)
 	if err != nil || !strings.Contains(out.String(), "left tile") || !strings.Contains(out.String(), "locate-object") || strings.Contains(out.String(), "locate-text") {
 		t.Fatal(out.String(), err)
 	}

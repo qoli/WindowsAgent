@@ -8,6 +8,11 @@ import (
 
 func TestRequests(t *testing.T) {
 	for _, s := range []string{
+		`{"tool":"locate-text","text":"Settings"}`,
+		`{"tool":"locate-text","text":"Settings","roi":null}`,
+		`{"tool":"locate-object","object":"red jewel"}`,
+		`{"tool":"locate-object","object":"red jewel","container":" "}`,
+		`{"tool":"locate-object","object":"red jewel","container":null}`,
 		`{"tool":"locate-text","text":"hello","roi":[9,1]}`,
 		`{"tool":"locate-text","text":"hello","roi":[1,1,1]}`,
 		`{"tool":"locate-text","text":"hello","poi":[1,1]}`,
@@ -45,10 +50,10 @@ func TestGrid(t *testing.T) {
 		request string
 		want    [4]int
 	}{
-		{`{"tool":"locate-text","text":"Open"}`, [4]int{0, 0, 2560, 1440}},
+
 		{`{"tool":"locate-text","text":"Open","roi":[1,1]}`, [4]int{0, 0, 360, 202}},
 		{`{"tool":"locate-text","text":"Open","roi":[8,8]}`, [4]int{2200, 1238, 2560, 1440}},
-		{`{"tool":"locate-object","object":"tile"}`, [4]int{0, 0, 2560, 1440}},
+		{`{"tool":"locate-object","object":"tile","container":"panel"}`, [4]int{0, 0, 2560, 1440}},
 	} {
 		r, e := Tools(nil).Parse(tc.request)
 		if e != nil || r.Viewport(2560, 1440) != tc.want {
@@ -59,11 +64,11 @@ func TestGrid(t *testing.T) {
 
 func TestObjectIgnoresLegacyROI(t *testing.T) {
 	for _, extra := range []string{"", `,"roi":[1,1]`, `,"roi":[1,1,3,6]`, `,"roi":[1]`, `,"roi":[4,2,3,6]`, `,"roi":[0,999]`, `,"roi":null`, `,"roi":"left"`, `,"roi":{"x":4}`} {
-		r, err := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","relation":["RIGHT"]` + extra + "}")
+		r, err := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","container":"panel","relation":["RIGHT"]` + extra + "}")
 		if err != nil || r.ROI != nil || r.Viewport(800, 400) != [4]int{0, 0, 800, 400} {
 			t.Fatal(extra, r, err)
 		}
-		x, y, err := r.Center(Result{Boxes: []Box{{[4]float64{0, 0, 16, 16}, .9}, {[4]float64{750, 350, 790, 390}, .8}}}, 800, 400)
+		x, y, err := r.Center(Result{Containers: []Box{{[4]float64{0, 0, 800, 400}, .95}}, Boxes: []Box{{[4]float64{0, 0, 16, 16}, .9}, {[4]float64{750, 350, 790, 390}, .8}}}, 800, 400)
 		if err != nil || x != 770 || y != 370 {
 			t.Fatal(extra, x, y, err)
 		}
@@ -128,7 +133,7 @@ func TestObjectContainerIgnoresLegacyROI(t *testing.T) {
 }
 
 func TestRelationPriority(t *testing.T) {
-	v := Result{Boxes: []Box{
+	v := Result{Containers: []Box{{[4]float64{0, 0, 100, 100}, .95}}, Boxes: []Box{
 		{[4]float64{0, 0, 10, 10}, .9},
 		{[4]float64{0, 30, 10, 40}, .7},
 		{[4]float64{50, 60, 60, 70}, .8},
@@ -145,7 +150,7 @@ func TestRelationPriority(t *testing.T) {
 		{`"LEFT","BOTTOM"`, 5, 35},
 		{`"BOTTOM","LEFT@1"`, 5, 35},
 	} {
-		r, err := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","relation":[` + tc.labels + `]}`)
+		r, err := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","container":"panel","relation":[` + tc.labels + `]}`)
 		if err != nil {
 			t.Fatal(tc, err)
 		}
@@ -155,7 +160,7 @@ func TestRelationPriority(t *testing.T) {
 		}
 	}
 	for _, labels := range []string{`"LEFT@1","TOP@1"`, `"TOP@2","RIGHT@2"`, `"LEFT@0"`, `"TOP@2"`, `"TOP@3"`, `"LEFT@"`, `"LEFT@1","RIGHT@2"`, `"MIDDLE@1"`} {
-		if _, err := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","relation":[` + labels + `]}`); err != ErrRequest {
+		if _, err := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","container":"panel","relation":[` + labels + `]}`); err != ErrRequest {
 			t.Fatal(labels, err)
 		}
 	}
@@ -169,7 +174,7 @@ func TestRelationText(t *testing.T) {
 		{`"RIGHT@1"`, "RIGHT"},
 		{`["LEFT","BOTTOM"]`, "LEFT BOTTOM"},
 	} {
-		r, err := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","relation":` + tc.input + `}`)
+		r, err := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","container":"panel","relation":` + tc.input + `}`)
 		if err != nil {
 			t.Fatal(tc, err)
 		}

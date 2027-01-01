@@ -282,17 +282,17 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	t.Frame = s.previous
 	t.ID = fmt.Sprintf("%s-%d", s.nonce, s.turns)
 	var handle string
-	infer := func(stage, worker Stage, prompt string, decision *qwen4.DecisionPrompt) (string, error) {
+	infer := func(stage Stage, prompt string, decision *qwen4.DecisionPrompt) (string, error) {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
 		cold := handle == ""
-		limit := s.outputLimit(worker)
+		limit := s.outputLimit(stage)
 
 		if s.journal != nil {
 			progress := map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "prompt": prompt, "limit": limit, "thinkingTrace": false}
 			if s.tools != nil {
-				progress["runtime"] = s.tools[worker]
+				progress["runtime"] = s.tools[stage]
 			}
 			if stage == Stability {
 				progress["stabilityFrames"] = t.StabilityFrames
@@ -397,7 +397,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if err := s.selectTool(stage); err != nil {
 			return "", err
 		}
-		return infer(stage, stage, prompt, nil)
+		return infer(stage, prompt, nil)
 	}
 	decide := func() (string, error) {
 		// Select Decide before trimming so native plans use their own tokenizer.
@@ -408,7 +408,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if err != nil {
 			return "", err
 		}
-		return infer(Decide, Decide, prompt.String(), &prompt)
+		return infer(Decide, prompt.String(), &prompt)
 	}
 	boundary := func(stage Stage) error {
 		if ctx.Err() != nil {
@@ -476,20 +476,9 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	if err = boundary(Decide); err != nil {
 		return t, err
 	}
-	var endpoints []locator.Request
-	if t.TargetTool != "" {
-		endpoints, err = t.Decision.locatorRequests(s.task, func(prompt string) (string, error) {
-			reply, e := infer(Locate, Decide, prompt, nil)
-			if e != nil {
-				return "", e
-			}
-			return reply, boundary(Locate)
-		})
-	} else {
-		endpoints, err = requests(s.locators, t.Decision)
-	}
-	if err != nil {
-		return t, err
+	endpoints, e := requests(s.locators, t.Decision)
+	if e != nil {
+		return t, e
 	}
 	for i, r := range endpoints {
 		point, e := s.localize(ctx, &t, r, ask)

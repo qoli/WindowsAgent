@@ -77,7 +77,7 @@ frame selection, built-in output instructions and input permissions.
 | Stability | Four ordered images, the full guide, optional `stabilityPrompt`, then the built-in readiness question. |
 | Observe | The fourth image and `Goal: {goal}\n\n{observePrompt}`. Put the visual question and desired answer format here. Observe has no guide, condition, history or receipts in this mode. |
 | Decide | The fourth image, enabled locator choices, goal, guide, condition, optional `decidePrompt`, retained history, feedback when available and the multiline Observe answer. |
-| Locate | The fourth image and one endpoint at a time. Optional `locatePrompt` guides both detector argument generation and VLM coordinate requests. |
+| Locate | The fourth image and one endpoint at a time. Decide supplies complete detector requests. Optional `locatePrompt` guides VLM coordinate requests. |
 
 **Omitting `observePrompt` changes two stages.** Observe uses the trimmed
 first line of the guide as its question. Decide uses the [legacy command
@@ -454,15 +454,15 @@ use different locators for its two endpoints.
 ```json
 {
   "action": "drag",
-  "target": {"tool": "locate-object", "description": "red tile on the left"},
-  "destination": {"tool": "locate-text", "description": "Archive label on the right"},
-  "reason": "The red tile and Archive label are both visible."
+  "target": {"tool":"locate-object","object":"red jewel","container":"left grid","relation":"LEFT@1, BOTTOM@2"},
+  "destination": {"tool":"locate-text","text":"Settings","roi":[2,4]},
+  "reason": "The jewel and Settings label are both visible."
 }
 ```
 
-Each endpoint requires exactly `tool` and a nonempty `description`, even
-when only one locator is enabled. Plain strings, coordinates, disabled
-tools and detector fields such as `roi` in the endpoint are invalid.
+Each endpoint is a complete request for an enabled locator. Use `object`
+and a nonempty `container` for objects, or `text` and a valid `roi` for labels.
+When enabled, `locate-vlm` takes a natural-language `target` string.
 The optional `reason` explains the choice.
 
 | Action | Fields besides `action` and `reason` |
@@ -474,14 +474,9 @@ The optional `reason` explains the choice.
 | `text` | Literal `text` string |
 | `wait`, `done`, `handoff` | None |
 
-For each text or object endpoint, Locate uses the **Decide worker** to
-generate arguments for the tool already chosen. These requests count
-under Locate. For the drag above, the replies could be
-`{"tool":"locate-object","object":"red tile","relation":"LEFT@1"}` and
-`{"tool":"locate-text","text":"Archive","roi":[6,2]}`.
-Go validates both requests before running either detector. A VLM endpoint
-skips argument generation and sends its description to `tools.locate`
-for coordinates. No endpoint can switch tools during argument generation.
+Go validates both endpoints before running either detector. It passes the
+arguments directly to the selected tools. Only VLM endpoints need an
+additional language model call for coordinates.
 
 ### Legacy decisions
 
@@ -490,7 +485,7 @@ Without `observePrompt`, Decide supplies locator arguments inline.
 ```text
 CLICK {"tool":"locate-text","text":"Settings","roi":[2,4]}
 MOVE {"tool":"locate-object","object":"blue gem","container":"left panel","relation":"LEFT@1, BOTTOM@2"}
-DRAG {"tool":"locate-object","object":"red tile"} | {"tool":"locate-text","text":"Archive","roi":[6,2]}
+DRAG {"tool":"locate-object","object":"red tile","container":"left panel"} | {"tool":"locate-text","text":"Archive","roi":[6,2]}
 RIGHT {"tool":"locate-vlm","target":"small red icon below the title"}
 ```
 
@@ -499,18 +494,16 @@ The last command requires adding `locate-vlm` to the default list. The VLM-only 
 
 ### Locator arguments and coordinates
 
-- Only `locate-text` accepts an optional `roi` on a coarse **8×8** screen grid. Columns and rows start at 1
+- `locate-text` requires a `roi` on a coarse **8×8** screen grid. Columns and rows start at 1
   in the top left. These indices never supply dispatch coordinates.
-- Text needs an exact label. Without `roi`, OCR reads the full frame.
+- Text needs an exact label.
   For `[column,row]`, Go pads by one eighth
   of a cell on each edge. The pinned PP-OCRv6 small CPU reader checks
   confidence, uniqueness and clipping, expanding on misses on the same frame.
-- An object request names the `object` and optionally its `container`.
-  SAM 3 searches for the object. Only a request with a container starts
-  Grounding DINO Tiny to locate that region. The two detectors receive
+- An object request names the `object` and its required `container`.
+  SAM 3 searches for the object. Grounding DINO Tiny locates the container. The two detectors receive
   the same full pinned image through separate workers.
-  Object requests ignore legacy `roi` fields. All detections participate
-  in ranking unless a container is specified. When given a container, Go
+  Object requests ignore legacy `roi` fields. Go
   selects its highest-scoring box above 0.30 and keeps objects whose
   centers lie inside it. Missing containers return `CONTAINER_NOT_FOUND`
   and no matching objects return `OBJECT_NOT_FOUND`. Go chooses the
@@ -615,7 +608,7 @@ Legacy tasks use one command per decision. The following examples illustrate the
 
 | Model reply | Authorized effect |
 | --- | --- |
-| `CLICK {"tool":"locate-text","text":"Start","roi":[1,8]}` or `RIGHT {"tool":"locate-object","object":"selected row"}` | Locate a target and click it within the pointer grant |
+| `CLICK {"tool":"locate-text","text":"Start","roi":[1,8]}` or `RIGHT {"tool":"locate-object","object":"selected row","container":"file list"}` | Locate a target and click it within the pointer grant |
 | `MOVE {"tool":"locate-object","object":"blue tile"}` | Move the pointer without pressing a button |
 | `DRAG {"tool":"locate-object","object":"blue tile"} \| {"tool":"locate-object","object":"empty slot"}` | Locate both endpoints and drag once with the left button |
 | `CLICK Key_LeftShift {"tool":"locate-object","object":"selected item"}` | Locate the item and hold the named key through one left click |
@@ -853,13 +846,13 @@ printf '%s' '{"action":"done","reason":"Blue START is visible."}' |
   go run ./cmd/realtime-action-preview --reply
 ```
 
-For Locate, pass one endpoint per call. The first command renders detector
-argument instructions. The second renders VLM coordinate instructions.
+For Locate, pass one endpoint per call. The first command validates and prints
+the detector request. The second renders VLM coordinate instructions.
 
 ```sh
-jq '.task + {target:{tool:"locate-text",description:"Archive label on the right"}}' "$EPISODE" |
+jq '.task + {target:{tool:"locate-text",text:"Archive",roi:[6,2]}}' "$EPISODE" |
   go run ./cmd/realtime-action-preview --stage locate
-printf '%s' '{"target":{"tool":"locate-vlm","description":"small red icon"}}' |
+printf '%s' '{"target":{"tool":"locate-vlm","target":"small red icon"}}' |
   go run ./cmd/realtime-action-preview --stage locate --locators locate-vlm
 ```
 

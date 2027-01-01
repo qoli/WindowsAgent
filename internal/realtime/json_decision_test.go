@@ -15,7 +15,7 @@ func TestDecisionJSON(t *testing.T) {
 		op    Operation
 	}{
 		{`{"action":"wait"}`, Wait},
-		{`{"action":"click","target":{"tool":"locate-text","description":"Save"},"modifierKeys":["Key_LeftShift"]}`, Click},
+		{`{"action":"click","target":{"tool":"locate-text","text":"Save","roi":[2,4]},"modifierKeys":["Key_LeftShift"]}`, Click},
 		{`{"action":"press","keys":["Key_A"]}`, Press},
 		{`{"action":"hold","keys":["Key_A"],"holdMs":120}`, Hold},
 		{`{"action":"chord","keys":["Key_LeftShift","Key_A"]}`, Chord},
@@ -32,7 +32,7 @@ func TestDecisionJSON(t *testing.T) {
 			}
 		}
 	}
-	for _, bad := range []string{`{"action":"drag","target":{"tool":"locate-object","description":"card"}}`, `{"action":"click","target":{"tool":"locate-text","description":"25,30"}}`, `{"action":"wait","action":"done"}`, `{"action":"click","target":{"tool":"locate-text","description":"OK"},"modifierKeys":["Key_A"]}`, `{"action":"click","target":{"tool":"locate-text","description":"Help"},"destination":"other"}`, `{"action":"text","text":"\ud800"}`, `{"action":"press","keys":["Key_A","Key_B"]}`, `{"action":"wait"}{}`, `{"action":"unknown"}`} {
+	for _, bad := range []string{`{"action":"drag","target":{"tool":"locate-object","description":"card"}}`, `{"action":"click","target":{"tool":"locate-text","description":"25,30"}}`, `{"action":"wait","action":"done"}`, `{"action":"click","target":{"tool":"locate-text","text":"OK","roi":[2,4]},"modifierKeys":["Key_A"]}`, `{"action":"click","target":{"tool":"locate-text","text":"Help","roi":[2,4]},"destination":"other"}`, `{"action":"text","text":"\ud800"}`, `{"action":"press","keys":["Key_A","Key_B"]}`, `{"action":"wait"}{}`, `{"action":"unknown"}`} {
 		if _, e := parseJSONDecision(bad, false, nil); e == nil {
 			t.Fatal(bad)
 		}
@@ -41,10 +41,10 @@ func TestDecisionJSON(t *testing.T) {
 
 func TestJSONDragSelectsEnabledLocatorsOnPinnedFrame(t *testing.T) {
 	const reply = `{
- "action":"drag", "target":{"tool":"locate-text","description":"Help label"}, "destination":{"tool":"locate-object","description":"blue tile"}, "reason":"visible"
+ "action":"drag", "target":{"tool":"locate-text","text":"Settings","roi":[2,4]}, "destination":{"tool":"locate-object","object":"red jewel","container":"left grid","relation":"LEFT@1, BOTTOM@2"}, "reason":"visible"
  }`
-	e, m, _ := liveEpisodeFixture(t, "READY", "choices\nsecond line", reply, labelRequest, iconRequest)
-	f := &fakeDetector{result: locator.Result{Boxes: []locator.Box{{Bounds: [4]float64{20, 20, 80, 50}, Score: .9}}}}
+	e, m, _ := liveEpisodeFixture(t, "READY", "choices\nsecond line", reply)
+	f := &fakeDetector{result: locator.Result{Containers: []locator.Box{{Bounds: [4]float64{0, 0, 1000, 500}, Score: .95}}, Boxes: []locator.Box{{Bounds: [4]float64{20, 20, 80, 50}, Score: .9}}}}
 	s := e.session
 	s.scope = DesktopScope()
 	s.task.ObservePrompt = "Suggest a move."
@@ -52,17 +52,16 @@ func TestJSONDragSelectsEnabledLocatorsOnPinnedFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr, err := s.Next(context.Background(), allowBoundary)
-	if err != nil || tr.TargetTool != locator.Text || tr.DestinationTool != locator.Object || tr.Target != "Help label" || tr.Destination != "blue tile" || tr.Reason != "visible" || len(f.frames) != 2 || f.frames[0] != tr.Sample || f.frames[1] != tr.Sample || len(m.prompts) != 5 {
+	if err != nil || tr.TargetTool != locator.Text || tr.DestinationTool != locator.Object || len(tr.Locations) != 2 || tr.Reason != "visible" || len(f.frames) != 2 || f.frames[0] != tr.Sample || f.frames[1] != tr.Sample || len(m.prompts) != 3 {
 		t.Fatal(tr, err)
 	}
 	p := m.prompts[2]
 	if !strings.Contains(p, "Observe：\nchoices\nsecond line\n[Image]") || !strings.Contains(p, locator.Text) || !strings.Contains(p, locator.Object) || strings.Contains(p, locator.VLM) || strings.Contains(p, "Earlier turns") || strings.Contains(p, "DRAG <") {
 		t.Fatal(p)
 	}
-	for i, target := range []string{tr.Target, tr.Destination} {
-		if strings.Contains(m.prompts[i+3], []string{locator.Object, locator.Text}[i]) || tr.Budgets[i+3].Stage != Locate || !strings.Contains(m.prompts[i+3], target) || strings.Contains(m.prompts[i+3], locator.VLM) {
-			t.Fatal(m.prompts)
-		}
+	src, dst := tr.Locations[0].Request, tr.Locations[1].Request
+	if src.Text != "Settings" || len(src.ROI) != 2 || src.ROI[0] != 2 || src.ROI[1] != 4 || dst.Object != "red jewel" || dst.Container != "left grid" || strings.Join(dst.Relation, ", ") != "LEFT@1, BOTTOM@2" {
+		t.Fatal(src, dst)
 	}
 }
 
@@ -76,7 +75,7 @@ func TestJSONDecisionArchivedInputs(t *testing.T) {
 }
 
 func TestJSONToolSelection(t *testing.T) {
-	const reply = `{"action":"drag","target":{"tool":"locate-object","description":"blue tile"},"destination":{"tool":"locate-vlm","description":"left slot"}}`
+	const reply = `{"action":"drag","target":{"tool":"locate-object","object":"red jewel","container":"left grid","relation":"LEFT@1, BOTTOM@2"},"destination":{"tool":"locate-vlm","target":"left slot"}}`
 	s, m := fixtureSession(t, "READY", "tiles", reply)
 	m.scriptDecisions = false
 	s.task.ObservePrompt = "Suggest a move."
@@ -94,26 +93,33 @@ func TestJSONToolSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	calls := 0
-	r, err := d.locatorRequests(fixtureTask, func(prompt string) (string, error) {
-		calls++
-		if strings.Contains(prompt, locator.VLM) || strings.Contains(prompt, "roi") || !strings.Contains(prompt, locator.Object) {
-			t.Fatal(prompt)
-		}
-		return iconRequest, nil
-	})
-	if err != nil || calls != 1 || len(r) != 2 || r[0].Tool != locator.Object || r[1].Tool != locator.VLM || r[1].Target != "left slot" {
-		t.Fatal(err, calls, r)
-	}
-	if _, err = d.locatorRequests(fixtureTask, func(string) (string, error) { return labelRequest, nil }); err != locator.ErrDisabled {
-		t.Fatal(err)
+	r, err := requests(tools, d)
+	if err != nil || len(r) != 2 || r[0].Tool != locator.Object || r[1].Tool != locator.VLM || r[1].Target != "left slot" {
+		t.Fatal(err, r)
 	}
 }
 
-func TestJSONEndpointRequiresToolAndDescription(t *testing.T) {
-	for _, bad := range []string{`"card"`, `{"description":"card"}`, `{"tool":"locate-object"}`, `{"tool":"locate-text","description":" "}`, `{"tool":"locate-object","tool":"locate-text","description":"label"}`} {
+func TestJSONEndpointRequiresLocatorArguments(t *testing.T) {
+	for _, bad := range []string{`"card"`, `{"tool":"locate-object","object":"red jewel"}`, `{"tool":"locate-text","text":"Settings"}`, `{"description":"card"}`, `{"tool":"locate-object"}`, `{"tool":"locate-text","description":" "}`, `{"tool":"locate-object","tool":"locate-text","description":"label"}`} {
 		if _, err := (DecisionPreview{}).Parse(`{"action":"click","target":` + bad + `}`); err == nil {
 			t.Fatal(bad)
+		}
+	}
+}
+
+func TestIncompleteDragNeverRunsDetector(t *testing.T) {
+	for _, dst := range []string{`{"tool":"locate-text","text":"Settings"}`, `{"tool":"locate-object","object":"red jewel","container":" "}`} {
+		reply := `{"action":"drag","target":` + labelRequest + `,"destination":` + dst + `}`
+		e, m, _ := liveEpisodeFixture(t, "READY", "items", reply)
+		f := &fakeDetector{}
+		s := e.session
+		s.task.ObservePrompt = "Find a move"
+		s.scope = DesktopScope()
+		if err := s.SetLocators(nil, f); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Next(context.Background(), allowBoundary); err != locator.ErrRequest || len(f.frames) != 0 || len(m.prompts) != 3 {
+			t.Fatal(err, len(f.frames), m.prompts)
 		}
 	}
 }

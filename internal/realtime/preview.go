@@ -1,6 +1,7 @@
 package realtime
 
 import (
+	"encoding/json"
 	"strings"
 
 	"github.com/qoli/WindowsAgent/internal/locator"
@@ -8,37 +9,40 @@ import (
 
 // DecisionPreview is an offline first turn. Its options are never read by Run.
 type DecisionPreview struct {
-	Locators   locator.Tools
-	DebugDone  bool
-	Stage      Stage
-	Reading    string
-	Target     string
-	TargetTool string
+	Locators  locator.Tools
+	DebugDone bool
+	Stage     Stage
+	Reading   string
+	Target    string
 }
 
 func (p DecisionPreview) Prompt(task Task) (string, error) {
 	if p.Stage == Locate {
 		target := strings.TrimSpace(p.Target)
-		if target == "" || strings.ContainsAny(target, "\r\n\x00|") || coordinateTarget.MatchString(target) {
-			return "", ErrPoint
+		if err := p.Locators.Validate(); err != nil {
+			return "", err
 		}
 		if err := validateText(task.LocatePrompt); err != nil {
 			return "", err
 		}
-		if p.TargetTool != "" || task.ObservePrompt != "" {
-			if err := p.Locators.Validate(); err != nil {
+		if strings.HasPrefix(target, "{") {
+			r, err := p.Locators.Parse(target)
+			if err != nil {
 				return "", err
 			}
-			e := Endpoint{Tool: p.TargetTool, Description: target}
-			if tools := p.Locators.Effective(); e.Tool == "" && len(tools) == 1 {
-				e.Tool = tools[0]
+			if coordinateTarget.MatchString(r.Object) || coordinateTarget.MatchString(r.Target) {
+				return "", ErrPoint
 			}
-			if err := e.validate(p.Locators); err != nil {
-				return "", err
+			if r.Tool != locator.VLM {
+				b, err := json.Marshal(r)
+				return string(b), err
 			}
-			if e.Tool != locator.VLM {
-				return task.detectorPrompt(e), nil
-			}
+			target = r.Target
+		} else if task.ObservePrompt != "" && !p.Locators.VLMOnly() {
+			return "", locator.ErrRequest
+		}
+		if target == "" || strings.ContainsAny(target, "\r\n\x00|") || coordinateTarget.MatchString(target) {
+			return "", ErrPoint
 		}
 		return task.locatePrompt(target), nil
 	}

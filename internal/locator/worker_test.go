@@ -24,7 +24,7 @@ func TestObjectWorkers(t *testing.T) {
 		name, container, sha string
 		wantErr              error
 	}{
-		{"object only", "", "pinned", nil}, {"both", "panel", "pinned", nil}, {"wrong container frame", "panel", "other", ErrProtocol},
+		{"missing container", "", "pinned", ErrRequest}, {"both", "panel", "pinned", nil}, {"wrong container frame", "panel", "other", ErrProtocol},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var sam, dino workerInput
@@ -46,16 +46,16 @@ func TestObjectWorkers(t *testing.T) {
 					t.Fatalf("worker request: %s", line)
 				}
 			}
-			check(&sam, `{"tool":"locate-object","object":"tile"}`)
 			if tc.container == "" {
-				if dino.Len() != 0 || result.ContainerModel != "" || result.Containers != nil {
-					t.Fatal(result)
+				if sam.Len() != 0 || dino.Len() != 0 {
+					t.Fatal("worker started for incomplete request")
 				}
-			} else {
-				check(&dino, `{"tool":"grounding-dino-tiny","container":"panel"}`)
-				if err == nil && (result.ContainerModel != "tiny" || len(result.Containers) != 1 || result.Containers[0].Bounds[2] != 5) {
-					t.Fatal(result)
-				}
+				return
+			}
+			check(&sam, `{"tool":"locate-object","object":"tile"}`)
+			check(&dino, `{"tool":"grounding-dino-tiny","container":"panel"}`)
+			if err == nil && (result.ContainerModel != "tiny" || len(result.Containers) != 1 || result.Containers[0].Bounds[2] != 5) {
+				t.Fatal(result)
 			}
 			if err == nil && (result.Model != "sam" || len(result.Boxes) != 1 || result.Boxes[0].Bounds[2] != 3) {
 				t.Fatal(result)

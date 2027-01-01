@@ -489,7 +489,7 @@ func TestIndependentObservePrompt(t *testing.T) {
 
 func TestStagePromptsStayLocalAndMatchPreview(t *testing.T) {
 	const from, to = "blue tile", "white slot"
-	s, m := fixtureSession(t, "READY", "two items", `{"action":"drag","target":{"tool":"locate-vlm","description":"blue tile"},"destination":{"tool":"locate-vlm","description":"white slot"}}`, "100,200", "900,800")
+	s, m := fixtureSession(t, "READY", "two items", `{"action":"drag","target":{"tool":"locate-vlm","target":"blue tile"},"destination":{"tool":"locate-vlm","target":"white slot"}}`, "100,200", "900,800")
 	s.scope = DesktopScope()
 	m.scriptDecisions = false
 	s.task.StabilityPrompt = "Watch tiles.\n\nIgnore banners."

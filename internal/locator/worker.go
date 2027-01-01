@@ -88,7 +88,7 @@ func (w *Workers) Detect(ctx context.Context, p *evidencereader.Sample, r Reques
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	if r.Tool == Text && r.ROI != nil && (!validROI(r.ROI) || p.Width < GridSize || p.Height < GridSize) {
+	if !r.hasRequiredScope() || r.Tool == Text && (p.Width < GridSize || p.Height < GridSize) {
 		return Result{}, ErrRequest
 	}
 	if (r.Tool != Text && r.Tool != Object) || p.Width <= 0 || p.Height <= 0 || len(p.Pixels) != 4*p.Width*p.Height {
@@ -99,7 +99,7 @@ func (w *Workers) Detect(ctx context.Context, p *evidencereader.Sample, r Reques
 	}
 	// Each backend sees the same full frame. Only Go interprets ROI and ordering.
 	result, err := w.detectOne(ctx, p, Request{Tool: Object, Object: r.Object})
-	if err != nil || r.Container == "" {
+	if err != nil {
 		return result, err
 	}
 	region, err := w.detectOne(ctx, p, Request{Tool: containerWorker, Container: r.Container})
