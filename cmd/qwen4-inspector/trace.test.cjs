@@ -2,9 +2,9 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const { inferenceSteps, stepRow, inferencePanels } = vm.runInNewContext(
+const { beginInference, finishInference, attachInput, inputViews, inferenceSteps, stepRow, inferencePanels } = vm.runInNewContext(
   fs.readFileSync(__dirname + "/trace.js", "utf8") +
-    "\n;({inferenceSteps,stepRow,inferencePanels})",
+    "\n;({beginInference,finishInference,attachInput,inputViews,inferenceSteps,stepRow,inferencePanels})",
   { esc: String, details: () => "", json: JSON.stringify, fmt: String },
 );
 
@@ -261,4 +261,49 @@ test("Stability displays every input in order, including identical captures", ()
   assert.doesNotMatch(inferencePanels(turn, 1, 2), /stability-frames/);
   turn.steps[0].pending = true;
   assert.doesNotMatch(inferencePanels(turn, 0, 2), /<img/);
+});
+
+test("discard reason and rejected response belong to the final decision only", () => {
+  const t = {
+    id: "example",
+    steps: inferenceSteps({ tokenBudgets: [
+      { stage: "decide" },
+      { stage: "decide", generatedTokens: 30 },
+    ] }),
+    events: [{ event: "discard", data: { proposal: "example", reason: "REALTIME_INVALID_DECISION" } }],
+  };
+  assert.doesNotMatch(inferencePanels(t, 0), /指令格式無效/);
+  assert.match(inferencePanels(t, 1), /指令格式無效，未派發.*[\s\S]*30 tokens/);
+  t.events[0].data.proposal = "other";
+  assert.doesNotMatch(inferencePanels(t, 1), /指令格式無效/);
+  t.steps[1].rejectedResponse = "DRAG source only";
+  assert.match(inferencePanels(t, 1), /DRAG source only/);
+  t.steps[1].responseRedacted = true;
+  assert.doesNotMatch(inferencePanels(t, 1), /DRAG source only/);
+  assert.match(inferencePanels(t, 1), /已遮蔽/);
+});
+
+test("worker input stays with the matching Live and Replay step", () => {
+  const turns = [];
+  const data = { id: "t", stage: "decide", prompt: "history\ncurrent" };
+  beginInference(turns, { data });
+  beginInference(turns, { data });
+  const input = {
+    ids: [12, 248056, 248056, 15],
+    text: "history\ncurrent<|image_pad|><|image_pad|>tail",
+    imageKeys: ["a"],
+  };
+  const d = { ...data, input, index: 1 };
+  for (const mismatch of [{ id: "other" }, { stage: "zoom" }, { index: 0 }])
+    assert.equal(attachInput(turns[0], { ...d, ...mismatch }), undefined);
+  assert.equal(attachInput(turns[0], d).input, input);
+  finishInference(turns, { data: { turn: { id: "t", tokenBudgets: [data, data] } } });
+  const [old, latest] = turns[0].steps;
+  assert.equal(inputViews(old).length, 1);
+  assert.equal(inputViews(old)[0][1], data.prompt);
+  const views = inputViews(latest);
+  assert.match(views[0][1], /current\[圖片 1 · 2 tokens\]tail/);
+  assert.equal(views[1][1], input.text);
+  assert.equal(views[2][1], JSON.stringify(input.ids));
+  assert.equal(attachInput(turns[0], d), undefined);
 });

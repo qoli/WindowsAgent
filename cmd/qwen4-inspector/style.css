@@ -671,10 +671,10 @@ del {
   gap: var(--inset);
   min-width: 0;
 }
-.inference > :is(.reply, .prompt) {
+#step-panels > :is(.reply, .prompt) {
   padding: var(--inset);
 }
-.inference > :is(.reply, .prompt) h3 {
+#step-panels > :is(.reply, .prompt) h3 {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -734,3 +734,39 @@ del {
     height: 25svh;
   }
 }
+
+#step-panels [data-input] {
+  margin-left: auto;
+  color: var(--mint);
+  font-size: 13px;
+}
+#model-input[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(960px, 96vw);
+  height: 92dvh;
+  max-width: 96vw;
+  padding: var(--inset);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+#model-input::backdrop { background: #000b; }
+#model-input .bar { padding: 0 0 8px; justify-content: space-between; }
+#model-input pre {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  user-select: text;
+}
+#input-options, #input-tools {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#model-input button { font-size: 13px; padding: 6px 9px; }
+#input-options [aria-pressed=true] { color: var(--mint); border-color: var(--mint); }
+#copy-input { margin-left: auto; }
+body:has(#model-input[open]) { overflow: hidden; }

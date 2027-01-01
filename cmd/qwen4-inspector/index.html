@@ -33,12 +33,23 @@
     <div id="notice" role="status"></div>
     <div id="page"></div>
   </main>
+  <dialog id="model-input" aria-labelledby="input-title">
+    <div class="bar"><h2 id="input-title"></h2><button id="dismiss-input">關閉</button></div>
+    <div id="input-options"></div>
+    <small id="input-info"></small>
+    <pre tabindex="0"></pre>
+    <div id="input-tools">
+      <button id="input-history">歷史</button>
+      <button id="input-current">最新讀屏</button>
+      <button id="copy-input">複製</button>
+    </div>
+  </dialog>
   <aside id="copy-status" hidden>
     <div class="row">
       <span role="status"></span
       ><button id="dismiss-copy" aria-label="關閉">×</button>
     </div>
-    <textarea readonly aria-label="識別碼" rows="5"></textarea>
+    <textarea readonly aria-label="複製內容" rows="5"></textarea>
   </aside>
   <script src="reference.js"></script>
   <script src="timing.js"></script>

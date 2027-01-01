@@ -57,7 +57,7 @@ async function copyReference(code, label) {
       panel.hidden = true;
     }, 2200);
   } else {
-    message.textContent = "請長按下方識別碼複製";
+    message.textContent = "請長按下方內容複製";
     field.value = code;
     field.focus({ preventScroll: true });
     field.select();

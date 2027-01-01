@@ -62,6 +62,18 @@ function openEpisode(i) {
     if (e.target !== stream) return;
     const row = JSON.parse(e.data),
       d = row.data;
+    if (row.event === "inference.input") {
+      if (d.stage === "proof") {
+        proofTrace = { ...proofTrace, id: d.id, input: d.input, steps: proofTrace?.steps ?? [] };
+      } else {
+        const step = attachInput(turns.at(-1), d);
+        if (step && turns[selected]?.steps[stage] === step) {
+          const button = $("[data-input]");
+          if (button) button.textContent = "Raw · 上下文";
+        }
+      }
+      return;
+    }
     if (row.event === "inference.thinking") {
       const proof = d.stage === "proof";
       if (proof && proofTrace?.id !== d.id) {
@@ -108,6 +120,7 @@ function openEpisode(i) {
             ...d,
             ...proofPrompt,
             stage: "proof",
+            input: proofTrace?.id === proofPrompt?.id ? proofTrace?.input : undefined,
             thinking:
               proofTrace?.id === proofPrompt?.id
                 ? proofTrace?.steps[0].thinking
@@ -124,6 +137,8 @@ function openEpisode(i) {
       stage = Math.max(0, (turns.at(-1)?.steps.length || 1) - 1);
     }
     if (
+      ((page === "Live" || page === "Replay") &&
+        row.event === "discard" && d.proposal === turns[selected]?.id) ||
       (page === "Live" && follow) ||
       (page === "Replay" &&
         (follow ||
@@ -548,6 +563,7 @@ document.onclick = (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   const d = b.dataset;
+  if (d.input !== undefined) return showInput(turns[selected], stage);
   if (d.reference) return copyReference(d.reference, b.textContent);
   if (d.page) changePage(d.page);
   if (d.turn !== undefined) {
@@ -632,3 +648,57 @@ async function refresh() {
   }
 }
 refresh();
+
+// Hold the selected request still while Live advances in the background.
+function showInput(turn, i) {
+  const step = turn.steps[i], input = step.input;
+  const modal = $("#model-input"), box = modal.querySelector("pre");
+  const views = inputViews(step);
+  $("#input-title").textContent = "Turn " + num(selected) + " · " + (step.label || step.stage).toUpperCase();
+  const options = $("#input-options");
+  function show(index) {
+    const [name, text] = views[index];
+    for (const [n, button] of [...options.children].entries())
+      button.setAttribute("aria-pressed", String(n === index));
+    $("#input-info").textContent = input
+      ? input.ids.length + " tokens · " + input.imageKeys.length + " 張圖片" +
+        (index === 0 ? " · 圖片佔位符已折疊" : "")
+      : "僅有記錄的 Prompt，未取得原始輸入序列。";
+    box.textContent = text;
+    box.scrollTop = 0;
+    for (const [selector, marker] of [
+      ["#input-history", "Earlier turns across windows"],
+      ["#input-current", "LATEST SCREEN NOW:"],
+    ]) {
+      const button = $(selector);
+      const at = text.lastIndexOf(marker);
+      button.hidden = at < 0;
+      button.onclick = () => {
+        const range = document.createRange();
+        range.setStart(box.firstChild, at);
+        range.setEnd(box.firstChild, at + marker.length);
+        box.scrollTop += range.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
+      };
+    }
+    $("#copy-input").onclick = () => copyReference(text, "複製 " + name);
+  }
+  options.replaceChildren(...views.map(([name], n) => {
+    const button = document.createElement("button");
+    button.textContent = name;
+    button.onclick = () => show(n);
+    return button;
+  }));
+  const status = $("#copy-status");
+  status.hidden = true;
+  modal.append(status);
+  modal.onclose = () => {
+    status.hidden = true;
+    document.body.append(status);
+    options.replaceChildren();
+    box.textContent = "";
+    for (const button of modal.querySelectorAll("#input-tools button")) button.onclick = null;
+  };
+  $("#dismiss-input").onclick = () => modal.close();
+  show(0);
+  modal.showModal();
+}

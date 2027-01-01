@@ -59,9 +59,21 @@ validated response. Live displays these in newest-first order until the
 final turn replaces the in-progress entry. Older runners expose prompts
 while running but only publish the frame and answers at turn completion. Old runs without prompts are displayed without reconstruction.
 
+Open **Raw · 上下文** in the Prompt panel to inspect one request while
+Live continues. The native runner emits `inference.input` after writing
+the language worker request. Turn ID, zero-based request index and stage
+link it to the same step in Live and Replay. Raw decodes every token,
+including control tokens and image placeholders. The compact view folds
+image pads. Token IDs include cached prefixes. Parameters show image keys
+in order, the requested checkpoint boundary, output limit and sampling.
+Binary image features are excluded. Older recordings expose only the
+stored prompt and never reconstruct a missing token sequence.
+
 Treat the entire output directory as private. Prompts include screen text,
-instructions and history. Unparsed decisions and literal TEXT values remain
-redacted. Truncated read and locate text is shown only when decodable.
+instructions and history. The private journal preserves invalid DECIDE responses
+separately from accepted commands. Responses containing a TEXT command
+are redacted on rejection. Accepted TEXT commands show only a character
+count. Older journals may retain only the discard reason and token count. Truncated read and locate text is shown only when decodable.
 
 ## Report an issue
 

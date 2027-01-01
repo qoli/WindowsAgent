@@ -75,12 +75,39 @@ function stabilityImages(frames, episodeIndex, pending) {
   return `<div class="stability-frames" aria-label="由舊到新的輸入畫面">${images.join("")}</div>`;
 }
 
+function attachInput(t, d) {
+  const step = t?.steps[d.index];
+  if (!t?.inProgress || t.id !== d.id || !step?.pending || step.stage !== d.stage)
+    return;
+  step.input = d.input;
+  return step;
+}
+
+function inputViews(step) {
+  const input = step.input;
+  if (!input) return [["Prompt", step.prompt ?? "此紀錄未保存提示詞。"]];
+  let image = 0;
+  const compact = input.text.replace(/(?:<\|image_pad\|>)+/g, pads =>
+    "[圖片 " + (++image) + " · " + pads.length / "<|image_pad|>".length + " tokens]");
+  return [
+    ["上下文", compact],
+    ["Raw", input.text],
+    ["Token IDs", JSON.stringify(input.ids)],
+    ["參數", json({ imageKeys: input.imageKeys, pin: input.pin, limit: input.limit, sampling: input.sampling })],
+  ];
+}
+
 function inferencePanels(t, i, episodeIndex) {
   const s = t.steps[i];
   if (!s) return "";
   const label = esc((s.label || s.stage).toUpperCase());
   const prompt = s.prompt ?? "此紀錄未保存該次提示詞。";
-  const raw = s.answer?.text || s.partial || s.verdict;
+  const rejected = s.stage === "decide" && i === t.steps.length - 1 &&
+    (s.rejectedResponse || s.responseRedacted || t.events?.some(
+      e => e.event === "discard" && e.data?.proposal === t.id &&
+        e.data?.reason === "REALTIME_INVALID_DECISION",
+    ));
+  const raw = s.answer?.text || s.rejectedResponse || s.partial || s.verdict;
   const count = s.generatedTokens ?? s.answer?.generatedTokens;
   const missing = s.pending
     ? "推理中，等待回應…"
@@ -89,6 +116,9 @@ function inferencePanels(t, i, episodeIndex) {
       : count
         ? `已生成 ${count} tokens，紀錄未保存回應原文。`
         : "紀錄未保存回應原文。";
+  const response = s.responseRedacted
+    ? "含 TEXT 指令，已遮蔽回應原文。"
+    : raw || missing;
   const grid =
     !raw &&
     t.grid &&
@@ -100,14 +130,15 @@ function inferencePanels(t, i, episodeIndex) {
     ? `<h4>已解析的 GRID 請求</h4><pre>${esc(grid.Rows)} × ${esc(grid.Columns)}\n${esc(grid.Question)}</pre>`
     : "";
   return `<section class="reply" aria-labelledby="response-title">
- <h3 id="response-title">Response · 回應${s.truncated ? "（截斷）" : ""}<small>${label}</small></h3>
- <div class="response-body"><pre>${esc(raw || missing)}</pre>${parsed}</div></section>
+ <h3 id="response-title">Response · 回應${rejected ? "（指令格式無效，未派發）" : ""}${s.truncated ? "（截斷）" : ""}<small>${label}</small></h3>
+ <div class="response-body"><pre>${esc(response)}</pre>${parsed}</div></section>
  <section class="prompt" aria-labelledby="prompt-title">
- <h3 id="prompt-title">Prompt · 提示詞<small>${label}</small></h3>
+ <h3 id="prompt-title">Prompt · 提示詞<small>${label}</small>
+ <button data-input>${s.input ? "Raw · 上下文" : "查看上下文"}</button></h3>
  ${s.stage === "stability" ? stabilityImages(t.stabilityFrames, episodeIndex, s.pending) : ""}
  <pre>${esc(prompt)}</pre></section>
  <div class="panels">${thinkingPanel(s)}
- ${details("Inference metrics", json({ ...s, thinking: undefined, prompt: undefined, label: undefined }))}
+ ${details("Inference metrics", json({ ...s, input: undefined, rejectedResponse: undefined, thinking: undefined, prompt: undefined, label: undefined }))}
  </div>`;
 }
 
@@ -193,6 +224,7 @@ function finishInference(turns, row) {
       const prior = prev.steps[i];
       if (prior?.stage !== step.stage) return;
       if (prior.thinkingTrace === false) step.thinkingTrace = false;
+      if (prior.input) step.input = prior.input;
       if (prior.thinking) step.thinking = prior.thinking;
     });
     complete.events = prev.events;
