@@ -1,6 +1,6 @@
 ---
 name: use-windows-pc
-description: "Operate one user-configured Windows PC through stable WindowsAgent capture, file transfer, structured process execution, bounded key and pointer input, installed Rule Actions, and local application workspaces. Use for normal end-user Windows inspection and operation. Resolve the configured host and read its private pc-spec.md before choosing a capability or operating the PC."
+description: Control a configured WindowsAgent PC.
 ---
 
 # Use Windows PC

@@ -1,6 +1,6 @@
 ---
 name: use-windows-osd
-description: "Use from any local Codex Desktop conversation to point out a Windows screen item, draw or update arrows, boxes and labels, show a short tip, or clear this conversation's markings. Use for Windows OSD、畫箭頭、畫框、標記位置、幫我指一下、更新或清除標籤. Works independently of F9, games and chat forwarding."
+description: Annotate or clear Windows OSD overlays.
 ---
 
 # Windows 畫面標註

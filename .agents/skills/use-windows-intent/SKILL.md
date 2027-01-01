@@ -1,6 +1,6 @@
 ---
 name: use-windows-intent
-description: "在對話中約定、記住、查看、修改、暫停、恢復或清除各遊戲與 EXE 的 F9 行為和回答偏好。管理 WindowsAgent 的 windows-intent.exe。安裝與設定 F9、檢查狀態、OpenAI 登入與裝置授權、8 位電腦配對、指定對話綁定、新增或修改 EXE Rule、調整浮窗與畫面權限。收到實際截圖批次時用 use-windows-intent-f9。"
+description: 設定 WindowsIntent、配對、綁定對話或管理 EXE 的 F9 偏好。
 ---
 
 # Windows F9 設定與授權

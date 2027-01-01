@@ -1,6 +1,6 @@
 ---
 name: use-windows-intent-f9
-description: "處理 WindowsIntent 的 [F9 批次編號]，按需讀圖、查 EXE 約定，在原對話回覆和標記。"
+description: 收到 WindowsIntent [F9 批次編號] 時按需讀圖、回覆或標記。
 ---
 
 # F9

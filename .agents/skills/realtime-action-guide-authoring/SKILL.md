@@ -1,6 +1,6 @@
 ---
 name: realtime-action-guide-authoring
-description: 編寫、審查或測試 Realtime Action 的 Qwen4 Streaming 指南。受託執行時，依現況規劃、驗收並接續剩餘工作。
+description: 編寫、審查、測試或執行 Qwen4 的 Realtime Action 指南。
 ---
 
 # Realtime Action 指南編寫

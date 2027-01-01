@@ -1,6 +1,6 @@
 ---
 name: game-companion
-description: "跨遊戲陪玩與現場操作分工。從第一次玩新遊戲、一起研究玩法，到安排遊戲或應用操作、持續開發 Action、探索新題目、集中驗收和接續進度。"
+description: 跨遊戲陪玩、攻略協作、操作分工及 Action 開發與驗收。
 ---
 
 # 遊戲陪玩
