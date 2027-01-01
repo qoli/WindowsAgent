@@ -476,7 +476,7 @@ func TestIndependentObservePrompt(t *testing.T) {
 			t.Fatal(tr, err)
 		}
 		prompts := m.prompts[3*i:]
-		if !strings.Contains(prompts[2], decisionSystem) || prompts[0] != s.task.stabilityPrompt() || prompts[1] != want || strings.Contains(prompts[2], "Read the highlighted label.") || strings.Contains(prompts[2], "first line was already answered") || !strings.Contains(prompts[2], "指南：\n"+s.task.Guide) || !strings.Contains(prompts[2], "Observe：\n"+reading) {
+		if !strings.Contains(prompts[2], decisionSystem(s.locators)) || prompts[0] != s.task.stabilityPrompt() || prompts[1] != want || strings.Contains(prompts[2], "Read the highlighted label.") || strings.Contains(prompts[2], "first line was already answered") || !strings.Contains(prompts[2], "指南：\n"+s.task.Guide) || !strings.Contains(prompts[2], "Observe：\n"+reading) {
 			t.Fatal(prompts)
 		}
 		if i == 0 {
@@ -489,7 +489,7 @@ func TestIndependentObservePrompt(t *testing.T) {
 
 func TestStagePromptsStayLocalAndMatchPreview(t *testing.T) {
 	const from, to = "blue tile", "white slot"
-	s, m := fixtureSession(t, "READY", "two items", `{"action":"drag","target":"blue tile","destination":"white slot"}`, "100,200", "900,800")
+	s, m := fixtureSession(t, "READY", "two items", `{"action":"drag","target":{"tool":"locate-vlm","description":"blue tile"},"destination":{"tool":"locate-vlm","description":"white slot"}}`, "100,200", "900,800")
 	s.scope = DesktopScope()
 	m.scriptDecisions = false
 	s.task.StabilityPrompt = "Watch tiles.\n\nIgnore banners."

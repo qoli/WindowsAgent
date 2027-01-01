@@ -1,6 +1,6 @@
 # Go Realtime Action 推理設定速查
 
-指標定位預設開啟 `locate-text` 與 `locate-object`。兩者的 ROI 都採 8×8 網格，左上角為 [1,1]。文字定位用單格裁圖。物件定位的 `roi` 可指定單格或含首尾格的 [左,上,右,下]，也可另給 `container` 描述容器。兩者都可省略。SAM 3 在全圖搜尋物件。只有指定 `container` 才會使用 Grounding DINO Tiny 在同一張全圖搜尋容器。可用 `--dino-python` 與 `--dino-model` 指定其 Python 環境與本機模型目錄。Go 依物件中心篩選，兩者同時指定時取 ROI 與最高分容器框的交集，再按 `relation` 排序。格式錯誤的物件 ROI 會被忽略。
+指標定位預設開啟 `locate-text` 與 `locate-object`。只有文字定位使用 8×8 網格的單格 ROI，左上角為 [1,1]。物件定位忽略舊請求中的 `roi`。SAM 3 在全圖搜尋物件。只有指定 `container` 才會使用 Grounding DINO Tiny 在同一張全圖搜尋容器。可用 `--dino-python` 與 `--dino-model` 指定其 Python 環境與本機模型目錄。指定容器時，Go 保留中心落在最高分容器框內的物件，再按 `relation` 排序。
 
 `relation` 用 `@1` 指定第一順位，`@2` 指定第二順位。例如 `"LEFT@1, BOTTOM@2"` 取最左欄中最下方的物件，`"BOTTOM@1, LEFT@2"` 取最底排中最左方的物件。標記優先於書寫順序。只指定一個方向時可寫 `"RIGHT@1"`。舊版未標記的陣列仍依原順序執行。
 要用 VLM，請在 episode 頂層的 `locators` 清單中加入 `locate-vlm`。

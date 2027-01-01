@@ -78,10 +78,12 @@ func (o Operation) destination(p Point) *Point {
 }
 
 type Decision struct {
-	Reason      string    `json:"reason,omitempty"`
-	Destination string    `json:"destination,omitempty"`
-	Op          Operation `json:"op"`
-	Target      string    `json:"target,omitempty"`
+	TargetTool      string    `json:"targetTool,omitempty"`
+	DestinationTool string    `json:"destinationTool,omitempty"`
+	Reason          string    `json:"reason,omitempty"`
+	Destination     string    `json:"destination,omitempty"`
+	Op              Operation `json:"op"`
+	Target          string    `json:"target,omitempty"`
 	ModifiedInput
 	KeyInput
 }
@@ -273,7 +275,7 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool) (qwen4.Decisi
 	}
 	var system, prefix, current string
 	if s.task.ObservePrompt != "" {
-		system = decisionSystem
+		system = decisionSystem(s.locators)
 		if debugDone {
 			system += "\n完成時在 reason 說明可見的完成證據。"
 		}

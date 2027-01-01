@@ -49,8 +49,8 @@ func previewWithTools(in io.Reader, out io.Writer, stage realtime.Stage, debug, 
 	}
 	var input struct {
 		realtime.Task
-		Reading string `json:"reading"`
-		Target  string `json:"target"`
+		Reading string          `json:"reading"`
+		Target  json.RawMessage `json:"target"`
 	}
 	if err = json.Unmarshal(data, &input); err != nil {
 		return err
@@ -68,7 +68,16 @@ func previewWithTools(in io.Reader, out io.Writer, stage realtime.Stage, debug, 
 			return realtime.ErrTask
 		}
 	}
-	preview.Reading, preview.Target = input.Reading, input.Target
+	preview.Reading = input.Reading
+	if stage == realtime.Locate && len(input.Target) > 0 {
+		if err = json.Unmarshal(input.Target, &preview.Target); err != nil {
+			var endpoint realtime.Endpoint
+			if err = json.Unmarshal(input.Target, &endpoint); err != nil {
+				return err
+			}
+			preview.Target, preview.TargetTool = endpoint.Description, endpoint.Tool
+		}
+	}
 	prompt, err := preview.Prompt(input.Task)
 	if err != nil {
 		return err

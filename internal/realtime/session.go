@@ -461,7 +461,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	default:
 	}
 	if s.task.ObservePrompt != "" {
-		t.Decision, err = parseJSONDecision(answer, false)
+		t.Decision, err = parseJSONDecision(answer, false, s.locators)
 	} else {
 		t.Decision, err = parseDecision(answer)
 	}
@@ -476,28 +476,20 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	if err = boundary(Decide); err != nil {
 		return t, err
 	}
-	localized := t.Decision
-	if s.task.ObservePrompt != "" && t.Op.Pointer() && !s.locators.VLMOnly() {
-		// Use the already selected Decide worker to translate each description
-		// into a detector request. The optional coordinate VLM stays independent.
-		targets := []*string{&localized.Target}
-		if t.Op == Drag {
-			targets = append(targets, &localized.Destination)
-		}
-		for _, target := range targets {
-			reply, e := infer(Locate, Decide, s.task.detectorPrompt(s.locators, *target), nil)
+	var endpoints []locator.Request
+	if t.TargetTool != "" {
+		endpoints, err = t.Decision.locatorRequests(s.task, func(prompt string) (string, error) {
+			reply, e := infer(Locate, Decide, prompt, nil)
 			if e != nil {
-				return t, e
+				return "", e
 			}
-			*target = reply
-			if err = boundary(Locate); err != nil {
-				return t, err
-			}
-		}
+			return reply, boundary(Locate)
+		})
+	} else {
+		endpoints, err = requests(s.locators, t.Decision)
 	}
-	endpoints, e := requests(s.locators, localized)
-	if e != nil {
-		return t, e
+	if err != nil {
+		return t, err
 	}
 	for i, r := range endpoints {
 		point, e := s.localize(ctx, &t, r, ask)

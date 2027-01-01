@@ -43,13 +43,17 @@ func (t Tools) Validate() error {
 func (t Tools) VLMOnly() bool { return len(t) == 1 && t[0] == VLM }
 
 func (t Tools) Policy() string {
-	s := "\nEach pointer target (including both DRAG endpoints) is one JSON object. Choose one enabled tool per target. No coordinates."
+	return "\nEach pointer target (including both DRAG endpoints) is one JSON object. Choose one enabled tool per target. No coordinates." + t.ArgumentPolicy()
+}
+
+func (t Tools) ArgumentPolicy() string {
+	var s string
 	for _, tool := range t.Effective() {
 		switch tool {
 		case Text:
 			s += "\nVisible label: " + `{"tool":"locate-text","text":"Settings","roi":[2,4]}` + fmt.Sprintf(" Use exact visible text. For text, roi is a coarse %[1]dx%[1]d grid [column,row]. The leftmost column is 1, the rightmost is %[1]d. The top row is 1, the bottom is %[1]d. Top left is [1,1].", GridSize)
 		case Object:
-			s += "\nVisual object: " + `{"tool":"locate-object","object":"blue gem","roi":[2,3,6,7],"relation":"LEFT@1, BOTTOM@2"}` + fmt.Sprintf(" Use a short English visual noun (color + item only). To scope ordering to a region, give optional roi covering the WHOLE region [left,top,right,bottom] in inclusive %[1]dx%[1]d cells (1..%[1]d from top left), or describe an optional container by side and shape. Omit both for full screen. Optional relation is text: DIRECTION@level. @1 selects the extreme column (LEFT/RIGHT) or row (TOP/BOTTOM). @2 breaks ties on the other axis if requested. Without relation use highest score.", GridSize)
+			s += "\nVisual object: " + `{"tool":"locate-object","object":"blue gem","relation":"LEFT@1, BOTTOM@2"}` + " Use a short English visual noun (color + item only). Optionally describe a container by side and shape. Optional relation is text: DIRECTION@level. @1 selects the extreme column (LEFT/RIGHT) or row (TOP/BOTTOM). @2 breaks ties on the other axis if requested. Without relation use highest score."
 		case VLM:
 			s += "\nVisual description: " + `{"tool":"locate-vlm","target":"small red button below the title"}`
 		}
@@ -100,12 +104,8 @@ func (t Tools) Parse(s string) (Request, error) {
 	if strictjson.Validate(b) != nil || json.Unmarshal(b, &fields) != nil || json.Unmarshal(fields["tool"], &r.Tool) != nil {
 		return Request{}, ErrRequest
 	}
-	// An unusable object ROI has no effect on the request.
+	// Ignore legacy object regions. Only OCR uses grid coordinates.
 	if r.Tool == Object {
-		var roi []int
-		if json.Unmarshal(fields["roi"], &roi) == nil && validObjectROI(roi) {
-			r.ROI = roi
-		}
 		delete(fields, "roi")
 	}
 	for k, v := range fields {
@@ -190,19 +190,6 @@ func validROI(roi []int) bool {
 	return len(roi) == 2 && roi[0] >= 1 && roi[0] <= GridSize && roi[1] >= 1 && roi[1] <= GridSize
 }
 
-func validObjectROI(roi []int) bool {
-	return validROI(roi) || len(roi) == 4 && validROI(roi[:2]) && validROI(roi[2:]) && roi[0] <= roi[2] && roi[1] <= roi[3]
-}
-
-// Object geometry stays in native pixels. SAM always sees the pinned full frame.
-func (r Request) objectRegion(w, h int) [4]int {
-	if !validObjectROI(r.ROI) {
-		return [4]int{0, 0, w, h}
-	}
-	end := r.ROI[len(r.ROI)-2:]
-	return [4]int{(r.ROI[0] - 1) * w / GridSize, (r.ROI[1] - 1) * h / GridSize, end[0] * w / GridSize, end[1] * h / GridSize}
-}
-
 func horizontal(d string) bool { return d == "LEFT" || d == "RIGHT" }
 
 type Box struct {
@@ -279,16 +266,13 @@ func (r Request) Center(v Result, w, h int) (int, int, error) {
 			return 0, 0, Miss("CONTAINER_NOT_FOUND")
 		}
 	}
-	region := r.objectRegion(w, h)
 	var boxes []Box
 	for _, b := range v.Boxes {
 		if !b.valid(w, h) {
 			return 0, 0, ErrProtocol
 		}
 		if r.Tool == Object {
-			cx, cy := int(b.axis("LEFT")), int(b.axis("TOP"))
-			inside := cx >= region[0] && cy >= region[1] && cx < region[2] && cy < region[3]
-			if b.Score <= 0.30 || !inside || (container.Score != 0 && !container.containsCenter(b)) {
+			if b.Score <= 0.30 || (container.Score != 0 && !container.containsCenter(b)) {
 				continue
 			}
 		}

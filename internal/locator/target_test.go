@@ -57,8 +57,8 @@ func TestGrid(t *testing.T) {
 	}
 }
 
-func TestObjectIgnoresMalformedROI(t *testing.T) {
-	for _, extra := range []string{"", `,"roi":[1]`, `,"roi":[4,2,3,6]`, `,"roi":[0,999]`, `,"roi":null`, `,"roi":"left"`, `,"roi":{"x":4}`} {
+func TestObjectIgnoresLegacyROI(t *testing.T) {
+	for _, extra := range []string{"", `,"roi":[1,1]`, `,"roi":[1,1,3,6]`, `,"roi":[1]`, `,"roi":[4,2,3,6]`, `,"roi":[0,999]`, `,"roi":null`, `,"roi":"left"`, `,"roi":{"x":4}`} {
 		r, err := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","relation":["RIGHT"]` + extra + "}")
 		if err != nil || r.ROI != nil || r.Viewport(800, 400) != [4]int{0, 0, 800, 400} {
 			t.Fatal(extra, r, err)
@@ -70,24 +70,14 @@ func TestObjectIgnoresMalformedROI(t *testing.T) {
 	}
 }
 
-func TestObjectROI(t *testing.T) {
-	if !strings.Contains(Tools{Object}.Policy(), "roi") {
-		t.Fatal("missing ROI")
+func TestObjectFullFrame(t *testing.T) {
+	if strings.Contains(Tools{Object}.Policy(), "roi") || !strings.Contains(Tools{Text}.Policy(), "roi") {
+		t.Fatal("only OCR should advertise roi")
 	}
-	v := Result{Boxes: []Box{{[4]float64{0, 0, 16, 16}, .92}, {[4]float64{150, 90, 170, 110}, .87}, {[4]float64{710, 370, 750, 390}, .98}}}
-	for _, tc := range []struct {
-		extra string
-		x     int
-	}{
-		{"", 730}, {`,"roi":[1,1]`, 8}, {`,"roi":[1,1,3,6]`, 160}, {`,"roi":[8,8]`, 730},
-	} {
-		r, e := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","relation":["RIGHT"]` + tc.extra + "}")
-		if e != nil || r.Viewport(800, 400) != [4]int{0, 0, 800, 400} {
-			t.Fatal(r, e)
-		}
-		if x, _, err := r.Center(v, 800, 400); err != nil || x != tc.x {
-			t.Fatal(r, x, err)
-		}
+	r := Request{Tool: Object, Object: "tile", ROI: []int{1, 1}}
+	v := Result{Boxes: []Box{{[4]float64{0, 0, 16, 16}, .92}, {[4]float64{710, 370, 750, 390}, .98}}}
+	if x, _, err := r.Center(v, 800, 400); err != nil || x != 730 {
+		t.Fatal(x, err)
 	}
 }
 
@@ -118,7 +108,7 @@ func TestContainerBeforeOrdering(t *testing.T) {
 	}
 }
 
-func TestObjectROIAndContainerIntersect(t *testing.T) {
+func TestObjectContainerIgnoresLegacyROI(t *testing.T) {
 	r, err := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","container":"panel","roi":[2,1,3,4],"relation":["RIGHT"]}`)
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +122,7 @@ func TestObjectROIAndContainerIntersect(t *testing.T) {
 		t.Fatal(x, y, e)
 	}
 	v.Boxes = append(v.Boxes[:1], v.Boxes[2:]...)
-	if _, _, e := r.Center(v, 800, 400); e != Miss("OBJECT_NOT_FOUND") {
+	if x, _, e := r.Center(v, 800, 400); e != nil || x != 50 {
 		t.Fatal(e)
 	}
 }
