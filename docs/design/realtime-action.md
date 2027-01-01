@@ -15,7 +15,7 @@ historical experiments. They are neither dependencies nor fallback options.
 ## Responsibilities
 
 - **Astra** preserves the user's goal and scope, chooses a strategy and
-  writes one fixed guide plus an independently understandable visible
+  writes a fixed Observe prompt and guide plus an independently understandable visible
   completion condition. Follow the [authoring contract](../../.agents/skills/realtime-action-guide-authoring/SKILL.md).
   Guide authoring grants no permission to operate a live surface.
 - **The selected model** reads the unmarked screen, chooses one operation, and locates
@@ -154,7 +154,7 @@ image history.
 ## Conversation and receipts
 
 The [Go session](../../internal/realtime/session.go) has one owner, one
-immutable goal and guide, and one visible completion condition.
+immutable task with a goal, Observe prompt, guide and visible completion condition.
 
 0. **Stability** asks the model whether the screen is settled enough to use.
    One request contains four separate full-screen images in capture order.
@@ -168,7 +168,10 @@ immutable goal and guide, and one visible completion condition.
    `WAIT` uses the ordinary wait barrier and ends the turn immediately.
    `READY` continues on the fourth frame without spending a decision.
    Any other answer is discarded before Observe.
-1. **Observe** asks only the guide's first line about the pinned full image.
+1. **Observe** asks the complete `task.observePrompt` about the pinned full image.
+   It receives no goal, guide, history or receipt. Only older tasks that omit
+   this field use the first line of `task.guide`. The separate prompt stays
+   private to Observe. Decide receives the resulting reading.
 2. **Decide** starts with the fixed instructions, goal, guide and completion
    condition. Each retained turn appends a JSON line with its observation,
    command and receipt. The text checkpoint ends at the last newline.

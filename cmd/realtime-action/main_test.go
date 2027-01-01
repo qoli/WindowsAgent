@@ -74,6 +74,11 @@ func TestPrivateEpisodeDocument(t *testing.T) {
 		name, src    string
 		input, valid bool
 	}{
+		{"independent observe", with(watchEpisode, `"guide":`, `"observePrompt":"Read both labels.\nInclude their positions.","guide":`), false, true},
+		{"empty observe", with(watchEpisode, `"guide":`, `"observePrompt":"","guide":`), false, false},
+		{"blank observe", with(watchEpisode, `"guide":`, `"observePrompt":" \n ","guide":`), false, false},
+		{"null observe", with(watchEpisode, `"guide":`, `"observePrompt":null,"guide":`), false, false},
+		{"invalid observe", with(watchEpisode, `"guide":`, `"observePrompt":"x\u0000","guide":`), false, false},
 		{"optional decisions", with(watchEpisode, `"decisions":2,`, ""), false, true},
 		{"optional seconds", with(watchEpisode, `"seconds":12,`, ""), false, true},
 		{"optional age", with(watchEpisode, `,"maxAgeMs":1200`, ""), false, true},

@@ -507,7 +507,7 @@ on the Harness. The [Go launcher](cmd/realtime-action/README.md#inference-profil
 also accepts explicit OpenAI Realtime, Responses and compatible Chat
 Completions profiles. An optional `tools` map selects each inference stage's
 API, model, resolution, effort and token budget. Astra writes
-one fixed guide. Stability compares four
+a fixed `task.observePrompt` and a separate `task.guide`. Stability compares four
 fresh frames in time order to check whether the screen is stable enough
 to act on. `WAIT` ends that turn immediately. On `READY`, Observe reads the fourth frame,
 Decide chooses one operation and Locate finds each required pointer target on that

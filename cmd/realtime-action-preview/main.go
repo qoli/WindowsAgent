@@ -47,6 +47,16 @@ func run(in io.Reader, out io.Writer, stage realtime.Stage, debug, reply bool) e
 	if err = json.Unmarshal(data, &input); err != nil {
 		return err
 	}
+	// Only omission selects the legacy guide question, just as in the episode loader.
+	if input.ObservePrompt == "" {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(data, &fields); err != nil {
+			return err
+		}
+		if _, supplied := fields["observePrompt"]; supplied {
+			return realtime.ErrTask
+		}
+	}
 	preview.Reading, preview.Target = input.Reading, input.Target
 	prompt, err := preview.Prompt(input.Task)
 	if err != nil {

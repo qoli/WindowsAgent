@@ -32,3 +32,18 @@ func TestStabilityPreviewRequiresSharedGuide(t *testing.T) {
 		t.Fatal(err, out.String())
 	}
 }
+
+func TestObservePromptOverride(t *testing.T) {
+	const prefix = `{"goal":"Inspect","guide":"Do not click.","condition":"Menu visible","observePrompt":`
+	for _, value := range []string{`"Read the label.\nKeep color."`, `""`, `null`, `"  "`} {
+		var out strings.Builder
+		err := run(strings.NewReader(prefix+value+"}"), &out, realtime.Observe, false, false)
+		if value == `"Read the label.\nKeep color."` {
+			if err != nil || out.String() != "Use ONLY this latest screenshot. Read the label.\nKeep color." {
+				t.Fatal(err, out.String())
+			}
+		} else if err != realtime.ErrTask || out.Len() != 0 {
+			t.Fatal(value, err, out.String())
+		}
+	}
+}

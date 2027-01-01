@@ -25,7 +25,7 @@ func (p DecisionPreview) Prompt(task Task) (string, error) {
 	case Stability:
 		return stabilityPrompt(task.Guide), nil
 	case Observe:
-		return observePrompt(task.Guide), nil
+		return task.observePrompt(), nil
 	case "", Decide:
 		s := Session{task: task, scope: DesktopScope()}
 		return s.renderDecisionPrompt(strings.TrimSpace(p.Reading), p.DebugDone)

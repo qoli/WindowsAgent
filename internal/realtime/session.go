@@ -486,7 +486,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			s.pending = &copy
 			return t, nil
 		}
-		t.Reading, err = ask(Observe, observePrompt(s.task.Guide), nil)
+		t.Reading, err = ask(Observe, s.task.observePrompt(), nil)
 		if err != nil {
 			return t, err
 		}

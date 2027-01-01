@@ -463,7 +463,7 @@ func TestDecideDescribesEachDragEndpointForLocate(t *testing.T) {
 	s.scope = DesktopScope()
 	turn, err := s.Next(context.Background(), allowBoundary)
 	if err != nil || turn.Target != source || turn.Destination != dest || len(m.prompts) != 5 ||
-		m.prompts[1] != observePrompt(fixtureTask.Guide) || !strings.Contains(m.prompts[2], pointerTargetPolicy) ||
+		m.prompts[1] != fixtureTask.observePrompt() || !strings.Contains(m.prompts[2], pointerTargetPolicy) ||
 		m.prompts[3] != locatePrompt(source) || m.prompts[4] != locatePrompt(dest) {
 		t.Fatal(err, m.prompts)
 	}
@@ -496,6 +496,32 @@ func TestExplicitGrantUsesDispatchRounding(t *testing.T) {
 	for i := range 1000 {
 		if s.scope.Region.contains(Point{nativeAxis(i, 2560), 200}) != (i >= 9 && i <= 336) || s.scope.Region.contains(Point{100, nativeAxis(i, 1440)}) != (i >= 117 && i <= 770) {
 			t.Fatal(i)
+		}
+	}
+}
+
+func TestIndependentObservePrompt(t *testing.T) {
+	s, m := fixtureSession(t, "READY", "left label", "WAIT", "READY", "right label", "HANDOFF")
+	s.legacyInference = false
+	s.task.ObservePrompt = "Read the highlighted label.\n\nKeep its position.\n"
+	want := "Use ONLY this latest screenshot. " + s.task.ObservePrompt
+	preview, err := (DecisionPreview{Stage: Observe}).Prompt(s.task)
+	if err != nil || preview != want {
+		t.Fatal(preview, err)
+	}
+	for i, reading := range []string{"left label", "right label"} {
+		tr, err := s.Next(context.Background(), allowBoundary)
+		if err != nil || len(m.prompts) != 3*(i+1) || tr.Reading != reading || len(tr.Budgets) != 3 || tr.Budgets[1].Prompt != want {
+			t.Fatal(tr, err)
+		}
+		prompts := m.prompts[3*i:]
+		if prompts[0] != stabilityPrompt(s.task.Guide) || prompts[1] != want || strings.Contains(prompts[2], "Read the highlighted label.") || strings.Contains(prompts[2], "first line was already answered") || !strings.Contains(prompts[2], "Guide:\n"+s.task.Guide) || !strings.Contains(prompts[2], fmt.Sprintf("LATEST SCREEN NOW: %q", reading)) {
+			t.Fatal(prompts)
+		}
+		if i == 0 {
+			if err := s.Wait(tr.ID); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }

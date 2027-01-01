@@ -23,7 +23,7 @@ func TestStabilityWaitEndsTurnAndStartsFresh(t *testing.T) {
 		t.Fatalf("unexpected early wait lifecycle: %+v", a)
 	}
 	if m.prompts[0] != m.prompts[1] || strings.Contains(m.prompts[0], fixtureTask.Goal) ||
-		m.prompts[2] != observePrompt(fixtureTask.Guide) || !strings.Contains(m.prompts[3], waited) ||
+		m.prompts[2] != fixtureTask.observePrompt() || !strings.Contains(m.prompts[3], waited) ||
 		strings.Contains(m.prompts[3], `"observed":`) {
 		t.Fatal(m.prompts)
 	}
@@ -57,7 +57,7 @@ func TestStabilityIsModelOwnedDespiteMotion(t *testing.T) {
 	if err != nil || tr.Op != Click || len(tr.StabilityFrames) != 4 || len(m.windows) != 1 ||
 		tr.Frame.Sequence != 4 || len(tr.Branches) != 4 || m.windows[0][3] != tr.Sample ||
 		m.windows[0][0].SHA256 == tr.Frame.Digest || m.prompts[0] != stabilityPrompt(fixtureTask.Guide) ||
-		m.prompts[1] != observePrompt(fixtureTask.Guide) {
+		m.prompts[1] != fixtureTask.observePrompt() {
 		t.Fatal(err, tr.StabilityFrames, m.prompts)
 	}
 	for i, p := range m.windows[0] {

@@ -27,9 +27,10 @@ var (
 )
 
 type Task struct {
-	Goal      string `json:"goal"`
-	Guide     string `json:"guide"`
-	Condition string `json:"condition"`
+	Goal          string `json:"goal"`
+	ObservePrompt string `json:"observePrompt,omitempty"`
+	Guide         string `json:"guide"`
+	Condition     string `json:"condition"`
 }
 
 type Operation string
@@ -242,7 +243,11 @@ func normalizedBounds(r Rect, w, h int) string {
 }
 
 func (t Task) validate() error {
-	for _, s := range []string{t.Guide, t.Goal, t.Condition} {
+	fields := []string{t.Guide, t.Goal, t.Condition}
+	if t.ObservePrompt != "" {
+		fields = append(fields, t.ObservePrompt)
+	}
+	for _, s := range fields {
 		if strings.TrimSpace(s) == "" || !utf8.ValidString(s) || strings.ContainsRune(s, 0) {
 			return ErrTask
 		}
@@ -262,11 +267,14 @@ type memory struct {
 	Receipt  string `json:"receipt"`
 }
 
-// Observe receives only the guide's first line. Keep the goal, history
-// and remaining instructions out of this visual question.
-func observePrompt(guide string) string {
-	question, _, _ := strings.Cut(guide, "\n")
-	return "Use ONLY this latest screenshot. " + strings.TrimSpace(question)
+func (t Task) observePrompt() string {
+	const prefix = "Use ONLY this latest screenshot. "
+	if t.ObservePrompt != "" {
+		return prefix + t.ObservePrompt
+	}
+	// Older episodes embedded the visual question in the guide's first line.
+	question, _, _ := strings.Cut(t.Guide, "\n")
+	return prefix + strings.TrimSpace(question)
 }
 
 func (s *Session) decisionPrompt(read string, extra ...string) (string, error) {
@@ -301,7 +309,7 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool, extra ...stri
 	}
 	prefix := instructions + strings.Join(extra, "") + "\nGoal: " + s.task.Goal
 	guideHeading := "\nGuide:\n"
-	if read != "" && strings.Contains(s.task.Guide, "\n") {
+	if read != "" && s.task.ObservePrompt == "" && strings.Contains(s.task.Guide, "\n") {
 		guideHeading = "\nGuide (the first line was already answered in LATEST SCREEN NOW, reply with one command):\n"
 	}
 	prefix += guideHeading + s.task.Guide + "\nCompletion condition for DONE: " + s.task.Condition

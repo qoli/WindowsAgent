@@ -43,7 +43,7 @@
 
 ## K3 實例｜在隔離編輯器輸入 97
 
-這個測試視窗只有一個編輯目標。中央藍框從 `START` 變為數字是該面板進入編輯模式的可見證據。其他程式須另找焦點線索。以下是 [`mixed` 案例](../../../../cmd/realtime-action/testdata/keyboard/cases.json)實際受測的三個欄位。實機時只取單一案例，操作授權會跟隨可見螢幕。
+這個測試視窗只有一個編輯目標。中央藍框從 `START` 變為數字是該面板進入編輯模式的可見證據。其他程式須另找焦點線索。以下是 [`mixed` 案例](../../../../cmd/realtime-action/testdata/keyboard/cases.json)實際受測的舊版三個欄位。新任務將讀屏問題移到 `task.observePrompt`，其餘操作段落留在 `task.guide`。實機時只取單一案例，操作授權會跟隨可見螢幕。
 
 **`task.goal`**　Enter 97 in the isolated blue editor and leave it displaying exactly 97.
 

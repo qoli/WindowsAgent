@@ -22,7 +22,8 @@ continues to own capture, foreground checks and literal input.
 {
   "task": {
     "goal": "Recognize the initial test panel without input.",
-    "guide": "Read the single word in the colored rectangle.\nRead only. If the word is START on a blue rectangle, DONE. Otherwise HANDOFF. Never click.",
+    "observePrompt": "Read the single word in the colored rectangle.\nInclude the rectangle color.",
+    "guide": "Read only. If the word is START on a blue rectangle, DONE. Otherwise HANDOFF. Never click.",
     "condition": "The central rectangle is blue and reads START."
   },
   "scope": {},
@@ -35,12 +36,19 @@ continues to own capture, foreground checks and literal input.
 The minimal document needs only the task.
 
 ```json
-{"task":{"goal":"Open the menu","guide":"Is the menu open or is its button visible?\nOpen the menu if closed. Confirm the result.","condition":"The menu is visible."}}
+{"task":{"goal":"Open the menu","observePrompt":"Is the menu open or is its button visible?","guide":"Open the menu if closed. Confirm the result.","condition":"The menu is visible."}}
 ```
 
-Stability and Decide share the full `task.guide`. Start the guide with a
-standalone visual question that can be answered on any turn. Observe
-receives only this first line and the latest full frame.
+Write a standalone `task.observePrompt` for new episodes. On every READY
+turn Observe receives the pinned fourth frame and `Use ONLY this latest screenshot. `
+followed by the complete prompt, including line breaks. Ask for visible
+evidence with labels and relative positions that make the answer useful
+without the question. A supplied prompt cannot be empty, blank or null.
+Omitting it preserves older episodes that use the trimmed first line of
+`task.guide` as their visual question.
+
+Stability and Decide share the full `task.guide`. Neither receives the
+separate Observe prompt.
 Decide receives the same image, the quoted answer, the goal, the full guide,
 the completion condition and available execution history. Live inference
 reserves 1500 output tokens per request by default. The offline check cannot predict
@@ -578,7 +586,7 @@ jq -c 'select(.event=="turn") | .data.turn | .id as $id | .tokenBudgets[]? | sel
 
 ## Offline DONE diagnostics
 
-Render the first turn from a task JSON containing `goal`, `guide` and
+Render the first turn from a task JSON containing `goal`, `observePrompt`, `guide` and
 `condition`. The Stability preview prints the internal instructions and
 shared guide together. The Go stream sends that prompt with four images.
 For subsequent single-image requests, use only
