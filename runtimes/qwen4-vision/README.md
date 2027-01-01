@@ -223,9 +223,10 @@ The standalone Go runtime and Realtime Action fix `reasoningEffort` to
 `off`. The shared prompt ends with an empty `<think></think>` block.
 Generation starts directly with the response. Unexpected control tokens
 inside the response invalidate it.
-Every GENI request uses temperature 1.0, top_p 0.95, top_k 20, min_p 0,
-presence_penalty 0 and repetition_penalty 1. Strata chooses a fresh seed
-per request. The runtime identity reports the effort and sampling settings.
+GENI defaults to temperature 1.0, top_p 0.95, top_k 20, min_p 0, disabled
+penalties and a fresh seed per request. The [Realtime Action profile](../../cmd/realtime-action/README.md#sampling-and-diagnostics)
+can override sampling at launch. The runtime identity and native input
+trace report the selected parameters.
 Only complete answers can reach the action parser.
 
 Realtime Action starts each turn with a four-image Stability request.

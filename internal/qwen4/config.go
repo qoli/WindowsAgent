@@ -16,6 +16,10 @@ import (
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
 
+var controlTokens = map[int]string{
+	endText: "<|endoftext|>", startMessage: "<|im_start|>", endMessage: "<|im_end|>", startVision: "<|vision_start|>", endVision: "<|vision_end|>", imagePad: "<|image_pad|>", startThink: "<think>", endThink: "</think>",
+}
+
 // Shared by the standalone and streaming paths.
 const reasoningEffort = "off"
 
@@ -232,9 +236,7 @@ func Inspect(c Config) (*Plan, error) {
 	if tc.Class != "Qwen4Tokenizer" || tc.Pattern != pattern {
 		return nil, errors.New("unsupported Qwen4 tokenizer")
 	}
-	for id, name := range map[int]string{
-		endText: "<|endoftext|>", startMessage: "<|im_start|>", endMessage: "<|im_end|>", startVision: "<|vision_start|>", endVision: "<|vision_end|>", imagePad: "<|image_pad|>", startThink: "<think>", endThink: "</think>",
-	} {
+	for id, name := range controlTokens {
 		if tc.Special[strconv.Itoa(id)].Content != name {
 			return nil, errors.New("unexpected Qwen4 control tokens")
 		}

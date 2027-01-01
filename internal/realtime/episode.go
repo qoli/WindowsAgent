@@ -224,7 +224,14 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 
 func (e *episode) verify(ctx context.Context, t Turn) error {
 
+	var journalErr error
+	ctx = qwen4.WithInputTrace(ctx, func(input qwen4.ModelInput) {
+		journalErr = e.log.appendEvent("inference.input", map[string]any{"id": t.ID, "stage": "proof", "index": 0, "input": input}, false)
+	})
 	v, err := e.session.Verify(ctx, t.ID)
+	if journalErr != nil {
+		return journalErr
+	}
 	if v.ProofPrompt != "" {
 		if logErr := e.log.appendEvent("verification.prompt", map[string]any{"id": t.ID, "prompt": v.ProofPrompt}, false); logErr != nil {
 			return logErr

@@ -170,14 +170,15 @@ func TestNativeSamplingOnWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	n.plan.identity.Sampling, n.plan.logprobs = wire, *s.TopLogprobs
-	ctx := context.Background()
+	var input ModelInput
+	ctx := WithInputTrace(context.Background(), func(m ModelInput) { input = m })
 	if err := n.prepare(ctx, 1, 1, make([]byte, 4)); err != nil {
 		t.Fatal(err)
 	}
 	a, err := n.ask(ctx, branch{key: 1, prompt: "a", limit: 5})
-	if err != nil || a.Text != "yes" || a.Logprobs == nil || len(a.Logprobs.Scores) != 2 ||
+	if err != nil || a.Text != "yes" || input.Sampling != wire || a.Logprobs == nil || len(a.Logprobs.Scores) != 2 ||
 		a.Logprobs.Scores[0].Logprob != -0.3 || !slices.Equal(a.Logprobs.Scores[1].Top, []float64{-0.01}) {
-		t.Fatal(err, a)
+		t.Fatal(err, a, input.Sampling)
 	}
 	for _, line := range []string{"", "LP nan 0:0\n", "LP -0.8 1:nan\n", "LP -0.8\n", "LP -0.8 1:-0.7\nLP -0.8 1:-0.7\n"} {
 		raw := "T 0\n" + line + "DONE 1 1 1 1 stop 0 0 0\n"
@@ -224,6 +225,8 @@ func TestNativeDecisionInterleavesWithImageCheckpoints(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	p := DecisionPrompt{Prefix: "aa\n", Current: "a"}
+	var inputs []ModelInput
+	ctx = WithInputTrace(ctx, func(in ModelInput) { inputs = append(inputs, in) })
 	prior := 0
 	for i := range 3 {
 		if err := n.prepare(ctx, 1, 1, []byte{byte(i % 2), 0, 0, 0}); err != nil {
@@ -237,6 +240,15 @@ func TestNativeDecisionInterleavesWithImageCheckpoints(t *testing.T) {
 		a, err := n.ask(ctx, b)
 		if err != nil || a.Reused != prior || a.TextPin <= prior || a.Text != []string{"yes", "no", "yes"}[i] {
 			t.Fatal("decide", a, err)
+		}
+		ids, pin, _ := n.plan.tokenizer.decision(p, b.limit)
+		if len(inputs) != i*3+2 {
+			t.Fatal("unexpected trace count", len(inputs))
+		}
+		in := inputs[len(inputs)-1]
+		if !slices.Equal(in.IDs, ids) || in.Pin != pin || in.Limit != b.limit || !slices.Equal(in.ImageKeys, []string{strconv.Itoa(i + 1)}) ||
+			in.Text != "\n"+p.Prefix+p.Current+"\n<|vision_start|><|image_pad|><|vision_end|><|im_end|>" {
+			t.Fatal("wrong input", in)
 		}
 		prior = a.TextPin
 		p.Prefix += "a\n"

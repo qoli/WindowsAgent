@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"regexp"
 	"strings"
 
 	"github.com/qoli/WindowsAgent/internal/evidencepull"
@@ -91,14 +92,16 @@ const MaxTokens = 1500
 // TokenBudget records the request even when no valid answer was returned.
 // Keep the event name for Inspector compatibility.
 type TokenBudget struct {
-	MaxTokens int     `json:"maxTokens"`
-	Prompt    string  `json:"prompt,omitempty"`
-	Partial   string  `json:"partial,omitempty"`
-	Failure   string  `json:"error,omitempty"`
-	Stage     Stage   `json:"stage"`
-	Truncated bool    `json:"truncated"`
-	Generated *int    `json:"generatedTokens,omitempty"`
-	ElapsedMS float64 `json:"elapsedMs"`
+	RejectedResponse string  `json:"rejectedResponse,omitempty"`
+	ResponseRedacted bool    `json:"responseRedacted,omitempty"`
+	MaxTokens        int     `json:"maxTokens"`
+	Prompt           string  `json:"prompt,omitempty"`
+	Partial          string  `json:"partial,omitempty"`
+	Failure          string  `json:"error,omitempty"`
+	Stage            Stage   `json:"stage"`
+	Truncated        bool    `json:"truncated"`
+	Generated        *int    `json:"generatedTokens,omitempty"`
+	ElapsedMS        float64 `json:"elapsedMs"`
 }
 
 type Turn struct {
@@ -204,6 +207,8 @@ func (s *Session) pin(p *evidencereader.Sample) error {
 	return nil
 }
 
+var literalTextCommand = regexp.MustCompile(`(?i)\bTEXT\b`)
+
 // Only model replies rejected before dispatch are eligible for replanning.
 func invalidAnswer(err error) bool {
 	return err == qwen4.ErrOutput || err == ErrOutput || err == ErrPoint
@@ -221,7 +226,19 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	if check == nil {
 		return t, ErrTask
 	}
+	var rawDecision string
 	defer func() {
+		// Preserve rejected output only for the journal, never as a parsed action.
+		if n := len(t.Budgets); s.journal != nil && err == ErrOutput && n > 0 && n == len(t.Branches) {
+			b := &t.Budgets[n-1]
+			if b.Stage == Decide && t.Branches[n-1].Answer.Text == "" {
+				if literalTextCommand.MatchString(rawDecision) {
+					b.ResponseRedacted = true
+				} else {
+					b.RejectedResponse = rawDecision
+				}
+			}
+		}
 		if err != nil && !invalidAnswer(err) && err != errNoInputs && !errors.Is(err, ErrSuperseded) && !errors.Is(err, qwen4.ErrChanged) {
 			s.terminal = true
 		}
@@ -307,6 +324,15 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 				return "", err
 			}
 		}
+		var journalErr error
+		ctx := ctx
+		if s.journal != nil {
+			ctx = qwen4.WithInputTrace(ctx, func(input qwen4.ModelInput) {
+				journalErr = s.journal.appendEvent("inference.input", map[string]any{
+					"id": t.ID, "stage": stage, "index": len(t.Budgets), "input": input,
+				}, false)
+			})
+		}
 		// Ask checks STOP and binding loss against the pinned frame.
 		var res qwen4.Result
 		var e error
@@ -318,6 +344,9 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			res, e = s.stream.Ask(ctx, prompt, limit)
 		} else {
 			res, e = s.stream.AskRegion(ctx, *region, prompt, limit)
+		}
+		if journalErr != nil {
+			return "", journalErr
 		}
 		// Keep PNG encoding out of the sample-to-inference interval.
 		if s.journal != nil {
@@ -391,7 +420,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		}
 		t.Branches = append(t.Branches, Inference{Frame: t.Frame, Region: region, RegionDigest: digest, Stage: stage, Answer: *a, ElapsedMS: res.ElapsedMS, VisionMS: res.VisionMS, ReusedImage: res.ReusedImage})
 		if stage == Decide {
-			// Until successfully parsed, a decision may contain arbitrary text.
+			rawDecision = a.Text
 			t.Branches[len(t.Branches)-1].Answer.Text = ""
 		}
 		return strings.TrimSpace(a.Text), ctx.Err()

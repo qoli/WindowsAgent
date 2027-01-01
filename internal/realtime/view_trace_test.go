@@ -62,3 +62,26 @@ func TestInspectorProgressBeforeTurn(t *testing.T) {
 		}
 	}
 }
+
+func TestInspectorRejectedDecision(t *testing.T) {
+	for _, tc := range []struct {
+		raw    string
+		redact bool
+	}{
+		{"  DRAG source only\n", false},
+		{"WAIT\ntExT \"private-value\"", true},
+		{"TEXT \"private-value", true},
+	} {
+		e, _, _ := episodeFixture(t, tc.raw)
+		e.session.journal = e.log
+		turn, err := e.session.Next(context.Background(), allowBoundary)
+		if err != ErrOutput || len(turn.Budgets) != 1 || len(turn.Branches) != 1 || turn.Branches[0].Answer.Text != "" {
+			t.Fatalf("unexpected decision: %v", err)
+		}
+		b := turn.Budgets[0]
+		data, err := json.Marshal(turn)
+		if err != nil || strings.Contains(string(data), "private-value") || b.ResponseRedacted != tc.redact || (tc.redact && b.RejectedResponse != "") || (!tc.redact && b.RejectedResponse != tc.raw) {
+			t.Fatal("incorrect rejected response retention")
+		}
+	}
+}

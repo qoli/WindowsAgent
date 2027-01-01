@@ -300,6 +300,7 @@ func (n *Native) generate(ctx context.Context, r generation) ([]int, Metrics, er
 			return err
 		}
 		close(sent)
+		n.traceInput(ctx, r)
 		// Let Strata wait on this request's FIFO while MLX encodes the
 		// already pinned frame. Otherwise MLX's rising wired memory can
 		// trigger a model release in the idle loop. Even after STOP the
