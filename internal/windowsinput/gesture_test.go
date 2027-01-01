@@ -307,3 +307,17 @@ func TestStateMoveScrollAndRightClick(t *testing.T) {
 		})
 	}
 }
+
+func TestStationaryDragGesture(t *testing.T) {
+	g, d := drag(), &fakePointer{}
+	g.ToX, g.ToY = g.X, g.Y
+	_, err := runGesture(context.Background(), d, 100, 100, g)
+	if err != nil || !reflect.DeepEqual(d.buttons, [][2]bool{{false, true}, {false, false}}) {
+		t.Fatal(err, d.buttons)
+	}
+	for _, pt := range d.moves {
+		if pt != [2]int{g.X, g.Y} {
+			t.Fatal(pt)
+		}
+	}
+}

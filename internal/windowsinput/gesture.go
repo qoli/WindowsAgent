@@ -94,7 +94,7 @@ func runGesture(ctx context.Context, dev pointerDevice, width, height int, g Poi
 		backend = "getcursorpos-getasynckeystate"
 	case PointerMoveOperation:
 	case PointerDragOperation:
-		if !inBounds(g.ToX, g.ToY) || (g.X == g.ToX && g.Y == g.ToY) || g.Duration < 32*time.Millisecond || g.Duration > 2*time.Second {
+		if !inBounds(g.ToX, g.ToY) || g.Duration < 32*time.Millisecond || g.Duration > 2*time.Second {
 			return out, errors.New("invalid drag destination or duration")
 		}
 		backend = BackendSendInputPointer

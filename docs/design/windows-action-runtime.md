@@ -309,7 +309,7 @@ coordinates are nonnegative integers in native primary-monitor pixels.
 | `click-current-position` | `holdMs` (1–2000) |
 | `state` | None |
 | `move` | `x`, `y` |
-| `drag` | `x`, `y`, distinct destination `toX`, `toY`, `durationMs` (32–2000) |
+| `drag` | `x`, `y`, destination `toX`, `toY` (may equal the start), `durationMs` (32–2000) |
 | `scroll` | `x`, `y`, signed nonzero `notches` (−12 to 12, positive up) |
 
 The driver rejects coordinates outside the current primary monitor. No

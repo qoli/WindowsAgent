@@ -1120,7 +1120,7 @@ the appropriate command and coordinates in the example above.
 | `pointer state` | Read cursor and button state without injecting input. |
 | `pointer move --x 800 --y 400` | Move the cursor without pressing a button. |
 | `pointer right-click --x 800 --y 400 --hold-ms 40` | Press and release the right button for a 1–2000 ms hold. |
-| `pointer drag --x 800 --y 400 --to-x 960 --to-y 450 --duration-ms 240` | Drag with the left button to a distinct endpoint over 32–2000 ms. |
+| `pointer drag --x 800 --y 400 --to-x 960 --to-y 450 --duration-ms 240` | Drag with the left button to the requested endpoint over 32–2000 ms. |
 | `pointer scroll --x 800 --y 400 --notches -2` | Scroll vertically by 1–12 wheel steps. Positive scrolls up, negative down. |
 
 These five operations return an `observed` sample with `x`, `y`, `leftDown`,

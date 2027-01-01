@@ -46,7 +46,7 @@ func TestDragEpisode(t *testing.T) {
 		{"one gesture", "300,500", "600,500", Drag, 1},
 		{"source outside", "0,0", "600,500", Drag, 0},
 		{"destination outside", "300,500", "999,999", Drag, 0},
-		{"same pixel", "300,500", "300,500", Drag, 0},
+		{"same pixel", "300,500", "300,500", Drag, 1},
 		{"click only", "300,500", "600,500", Click, 0},
 		{"missing destination", "300,500", "unknown", Drag, 0},
 	} {
@@ -77,5 +77,13 @@ func TestDragReceiptDoesNotProveMove(t *testing.T) {
 	e.config.Scope.Operations = []Operation{Drag}
 	if err := e.run(context.Background()); err != nil || h.calls != 1 || e.result.Receipts != 1 || e.result.End != "handoff" || e.result.Proof != nil || e.result.ByStage[Baseline].Requests != 2 || e.result.ByStage[Inspect].Requests != 2 || !strings.Contains(m.prompts[5], "tile still present") || !strings.Contains(m.prompts[5], "slot still empty") {
 		t.Fatal(err, e.result)
+	}
+}
+
+func TestStationaryDragDecision(t *testing.T) {
+	e, _, h := episodeFixture(t, "DRAG AT 350,400 | AT 350,400", "HANDOFF")
+	e.config.Scope = DesktopScope()
+	if err := e.run(context.Background()); err != nil || h.calls != 1 || e.result.Receipts != 1 || e.result.Vetoes != 0 {
+		t.Fatal(err, h, e.result)
 	}
 }

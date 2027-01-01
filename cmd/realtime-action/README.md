@@ -186,7 +186,7 @@ are independent examples for that scope.
   No automatic pointer movement follows a drag.
 - `DRAG AT x1,y1 | AT x2,y2` gives both points in one decision.
   An explicit scope must grant `DRAG` and cover both points. One 275 ms gesture
-  consumes one action. The receipt checks the released buttons and final cursor
+  consumes one action. Coincident endpoints keep the same button hold and release. The receipt checks the released buttons and final cursor
   position. Verify the actual drop on a new frame.
 - `CLICK` (LEFT) and `RIGHT` (RIGHT) accept optional ordered modifier keys
   before `AT`. Join 1–8 distinct physical Control, Shift, Alt or Win keys

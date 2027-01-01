@@ -149,3 +149,12 @@ func TestDirectGestureChecksForegroundAndReturnsReadback(t *testing.T) {
 		})
 	}
 }
+
+func TestStationaryDragRequest(t *testing.T) {
+	req := directRequest()
+	req.Operation, req.HoldMS = windowsinput.PointerDragOperation, 0
+	req.ToX, req.ToY, req.DurationMS = req.X, req.Y, 275
+	if err := req.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
