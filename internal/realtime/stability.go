@@ -6,7 +6,18 @@ import (
 	"github.com/qoli/WindowsAgent/internal/qwen4"
 )
 
-const stabilityPrompt = "Are the main objects in the same positions in these four consecutive frames? Check if any items are moving or appearing, especially in the last frame. READY means the layout is still enough to act on. WAIT means the layout is changing or loading. Ignore cursors and clocks. Output only READY or WAIT."
+const stabilityInstructions = "Are the main objects in the same positions in these four consecutive frames? Check if any items are moving or appearing, especially in the last frame. " +
+	"READY means the layout is still enough to act on. " +
+	"WAIT means the layout is changing or loading. " +
+	"Ignore cursors and clocks. " +
+	"Answer with exactly one word: READY or WAIT. " +
+	"No explanation."
+
+// Preserve the full guide shared with Decide. End with this stage's own
+// question so the model answers the stability check instead of picking an action.
+func stabilityPrompt(guide string) string {
+	return "Shared guide (context for stability only):\n" + guide + "\n\nStability check:\n" + stabilityInstructions
+}
 
 // Collect only fresh captures. Begin will pin the last one for the entire turn.
 func (s *Session) startWindow(ctx context.Context, frames *qwen4.StabilityWindow, after uint64) (uint64, error) {

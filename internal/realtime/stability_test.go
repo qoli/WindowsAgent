@@ -40,7 +40,7 @@ func TestStabilityWaitHonorsDecisionBudget(t *testing.T) {
 }
 
 func TestStabilityOutputIsNotACommand(t *testing.T) {
-	for _, bad := range []string{"CLICK button", "DONE", "WAIT\nREADY", "NOT READY"} {
+	for _, bad := range []string{"CLICK button", "DONE", "WAIT\nREADY", "WAIT\nThe layout is changing.", "NOT READY"} {
 		e, m, h := liveEpisodeFixture(t, bad, "READY", "new reading", "HANDOFF")
 		if err := e.run(context.Background()); err != nil || e.result.Discarded != 1 || e.result.Decisions != 1 ||
 			e.result.Waits != 0 || m.barriers != 1 || e.result.End != "handoff" || h.preflight != 0 ||
@@ -57,7 +57,7 @@ func TestStabilityIsModelOwnedDespiteMotion(t *testing.T) {
 	tr, err := e.session.Next(context.Background(), allowBoundary)
 	if err != nil || tr.Op != Click || len(tr.StabilityFrames) != 4 || len(m.windows) != 1 ||
 		tr.Frame.Sequence != 4 || len(tr.Branches) != 4 || m.windows[0][3] != tr.Sample ||
-		m.windows[0][0].SHA256 == tr.Frame.Digest || m.prompts[0] != stabilityPrompt ||
+		m.windows[0][0].SHA256 == tr.Frame.Digest || m.prompts[0] != stabilityPrompt(fixtureTask.Guide) ||
 		m.prompts[1] != observePrompt(fixtureTask.Guide) {
 		t.Fatal(err, tr.StabilityFrames, m.prompts)
 	}

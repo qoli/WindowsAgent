@@ -39,8 +39,9 @@ The minimal document needs only the task.
 {"task":{"goal":"Open the menu","guide":"Is the menu open or is its button visible?\nOpen the menu if closed. Confirm the result.","condition":"The menu is visible."}}
 ```
 
-Start the guide with a standalone visual question that can be answered on
-any turn. Observe receives only this first line and the latest full frame.
+Stability and Decide share the full `task.guide`. Start the guide with a
+standalone visual question that can be answered on any turn. Observe
+receives only this first line and the latest full frame.
 Decide receives the same image, the quoted answer, the goal, the full guide,
 the completion condition and available execution history. Live inference
 reserves 1500 output tokens per request. The offline check cannot predict
@@ -62,8 +63,15 @@ connection, starting a worker or issuing input.
 Each turn starts with **Stability**. Go gathers four fresh captures on the
 same binding with increasing sequence numbers. Qwen4 receives all four
 full-screen images in one request, oldest first. It decides whether the
-layout is settled enough to act on. The question contains no guide, prior
-actions or pixel measurements. A binding change discards the window.
+layout is settled enough to act on. A binding change discards the window.
+
+The prompt has two layers. The internal instructions explain how to compare
+the frames and restrict the answer to `READY` or `WAIT`. The external layer
+is the same complete `task.guide` sent to Decide, with line breaks intact.
+Describe any task-specific signs of a usable screen or a transition in
+that guide. Stability uses those details to assess motion. It leaves the
+reading question and action selection to later stages. It receives no
+execution history, receipts or pixel measurements.
 
 - `WAIT` ends this turn immediately. It spends one decision and no input.
   There is no Observe, Decide, Locate, preflight, dispatch or receipt.
@@ -340,8 +348,9 @@ jq -c 'select(.event=="turn") | .data.turn | .id as $id | .tokenBudgets[]? | sel
 ## Offline DONE diagnostics
 
 Render the first turn from a task JSON containing `goal`, `guide` and
-`condition`. The Stability preview prints the fixed question. The Go stream
-sends it with four images. For subsequent single-image requests, use only
+`condition`. The Stability preview prints the internal instructions and
+shared guide together. The Go stream sends that prompt with four images.
+For subsequent single-image requests, use only
 the newest image. Add the Observe answer as `reading` for Decide. To
 preview a pointer location, provide just the selected description as
 `target`. For a drag, repeat for the destination.

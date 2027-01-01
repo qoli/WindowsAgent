@@ -133,8 +133,11 @@ The [Go session](../../internal/realtime/session.go) has one owner, one
 immutable goal and guide, and one visible completion condition.
 
 0. **Stability** asks Qwen4 whether the screen is settled enough to use.
-   One request contains four separate full-screen images in capture order
-   and a fixed question, without the guide, history or pixel statistics.
+   One request contains four separate full-screen images in capture order.
+   Internal instructions define the comparison and the two valid replies.
+   The external layer is the complete, unchanged `task.guide` shared with
+   Decide. It explains which visible changes matter for this task.
+   Stability receives no execution history or pixel statistics.
    All four must be fresh after a receipt or wait. Sequence numbers must
    increase even when pixels are identical. A binding change discards
    the window. The model decides whether visible motion matters.

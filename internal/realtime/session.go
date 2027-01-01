@@ -415,7 +415,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		}
 	}
 	if !s.legacyInference {
-		reply, e := ask(Stability, stabilityPrompt, nil)
+		reply, e := ask(Stability, stabilityPrompt(s.task.Guide), nil)
 		frames = qwen4.StabilityWindow{}
 		if e != nil {
 			return t, e

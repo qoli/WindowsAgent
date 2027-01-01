@@ -394,7 +394,7 @@ func TestRecentReceiptSurvivesLongArchive(t *testing.T) {
 	}
 }
 
-func TestObserveIsolatedAndDecisionUsesEntireGuide(t *testing.T) {
+func TestStabilityAndDecideShareEntireGuideWhileObserveUsesFirstLine(t *testing.T) {
 	for _, guide := range []string{"Choose the visible tab.", "First line,\ncontinued here.\n\nConfirm the visible selection."} {
 		s, m := fixtureSession(t, "READY", "first", "WAIT", "READY", "second", "HANDOFF")
 		s.legacyInference = false
@@ -405,6 +405,15 @@ func TestObserveIsolatedAndDecisionUsesEntireGuide(t *testing.T) {
 			if err != nil || len(tr.Branches) != 3 || tr.Branches[0].Stage != Stability || tr.Branches[1].Stage != Observe || tr.Branches[2].Stage != Decide ||
 				tr.Reading != []string{"first", "second"}[i] || len(m.prompts) != 3*i+3 || m.prompts[3*i+1] != "Use ONLY this latest screenshot. "+first {
 				t.Fatal(tr, err)
+			}
+			stability := m.prompts[3*i]
+			preview, err := (DecisionPreview{Stage: Stability}).Prompt(s.task)
+			if err != nil || stability != preview || strings.Count(stability, guide) != 1 ||
+				!strings.HasSuffix(stability, guide+"\n\nStability check:\n"+stabilityInstructions) ||
+				strings.Contains(stability, fixtureTask.Goal) || strings.Contains(stability, fixtureTask.Condition) ||
+				strings.Contains(stability, waited) || strings.Contains(stability, `"observed":`) ||
+				tr.Budgets[0].Prompt != stability {
+				t.Fatal(err, stability)
 			}
 			prompt := m.prompts[3*i+2]
 			if !strings.Contains(prompt, guide) || !strings.Contains(prompt, fixtureTask.Goal) || !strings.Contains(prompt, fixtureTask.Condition) ||
