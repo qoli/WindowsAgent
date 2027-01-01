@@ -52,10 +52,10 @@ tool protocol errors are transport facts. Report them without advice.
 
 Astra supplies one guide. Qwen4 owns the loop. At every inference boundary
 sample the latest verified frame. A frame
-is immutable for one request. Replace obsolete in-flight work by cancelling
-and draining it, then ask again on current evidence. Never splice pixels
-into running generation. Discard dependent proposals when their evidence
-changes. Preserve receipts, the objective and the guide. Advancing sequence numbers alone do not cancel inference.
+is immutable for one request. Cancel obsolete prefill, drain it, and use
+the latest frame for the replacement. Once the worker emits a token,
+pixel changes alone never cancel decoding or discard the completed answer.
+Preserve receipts, the objective and the guide. Advancing sequence numbers alone do not cancel inference.
 
 Qwen4 may act, wait, finish or hand off. No fixed
 READ or application-specific planner intervenes. Tell it what was actually
@@ -113,8 +113,7 @@ pull loop from the decision owner. Each inference request uses an immutable obse
 Before every request the episode samples the latest slot. It rebinds a
 new publication and records the source sequence on each branch. The
 [watcher](../../internal/realtime/streaming.go) observes publications
-during inference. A changed visual basis cancels the
-request. Native STOP drains the old generation before a replacement.
+during inference. A changed visual basis can interrupt prefill until the first token. Native STOP drains the old generation before a replacement.
 The [interruptible Metal worker](../../runtimes/qwen4-strata/README.md#interruptible-prefill)
 checks between groups of layers during prefill. This is cancellation
 and restart, without injecting pixels into ongoing generation.

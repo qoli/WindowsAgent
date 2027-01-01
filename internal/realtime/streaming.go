@@ -3,6 +3,7 @@ package realtime
 import (
 	"context"
 	"image"
+	"sync/atomic"
 
 	"github.com/qoli/WindowsAgent/internal/evidencereader"
 	"github.com/qoli/WindowsAgent/internal/qwen4"
@@ -84,13 +85,26 @@ func (s *Session) infer(ctx context.Context, b visualBasis, region *image.Rectan
 
 func (s *Session) watch(ctx context.Context, b visualBasis, request func(context.Context) (qwen4.Result, error)) (qwen4.Result, error) {
 	work, cancel := context.WithCancelCause(ctx)
+	// Only prefill can be superseded by a pixel change. A slow comparison
+	// must not win a race with the first token or the return of Ask.
+	var closed atomic.Bool
+	decoding := make(chan struct{})
+	finishPrefill := func() {
+		if closed.CompareAndSwap(false, true) {
+			close(decoding)
+		}
+	}
+	work = qwen4.WithDecodeStart(work, finishPrefill)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		for {
 			next, update, err := s.stream.Snapshot()
-			if err == nil {
-				err = b.check(next)
+			if err == nil && !closed.Load() {
+				if changed := b.check(next); changed != nil && closed.CompareAndSwap(false, true) {
+					cancel(changed)
+					return
+				}
 			}
 			if err != nil {
 				cancel(err)
@@ -99,13 +113,17 @@ func (s *Session) watch(ctx context.Context, b visualBasis, request func(context
 			select {
 			case <-work.Done():
 				return
+			case <-decoding:
+				// Stream.Ask keeps watching foreground revocation throughout decoding.
+				return
 			case <-update:
 			}
 		}
 	}()
 	res, err := request(work)
-	cancel(nil)
+	finishPrefill()
 	<-done
+	cancel(nil)
 	if ctx.Err() != nil {
 		return qwen4.Result{}, ctx.Err()
 	}
@@ -115,13 +133,12 @@ func (s *Session) watch(ctx context.Context, b visualBasis, request func(context
 	if cause := context.Cause(work); cause != context.Canceled {
 		return qwen4.Result{}, cause
 	}
-	// Also cover a worker that returned success just as a replacement arrived.
-	next, _, failure := s.stream.Snapshot()
-	if failure == nil {
-		failure = b.check(next)
-	}
-	if failure != nil {
-		return qwen4.Result{}, failure
+	// A new pixel sample never invalidates a finished answer. The feed
+	// independently revokes the original binding across foreground changes.
+	select {
+	case <-b.source.Invalid:
+		return qwen4.Result{}, ErrSuperseded
+	default:
 	}
 	return res, err
 }

@@ -139,3 +139,40 @@ func TestLiveInterruptionIgnoresInputAndDiagnosticRegions(t *testing.T) {
 		t.Fatal(err, f.interrupted, e.result)
 	}
 }
+
+// A final Snapshot after Ask used to veto a completed decision. Block the
+// observer until the worker has returned, then publish a changed image.
+type lateScreen struct {
+	*fakeLive
+	ready, release chan struct{}
+	changed        *evidencereader.Sample
+}
+
+func (f *lateScreen) Snapshot() (*evidencereader.Sample, <-chan struct{}, error) {
+	select {
+	case <-f.ready:
+	default:
+		close(f.ready)
+	}
+	<-f.release
+	return f.changed, nil, nil
+}
+
+func TestCompletedDecisionSurvivesNewPixels(t *testing.T) {
+	e, m, _ := liveEpisodeFixture(t)
+	p, _ := m.Begin(context.Background(), 0)
+	q, _ := m.Latest(context.Background(), p.Sequence)
+	q.Pixels = make([]byte, len(p.Pixels))
+	q.SHA256 = fmt.Sprintf("%x", sha256.Sum256(q.Pixels))
+	f := &lateScreen{fakeLive: m, ready: make(chan struct{}), release: make(chan struct{}), changed: q}
+	e.session.stream = f
+	res, err := e.session.watch(context.Background(), visualBasis{source: p}, func(ctx context.Context) (qwen4.Result, error) {
+		<-f.ready
+		qwen4.NotifyDecodeStart(ctx)
+		close(f.release)
+		return qwen4.Result{Event: "completed"}, nil
+	})
+	if err != nil || res.Event != "completed" {
+		t.Fatal(res.Event, err)
+	}
+}

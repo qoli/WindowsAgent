@@ -473,3 +473,16 @@ func TestNativeFullContextGeneration(t *testing.T) {
 	}
 	t.Logf("prompt=%d generated=%d finish=%s", a.Prompt, a.Tokens, a.Finish)
 }
+
+func TestFirstTokenSignalsDecodeWithoutTracing(t *testing.T) {
+	n := simulated(t, "language")
+	count := 0
+	ctx := WithDecodeStart(context.Background(), func() { count++ })
+	if err := n.prepare(ctx, 1, 1, make([]byte, 4)); err != nil {
+		t.Fatal(err)
+	}
+	a, err := n.ask(ctx, branch{prompt: "a", key: 1, limit: RemainingContext})
+	if err != nil || count != 1 || a.Tokens < 2 {
+		t.Fatal(err, count, a.Tokens)
+	}
+}

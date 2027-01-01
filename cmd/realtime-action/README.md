@@ -222,7 +222,8 @@ are independent examples for that scope.
   Direct inputs use the foreground identity and need no Rule catalog.
   A held mouse button blocks that proposal and returns control to the model.
   Pixel changes alone cannot veto a completed decision. A new frame can interrupt
-  obsolete inference without ending the session. The watcher compares the full frame independently
+  prefill until the first generated token. Pixel changes during decoding
+  cannot discard the answer. STOP and binding revocation remain active. The watcher compares the full frame independently
   of input permissions. `motionRegion` affects diagnostics only.
   Explicit bounds exclude right and bottom edges. Never enter credentials or secrets.
   Keyboard input has no target pixel check. The foreground binding cannot
