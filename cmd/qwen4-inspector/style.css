@@ -622,8 +622,65 @@ del {
   font-size: 20px;
   font-variant-numeric: tabular-nums;
 }
-.timing-report td {
+.turn-cost {
+  display: grid;
+  grid-template-columns: 130px 88px minmax(0, 1fr) 92px 86px;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
+}
+.turn-cost strong {
+  color: var(--mint);
+}
+.turn-cost > span small {
+  display: none;
+}
+.tool-costs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(106px, 1fr));
+  gap: 8px 0;
+}
+.tool-cost {
+  display: grid;
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.tool-cost span, .cost-heading {
+  font-size: 13px;
+  color: var(--soft);
+}
+@media (max-width: 900px) {
+  .turn-cost {
+    grid-template-columns: 1fr auto;
+    padding: 12px 0;
+    gap: 10px;
+  }
+  .turn-cost button {
+    justify-self: start;
+  }
+  .turn-cost strong::before {
+    content: "總耗時 ";
+    color: var(--soft);
+    font-weight: 400;
+    font-size: 13px;
+  }
+  .tool-costs {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr));
+  }
+  .turn-cost > span {
+    font-size: 13px;
+  }
+  .turn-cost > span small {
+    display: inline;
+    margin-right: 5px;
+  }
+  .cost-heading {
+    display: none;
+  }
 }
 @media (max-width: 540px) {
   .timings {

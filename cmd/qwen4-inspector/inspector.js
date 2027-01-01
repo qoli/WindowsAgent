@@ -459,15 +459,25 @@ function timingReport() {
     averageTiming(actions, "screen"),
     averageTiming(actions, "interval"),
   );
-  const rows = actions
-    .map(
-      (a) =>
-        `<tr><td><button data-turn="${a.number - 1}">${num(a.number - 1)} · ${esc(a.op)}</button></td><td>${fmt(a.screen)}</td><td>${fmt(a.interval)}</td></tr>`,
-    )
-    .join("");
-  return `<article class="timing-report"><h3>Action latency · 操作延遲</h3>${average}
- ${actions.length ? `<table><thead><tr><th>Turn</th><th>畫面到派發</th><th>派發間隔</th></tr></thead><tbody>${rows}</tbody></table>` : "<p>尚無已確認派發的操作。</p>"}
- <p class="meta">從收到決策畫面到派發，以及相鄰兩次派發的時間差。首筆間隔與缺失資料顯示 —，不計入平均。點選輪次可回放。</p></article>`;
+  const byId = new Map(actions.map(a => [a.id, a]));
+  const rows = turns.map((t, i) => {
+    if (t.proof) return "";
+    const action = byId.get(t.id);
+    const { duration, tools } = turnTiming(t);
+    const metrics = tools.map(tool =>
+      `<div class="tool-cost"><small>${esc(tool.name)}</small><b>${tool.pending ? "進行中" : fmt(tool.duration)}</b><span>${tool.tokens ?? "—"} tokens</span></div>`
+    ).join("");
+    return `<div class="turn-cost">
+      <button data-turn="${i}">${num(i)} · ${esc(t.op || (t.inProgress ? "推理中" : "未派發"))}</button>
+      <strong>${t.inProgress ? "進行中" : fmt(duration)}</strong>
+      <div class="tool-costs">${metrics || "—"}</div>
+      <span><small>畫面到派發</small>${fmt(action?.screen)}</span>
+      <span><small>派發間隔</small>${fmt(action?.interval)}</span>
+    </div>`;
+  }).join("");
+  return `<article class="timing-report"><h3>Turn performance · 逐輪耗時</h3>${average}
+ ${rows ? `<div class="turn-cost cost-heading"><span>Turn</span><span>總耗時</span><span>工具 · 耗時與生成 tokens</span><span>畫面到派發</span><span>派發間隔</span></div>${rows}` : "<p>等待推理紀錄</p>"}
+ <p class="meta">總耗時從首次推理開始到寫入 Turn，包含工具之間的等待，不含後續派發。上方平均只計已確認的派發。缺少資料顯示 —。點選輪次可回放。</p></article>`;
 }
 function performancePage() {
   const steps = turns

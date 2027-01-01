@@ -200,6 +200,7 @@ function beginInference(turns, row) {
       steps: [],
       events: [],
       at: row.elapsedMs,
+      startedAtMs: row.elapsedMs,
       counts: new Map(),
     };
     turns.push(t);
@@ -236,6 +237,7 @@ function finishInference(turns, row) {
     events: [],
   };
   if (prev?.inProgress && prev.id === t.id) {
+    complete.startedAtMs = prev.startedAtMs;
     complete.steps.forEach((step, i) => {
       const prior = prev.steps[i];
       if (prior?.stage !== step.stage) return;

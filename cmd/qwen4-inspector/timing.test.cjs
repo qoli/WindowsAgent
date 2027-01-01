@@ -70,3 +70,41 @@ test("missing and non-monotonic times do not become zero or bridge a gap", () =>
   assert.equal(actionTimings([turn("e"), send("e", 8000)]).length, 0);
   assert.equal(averageTiming([], "screen"), null);
 });
+
+const { beginInference, finishInference, turnTiming } = vm.runInNewContext(
+  ["trace", "timing"].map(f => fs.readFileSync(__dirname + "/" + f + ".js", "utf8")).join("\n") +
+    "\n;({beginInference,finishInference,turnTiming})",
+);
+
+test("turn duration includes gaps and preserves repeated tool calls without dispatch", () => {
+  const turns = [];
+  const data = { id: "one", stage: "locate" };
+  for (const elapsedMs of [100, 230])
+    beginInference(turns, { data, elapsedMs });
+  assert.equal(turnTiming(turns[0]).duration, null);
+  finishInference(turns, { elapsedMs: 300, data: { turn: {
+    id: "one",
+    tokenBudgets: [
+      { stage: "locate", elapsedMs: 110, generatedTokens: 0 },
+      { stage: "locate", elapsedMs: 60, generatedTokens: 12 },
+    ],
+  } } });
+  const { duration, tools } = turnTiming(turns[0]);
+  assert.equal(duration, 200);
+  assert.equal(tools[0].name, "LOCATE #1");
+  assert.equal(tools[0].tokens, 0);
+  assert.equal(tools[1].name, "LOCATE #2");
+  assert.equal(tools[1].duration, 60);
+  assert.equal(tools[1].tokens, 12);
+});
+
+test("missing start and failed tool measurements stay unknown", () => {
+  const { duration, tools } = turnTiming({ at: 400, steps: [
+    { stage: "read", elapsedMs: 80, answer: { generatedTokens: 4 } },
+    { stage: "decide", elapsedMs: 0, error: "cancelled" },
+  ] });
+  assert.equal(duration, null);
+  assert.equal(tools[0].tokens, 4);
+  assert.equal(tools[1].duration, null);
+  assert.equal(tools[1].tokens, null);
+});

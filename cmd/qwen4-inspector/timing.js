@@ -62,3 +62,22 @@ function averageTiming(actions, key) {
     ? values.reduce((a, b) => a + b, 0) / values.length
     : null;
 }
+
+// The journal clock includes time between calls. Never substitute a sum of
+// tool timings when an older journal lacks the start of the turn.
+function turnTiming(turn) {
+  const { startedAtMs, at, inProgress, steps } = turn;
+  return {
+    duration: !inProgress && Number.isFinite(startedAtMs) &&
+      Number.isFinite(at) && at >= startedAtMs ? at - startedAtMs : null,
+    tools: steps.map(s => {
+      const tokens = s.generatedTokens ?? s.answer?.generatedTokens;
+      return {
+        name: (s.label || s.stage).toUpperCase(),
+        pending: s.pending,
+        duration: s.elapsedMs === 0 && s.error ? null : s.elapsedMs,
+        tokens: Number.isFinite(tokens) ? tokens : null,
+      };
+    }),
+  };
+}
