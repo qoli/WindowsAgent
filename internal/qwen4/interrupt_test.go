@@ -39,7 +39,7 @@ func TestNativeQwen4Interrupt(t *testing.T) {
 	copy(n.features, images[0])
 	read(nil, "START")
 	// Negative entries are milliseconds from request start. Only -10
-	// includes the MLX pass. The other cases start with features ready.
+	// includes the vision pass. The other cases start with features ready.
 	// Positive entries cancel on the corresponding observed token.
 	const detail = "Write a detailed 200 word description of this image, including its uses, layout, colors, text and design."
 	for _, when := range []int{-10, -30, -250, 1, 4} {

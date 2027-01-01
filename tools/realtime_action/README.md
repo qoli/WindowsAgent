@@ -2,7 +2,7 @@
 
 **Local Qwen4 Streaming is the default.** Use the
 [Go episode runner](../../cmd/realtime-action/README.md) on the Harness.
-It supports [native workers](../../runtimes/qwen4-vision/README.md) and
+It supports [native workers](../../cmd/qwen4-runtime/README.md) and
 [explicit API profiles](../../cmd/realtime-action/README.md#inference-profiles),
 reads Evidence pull v1 and dispatches authorized input via WindowsAgent.
 The [independent Arc bridge](arc_bridge/README.md) supplies frames and

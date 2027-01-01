@@ -79,21 +79,7 @@ func (n *Native) visionRecord(width, height int, bgrx, dst []byte) error {
 	if len(dst) != len(n.features) || width < 1 || height < 1 || width > videocapture.MaxNativePixels/height || len(bgrx) != width*height*4 {
 		return ErrVision
 	}
-	if n.plan.strataVision {
-		if err := n.strataRecord(width, height, bgrx, dst); err != nil {
-			return fmt.Errorf("%w: %w", ErrVision, err)
-		}
-		return nil
-	}
-	w := n.vision
-	header := []uint32{0x31563451, uint32(width), uint32(height)}
-	if err := binary.Write(w.in, binary.LittleEndian, header); err != nil {
-		return fmt.Errorf("%w: %w", ErrVision, err)
-	}
-	if _, err := w.in.Write(bgrx); err != nil {
-		return fmt.Errorf("%w: %w", ErrVision, err)
-	}
-	if err := readFeatures(w.out, n.plan.identity, dst); err != nil {
+	if err := n.strataRecord(width, height, bgrx, dst); err != nil {
 		return fmt.Errorf("%w: %w", ErrVision, err)
 	}
 	return nil
@@ -111,7 +97,6 @@ func readFeatures(r io.Reader, id Identity, dst []byte) error {
 			return errors.New("bad SVE1 layout")
 		}
 	}
-	// The native producer checks every value for finiteness before emitting.
 	_, err := io.ReadFull(r, dst[20:])
 	return err
 }
@@ -328,10 +313,8 @@ func (n *Native) generate(ctx context.Context, r generation) ([]int, Metrics, er
 		}
 		close(sent)
 		n.traceInput(ctx, r)
-		// Let Strata wait on this request's FIFO while MLX encodes the
-		// already pinned frame. Otherwise MLX's rising wired memory can
-		// trigger a model release in the idle loop. Even after STOP the
-		// reader needs one complete SVE1 record per image to acknowledge.
+		// Submit before encoding. Even after STOP, Strata needs one
+		// complete SVE1 record per image to acknowledge the request.
 		if linked != nil {
 			begin := time.Now()
 			var err error

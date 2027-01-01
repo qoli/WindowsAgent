@@ -18,8 +18,6 @@ import (
 type inferenceConfig struct {
 	modelapi.Config
 	Tools         map[realtime.Stage]json.RawMessage `json:"tools,omitempty"`
-	CustomVision  *bool                              `json:"customVision,omitempty"`
-	Vision        string                             `json:"vision,omitempty"`
 	StrataProfile string                             `json:"strataProfile,omitempty"`
 }
 
@@ -106,18 +104,14 @@ func (c inferenceConfig) inspect(reuse, singleFrame bool) (realtime.InferencePla
 		if c.APIKeyEnv != "" || c.EnvFile != "" || c.Endpoint != "" || c.ImageDetail != "" || c.ResponseOptions != (modelapi.ResponseOptions{}) || c.ChatOptions != (modelapi.ChatOptions{}) {
 			return nil, errors.New("remote options cannot be used with qwen4")
 		}
-		custom := c.CustomVision != nil && *c.CustomVision
-		if custom && c.Vision == "" {
-			return nil, errors.New("customVision requires an absolute --vision executable")
-		}
 		return qwen4.Inspect(qwen4.Config{
-			StrataVision: !custom, SingleFrame: singleFrame,
-			ModelDir: c.Model, VisionExecutable: c.Vision, StrataProfile: c.StrataProfile, Width: c.Width, Height: c.Height,
+			SingleFrame: singleFrame,
+			ModelDir:    c.Model, StrataProfile: c.StrataProfile, Width: c.Width, Height: c.Height,
 			ReasoningEffort: c.ReasoningEffort, Sampling: c.Sampling, MaxOutputTokens: c.MaxOutputTokens, TimeoutMS: c.TimeoutMS,
 		})
 	}
-	if reuse || c.CustomVision != nil || c.Vision != "" || c.StrataProfile != "" {
-		return nil, errors.New("custom-vision, vision, strata-profile and reuse-identical require qwen4")
+	if reuse || c.StrataProfile != "" {
+		return nil, errors.New("strata-profile and reuse-identical require qwen4")
 	}
 	return modelapi.Inspect(c.Config)
 }

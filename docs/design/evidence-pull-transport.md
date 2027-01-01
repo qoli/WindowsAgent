@@ -7,7 +7,7 @@ A reader chooses the PC sampling rate. It can pull at any lower cadence,
 including once per decision. No request means no hashing, compression or
 pixel transfer for that reader. Subscribing keeps WGC sampling until detach
 or expiry. The [Go reader](../../internal/evidencereader) implements both
-mutual TLS directions for [Qwen4 inference](../../runtimes/qwen4-vision/README.md).
+mutual TLS directions for [Qwen4 inference](../../cmd/qwen4-runtime/README.md).
 Episode execution and dispatch remain separate Harness responsibilities.
 
 ## Trust and connection direction

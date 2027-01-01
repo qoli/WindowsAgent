@@ -60,10 +60,14 @@ def worker_profile(base, exe, pp_layers=0):
     keys = ("arch", "backend", "model_name", "cwd", "tokenizer", "qwen4_mtp",
             "qwen4_mtp_mode", "qwen4_mtp_spec", "args", "env")
     result = {k: base[k] for k in keys}
-    if base.get("vision"):
-        result["vision"] = {k: base["vision"][k] for k in
-                            ("exe", "mmproj", "model", "gpu", "max_tokens", "min_tokens")
-                            if k in base["vision"]}
+    vision = base.get("vision")
+    paths = ("exe", "mmproj", "model")
+    if (not isinstance(vision, dict) or vision.get("gpu") is not True
+            or not all(isinstance(vision.get(k), str) and Path(vision[k]).is_absolute()
+                       for k in paths)):
+        raise ValueError("expected a Strata GPU vision profile with absolute paths")
+    result["vision"] = {k: vision[k] for k in (*paths, "gpu", "max_tokens", "min_tokens")
+                        if k in vision}
     if (result["arch"] != "qwen4exp_q4_lite" or result["backend"] != "metal"
             or result["qwen4_mtp_mode"] != "on" or result["qwen4_mtp_spec"] != 4
             or result["env"].get("STRATA_METAL_F16") != "1"

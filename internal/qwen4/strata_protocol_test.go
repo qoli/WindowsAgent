@@ -35,6 +35,19 @@ func TestStrataReaderChild(t *testing.T) {
 		if err != nil || len(data) != len("P6\n32 32\n255\n")+32*32*3 {
 			os.Exit(3)
 		}
+		if mode == "simulate" {
+			switch data[len(data)-1] {
+			case 150:
+				time.Sleep(60 * time.Millisecond)
+			case 200:
+				os.Exit(4)
+			case 201:
+				fmt.Print("SVE1")
+				os.Exit(5)
+			case 202:
+				time.Sleep(15 * time.Second)
+			}
+		}
 		_ = binary.Write(os.Stdout, binary.LittleEndian, []int32{0x31455653, 1, 1, 1, 2048})
 		features := make([]byte, 2048*4)
 		features[0] = data[len(data)-1]
@@ -55,8 +68,6 @@ func TestStrataVisionWire(t *testing.T) {
 	for _, mode := range []string{"valid", "reject", "nan", "badgrid"} {
 		t.Run(mode, func(t *testing.T) {
 			p := simulatedPlan(t, "language")
-			p.strataVision = true
-			p.vision.args = []string{"-test.run=^TestStrataReaderChild$"}
 			p.vision.env = []string{"QWEN4_STRATA_TEST_CHILD=" + mode}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()

@@ -18,6 +18,7 @@ class BuildTests(unittest.TestCase):
             exe=str(self.root / "shared" / "strata"),
             cwd="/control", host="localhost", port=3456, log="unused",
             arch="qwen4exp_q4_lite", backend="metal", model_name="fixture",
+            vision=dict(exe="/reader", model="/model", mmproj="/proj", gpu=True),
             tokenizer="/tokenizer", qwen4_mtp="/draft", qwen4_mtp_mode="on",
             qwen4_mtp_spec=4, args=["--prefill", "4096"],
             env={"STRATA_METAL_F16": "1", "STRATA_KQP_METAL": "1"},
@@ -29,6 +30,12 @@ class BuildTests(unittest.TestCase):
         selected = build.worker_profile(self.profile, self.root / "worker")
         self.assertEqual(selected["vision"], dict(exe="/reader", model="/model",
                          mmproj="/proj", gpu=True, max_tokens=1024))
+
+    def test_requires_gpu_vision(self):
+        for vision in (None, dict(self.profile["vision"], gpu=False),
+                       dict(self.profile["vision"], mmproj="relative")):
+            with self.assertRaisesRegex(ValueError, "GPU vision"):
+                build.worker_profile(dict(self.profile, vision=vision), self.root / "worker")
 
     def test_profile(self):
         worker = self.root / "other" / "strata"

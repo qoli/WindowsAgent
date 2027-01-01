@@ -120,8 +120,6 @@ func (c *inferenceConfig) flags(fs *flag.FlagSet) []parameter {
 	add(chat, "expected-response-model", &c.ExpectedResponseModel, "exact response model ID for a gateway that resolves the request alias differently")
 	add(chat, "max-tokens-field", &c.MaxTokensField, "max_completion_tokens (default) or max_tokens")
 	add(chat, "api-key-file", &c.APIKeyFile, "absolute path to a single-line provider key instead of apiKeyEnv and envFile")
-	add(local, "custom-vision", &c.CustomVision, "launch custom MLX vision instead of the Strata profile encoder (default false)")
-	add(local, "vision", &c.Vision, "absolute qwen4-vision executable used only with --custom-vision")
 	add(local, "strata-profile", &c.StrataProfile, "required absolute private Strata Metal profile")
 	var names []string
 	for _, stage := range realtime.InferenceTools() {

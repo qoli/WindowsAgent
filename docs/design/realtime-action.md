@@ -4,7 +4,7 @@
 
 **Partially landed.** Realtime Action defaults to local Qwen4 Streaming.
 The [Go episode runner](../../cmd/realtime-action/README.md) combines
-[Evidence pull v1](evidence-pull-transport.md), [native Qwen4 inference](../../runtimes/qwen4-vision/README.md),
+[Evidence pull v1](evidence-pull-transport.md), [native Qwen4 inference](../../cmd/qwen4-runtime/README.md),
 a continuous decision session and foreground-bound input. The
 [Python CLI](../../tools/realtime_action/streaming/README.md) remains an
 experiment. Both use complete model replies as decision boundaries.
@@ -134,10 +134,8 @@ require signed-in Windows acceptance before live deployment.
 The Go [runtime](../../cmd/qwen4-runtime) owns one local JSON-lines connection,
 one Evidence reader or offline fixture root, one vision worker and
 one dedicated Strata Metal language process. It never starts a recording
-or attaches to a running chat server. Go Realtime uses the Strata GPU
-reader by default. It receives lossless RGB pixels at the configured grid
-through a private FIFO. Optional custom MLX receives native BGRX directly.
-The standalone JSON-lines command retains its MLX contract.
+or attaches to a running chat server. Both Go launchers use the Strata GPU reader.
+It receives lossless RGB pixels at the configured grid through a private FIFO.
 The language process reads the SVE1 features over a private pipe.
 
 An observation has a single opaque handle. By default the first question
@@ -168,7 +166,7 @@ reader and foreground binding still match. The episode checks the source
 against the last model read, independently of any intervening dispatch
 guard. A fresh frame, new answer and all input checks are still required.
 Changing even one pixel requires a new encode. No historical images enter
-the decision prompt. The [Strata experiments](../../runtimes/qwen4-vision/README.md#prefix-reuse-and-interruption)
+the decision prompt. The [Strata experiments](../../cmd/qwen4-runtime/README.md#prefix-reuse-and-interruption)
 found an incorrect current reading with both incremental and recomputed
 image history.
 
@@ -241,7 +239,7 @@ without resetting the previous input or ending the episode on a veto count.
 A pre-write supersession discards the proposal. Missing, duplicated, mismatched or uncertain receipts stop
 the session without retry. An acknowledgement describes the command,
 leaving the model to check its effect. HANDOFF and DONE end the
-conversation. See the [native replay scenarios](../../runtimes/qwen4-vision/README.md#conversation-acceptance).
+conversation. See the [native replay scenarios](../../cmd/qwen4-runtime/README.md#conversation-acceptance).
 
 ## Execution and foreground changes
 

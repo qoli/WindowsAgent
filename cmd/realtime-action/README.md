@@ -15,7 +15,7 @@ can provide frames and pointer input over a Unix socket independently of Windows
    guide does not grant access to a live desktop.
 2. For local inference, select the Qwen4 checkpoint and a private Strata profile with GPU vision.
    Run `go build -o .build/qwen4/realtime-action ./cmd/realtime-action` from
-   the repository root for either mode. Only custom vision needs the [MLX build](../../runtimes/qwen4-vision/README.md#build).
+   the repository root for either mode.
 3. Save an immutable UTF-8 JSON document outside the checkout. Set
    `EPISODE` to its absolute path. This read-only example uses a test panel.
 
@@ -110,9 +110,7 @@ without opening a profile, reading credentials or running an episode.
 | `model` | `--model` | Absolute local checkpoint directory or remote model ID |
 | `reasoningEffort` | `--reasoning-effort` | Local Qwen4 accepts `off` (default) or `low`. Realtime and Responses require a value. Omit for Chat Completions to leave the provider default intact. |
 | `width`, `height` | `--width`, `--height` | Base full frame, default 960 × 544. Local Qwen4 Stability defaults to 512 × 288. Input dispatch still uses native coordinates. |
-| `strataProfile` | `--strata-profile` | Required local Qwen4 profile. Default vision uses its `vision` block. |
-| `customVision` | `--custom-vision` | Qwen4 only. Defaults to false. Use `--custom-vision=false` to override true in JSON. |
-| `vision` | `--vision` | Absolute MLX executable path. Only required and used when custom vision is enabled. |
+| `strataProfile` | `--strata-profile` | Required local Qwen4 profile. Requires its `vision` block. |
 | `imageDetail` | `--image-detail` | Remote image detail, `high` by default. All remote APIs allow `low`, `auto` and `high`. Responses also accepts `original` where supported. |
 | `maxOutputTokens` | `--max-output-tokens` | Per-request output budget including reasoning, default 1500. Realtime accepts 1–4096. Qwen4 must fit the prompt and images in context. |
 | `timeoutMs` | `--timeout-ms` | Positive per-request deadline in milliseconds. Defaults to 90000 remotely and the episode deadline locally. The episode deadline always applies. |
@@ -164,12 +162,10 @@ until the episode ends.
 
 ### Local vision selection
 
-The default GPU reader needs absolute `vision.exe`, `vision.mmproj` and
+The Strata GPU reader needs absolute `vision.exe`, `vision.mmproj` and
 `vision.model` paths and `vision.gpu=true` in the Strata profile. Its token
 limits must admit the requested grid. Older stripped profiles need that block
-from the matching base profile. To keep the previous MLX path, pass
-`--custom-vision --vision "$QWEN4_TEST_VISION"` or set `"customVision": true`
-alongside `"vision"` in the launcher JSON. A path alone never starts MLX.
+from the matching base profile. See the [migration notes](../../docs/design/custom-vision.md).
 Check `runtime.vision` with `--check`. Failure never changes providers.
 
 ### Sampling and diagnostics
@@ -370,7 +366,7 @@ capture. Use the same signed-in PC for the trusted WindowsAgent origin and
 the [Evidence pull v1 recording](../../docs/design/evidence-pull-transport.md).
 The origin has no path or trailing slash. Direct input and inventory use
 the existing trusted private WindowsAgent network boundary. Only the
-[reader profile](../../runtimes/qwen4-vision/README.md#evidence-mode)
+[reader profile](../../cmd/qwen4-runtime/README.md#evidence-mode)
 carries the Evidence mutual TLS configuration. Keep the origin, credentials,
 profile, run ID and all output private. `EPISODE_OUT` must name a new
 absolute directory under an existing directory outside a Git checkout.
@@ -405,7 +401,7 @@ encodes the pinned native frame at that grid's own resolution.
 ### Repeated frames
 
 Local Qwen4 episodes enable
-[exact image reuse](../../runtimes/qwen4-vision/README.md#prefix-reuse-and-interruption)
+[exact image reuse](../../cmd/qwen4-runtime/README.md#prefix-reuse-and-interruption)
 by default. Use `--reuse-identical=false` to disable it. Remote and mixed
 profiles keep reuse off and reject explicit enablement. Both the check
 result and `manifest.json` report `reuseIdentical`. The Stability request on a
@@ -784,7 +780,7 @@ fixture's window-title check before model startup. Another setup attempt
 before the final interactive trial stopped at the same check. Neither
 issued input. Both are excluded from the table.
 
-The last run [submitted the current request before encoding](../../runtimes/qwen4-vision/README.md#submitting-the-current-frame).
+The last run [submitted the current request before encoding](../../cmd/qwen4-runtime/README.md#submitting-the-current-frame).
 It used the same guide, region and two-action budget with exact reuse off.
 The fixture reported its own window as foreground on every sampled tick.
 Frames 6, 49 and 80 produced the two operations and `DONE`. Both receipts

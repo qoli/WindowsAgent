@@ -145,7 +145,7 @@ func acceptancePlan(t *testing.T) *qwen4.Plan {
 func acceptanceGrid(t *testing.T, width, height int) *qwen4.Plan {
 	t.Helper()
 	plan, err := qwen4.Inspect(qwen4.Config{
-		ModelDir: os.Getenv("QWEN4_TEST_MODEL"), VisionExecutable: os.Getenv("QWEN4_TEST_VISION"),
+		ModelDir:      os.Getenv("QWEN4_TEST_MODEL"),
 		StrataProfile: os.Getenv("QWEN4_TEST_PROFILE"), Width: width, Height: height,
 	})
 	if err != nil {

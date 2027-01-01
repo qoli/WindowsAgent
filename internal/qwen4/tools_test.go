@@ -57,7 +57,7 @@ func TestNativeToolEffort(t *testing.T) {
 		t.Helper()
 		p, err := Inspect(Config{
 			ModelDir: os.Getenv("QWEN4_TEST_MODEL"), StrataProfile: os.Getenv("QWEN4_TEST_PROFILE"),
-			StrataVision: true, Width: w, Height: h, ReasoningEffort: effort, MaxOutputTokens: limit,
+			Width: w, Height: h, ReasoningEffort: effort, MaxOutputTokens: limit,
 		})
 		if err != nil {
 			t.Fatal(err)

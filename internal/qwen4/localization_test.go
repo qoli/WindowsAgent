@@ -1,13 +1,11 @@
 package qwen4
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -150,37 +148,5 @@ func TestNativeQwen4Localization(t *testing.T) {
 	t.Logf("strict valid %d/36, hits %d/36, total p50 %.1f ms p95 %.1f ms", valid, hits, (times[17]+times[18])/2, times[34])
 	if hits < 34 {
 		t.Fatal("below the 34/36 strict reference on the fixed replay")
-	}
-}
-
-func TestNativeQwen4Framing(t *testing.T) {
-	if os.Getenv("QWEN4_NATIVE_ACCEPTANCE") != "1" {
-		t.Skip("requires the native vision worker and checkpoint")
-	}
-	plan, err := Inspect(testConfig(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	spec := plan.vision
-	for _, tc := range []struct{ name, wire, failure string }{
-		{"clean", "", ""},
-		{"header", "Q4V", "invalid Q4V1 frame"},
-		{"geometry", "Q4V1\x00\x00\x00\x00\x01\x00\x00\x00", "invalid Q4V1 frame"},
-		{"pixels", "Q4V1\x01\x00\x00\x00\x01\x00\x00\x00abc", "truncated Q4V1 pixels"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-			defer cancel()
-			cmd := exec.CommandContext(ctx, spec.exe, spec.args...)
-			cmd.Dir = spec.dir
-			cmd.Stdin = strings.NewReader(tc.wire)
-			var stderr bytes.Buffer
-			cmd.Stderr = &stderr
-			data, err := cmd.Output()
-			if (err != nil) != (tc.failure != "") || !strings.Contains(stderr.String(), tc.failure) ||
-				string(data) != "Q4V1 960 544 BF16 2048\n" {
-				t.Fatalf("wrong terminal behavior: %v, %s", err, stderr.String())
-			}
-		})
 	}
 }

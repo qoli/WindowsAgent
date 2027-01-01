@@ -27,7 +27,6 @@ func main() {
 func run() error {
 	c := qwen4.Config{ImageOnly: true}
 	flag.StringVar(&c.ModelDir, "model", "", "absolute Qwen4 checkpoint directory")
-	flag.StringVar(&c.VisionExecutable, "vision", "", "absolute qwen4-vision executable")
 	flag.StringVar(&c.StrataProfile, "strata-profile", "", "absolute private Strata Metal profile")
 	flag.IntVar(&c.Width, "width", 960, "vision width, multiple of 32")
 	flag.IntVar(&c.Height, "height", 544, "vision height, multiple of 32")

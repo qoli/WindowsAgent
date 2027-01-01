@@ -37,23 +37,6 @@ func workerCommand(spec command, stderr io.Writer) *exec.Cmd {
 	return cmd
 }
 
-// Only the vision worker exchanges multi-megabyte records on stdin/stdout.
-// Give it an anonymous socket pair. No socket name or listener is created.
-func launchVision(spec command, stderr io.Writer) (*worker, error) {
-	parent, child, err := visionPair()
-	if err != nil {
-		return nil, err
-	}
-	defer child.Close()
-	cmd := workerCommand(spec, stderr)
-	cmd.Stdin, cmd.Stdout = child, child
-	if err := cmd.Start(); err != nil {
-		parent.Close()
-		return nil, err
-	}
-	return &worker{cmd: cmd, in: parent, out: bufio.NewReaderSize(parent, 65536), done: make(chan struct{})}, nil
-}
-
 func launch(spec command, stderr io.Writer) (*worker, error) {
 	cmd := workerCommand(spec, stderr)
 	in, err := cmd.StdinPipe()
@@ -220,15 +203,11 @@ func (n *Native) start(ctx context.Context, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("create SVE1 pipe: %w", err)
 	}
-	if p.strataVision {
-		n.pixelPath = n.pipe.dir + "/pixels"
-		if err = makeFIFO(n.pixelPath); err != nil {
-			return fmt.Errorf("create vision FIFO: %w", err)
-		}
-		n.vision, err = launch(p.vision, stderr)
-	} else {
-		n.vision, err = launchVision(p.vision, stderr)
+	n.pixelPath = n.pipe.dir + "/pixels"
+	if err = makeFIFO(n.pixelPath); err != nil {
+		return fmt.Errorf("create vision FIFO: %w", err)
 	}
+	n.vision, err = launch(p.vision, stderr)
 	if err != nil {
 		return fmt.Errorf("start vision: %w", err)
 	}
@@ -237,14 +216,8 @@ func (n *Native) start(ctx context.Context, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if p.strataVision {
-			if line != "READY 2048 own" {
-				return errors.New("expected Strata own vision reader of width 2048")
-			}
-			return nil
-		}
-		if line != fmt.Sprintf("Q4V1 %d %d BF16 2048", id.Width, id.Height) {
-			return errors.New("invalid Q4V1 readiness")
+		if line != "READY 2048 own" {
+			return errors.New("expected Strata own vision reader of width 2048")
 		}
 		return nil
 	})

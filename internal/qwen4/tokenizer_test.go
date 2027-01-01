@@ -41,8 +41,8 @@ func TestTokenizer(t *testing.T) {
 
 func testConfig(t *testing.T) Config {
 	t.Helper()
-	c := Config{ModelDir: os.Getenv("QWEN4_TEST_MODEL"), VisionExecutable: os.Getenv("QWEN4_TEST_VISION"), StrataProfile: os.Getenv("QWEN4_TEST_PROFILE"), Width: 960, Height: 544}
-	if c.ModelDir == "" || c.StrataProfile == "" || c.VisionExecutable == "" {
+	c := Config{ModelDir: os.Getenv("QWEN4_TEST_MODEL"), StrataProfile: os.Getenv("QWEN4_TEST_PROFILE"), Width: 960, Height: 544}
+	if c.ModelDir == "" || c.StrataProfile == "" {
 		t.Skip("requires private checkpoint metadata, native executable and profile")
 	}
 	return c

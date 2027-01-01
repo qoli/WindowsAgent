@@ -21,7 +21,7 @@ type strataVisionProfile struct {
 
 func (v strataVisionProfile) command(tokens int) (command, error) {
 	if !v.GPU || !exists(v.Exe, false) || !exists(v.Model, false) || !exists(v.MMProj, false) {
-		return command{}, errors.New("Strata profile requires vision.exe, vision.model, vision.mmproj and vision.gpu=true (or explicitly enable customVision with --vision)")
+		return command{}, errors.New("Strata profile requires vision.exe, vision.model, vision.mmproj and vision.gpu=true")
 	}
 	if v.Min < 0 || tokens < v.Min || v.Max < 0 || v.Max > 0 && tokens > v.Max {
 		return command{}, errors.New("visual grid outside Strata vision token limits")

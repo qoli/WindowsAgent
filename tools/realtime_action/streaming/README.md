@@ -7,7 +7,7 @@ The capture producer runs throughout inference. There is no per-step
 instruction channel, scripted navigator, lookup table of targets or model
 fallback. This page documents the experimental Python CLI. Use the
 [Go episode runner](../../../cmd/realtime-action/README.md) for continuous
-Evidence pull v1 and [native inference](../../../runtimes/qwen4-vision/README.md).
+Evidence pull v1 and [native inference](../../../cmd/qwen4-runtime/README.md).
 The [original GPT-Realtime prototype](../RETIRED.md) is retired.
 
 ## Before starting an episode

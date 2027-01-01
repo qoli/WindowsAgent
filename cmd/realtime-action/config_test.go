@@ -130,7 +130,7 @@ func TestRejectAmbiguousProfiles(t *testing.T) {
 			t.Fatal("unsafe config", extra)
 		}
 	}
-	for _, args := range [][]string{{"--vision", "bad"}, {"--strata-profile", "bad"}, {"--reuse-identical"}, {"--api", "qwen4"}, {"--api", "other"}, {"--reasoning-effort", "off"}} {
+	for _, args := range [][]string{{"--strata-profile", "bad"}, {"--reuse-identical"}, {"--api", "qwen4"}, {"--api", "other"}, {"--reasoning-effort", "off"}} {
 		if _, err := parseProfile(t, "{"+base+"}", args...); err == nil {
 			t.Fatal(args)
 		}
@@ -140,58 +140,36 @@ func TestRejectAmbiguousProfiles(t *testing.T) {
 	}
 }
 
-func TestCustomVisionSelection(t *testing.T) {
-	const base = `{"api":"qwen4","model":"/missing"`
-	for _, tc := range []struct {
-		doc    string
-		args   []string
-		custom bool
-	}{
-		{base + "}", nil, false},
-		{base + `,"customVision":false}`, []string{"--custom-vision"}, true},
-		{base + `,"customVision":true}`, nil, true},
-		{base + `,"customVision":true}`, []string{"--custom-vision=false"}, false},
-	} {
-		_, err := parseProfile(t, tc.doc, tc.args...)
-		want := "invalid config.json metadata"
-		if tc.custom {
-			want = "customVision requires"
-		}
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Fatalf("%+v: %v", tc, err)
+func TestRetiredVisionOptionsRejected(t *testing.T) {
+	for _, field := range []string{`"customVision":false`, `"vision":"/old"`} {
+		if _, err := parseProfile(t, `{"api":"qwen4","model":"/missing",`+field+"}"); err != invalidProfile {
+			t.Fatalf("retired field %s: %v", field, err)
 		}
 	}
-	for _, doc := range []string{base + `,"customVision":null}`, base + `,"customVision":"true"}`, `{"api":"openai-responses","model":"gpt-5.4","customVision":false}`} {
-		if _, err := parseProfile(t, doc); err == nil {
-			t.Fatal(doc)
-		}
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	var c inferenceConfig
+	c.flags(fs)
+	if fs.Lookup("custom-vision") != nil || fs.Lookup("vision") != nil {
+		t.Fatal("retired launcher option registered")
 	}
 }
 
-// CPU-only preflight against a real local profile, without starting either worker.
 func TestVisionProfilePreflight(t *testing.T) {
-	model, profile, vision := os.Getenv("QWEN4_TEST_MODEL"), os.Getenv("QWEN4_TEST_PROFILE"), os.Getenv("QWEN4_TEST_VISION")
-	if os.Getenv("QWEN4_STRATA_VISION_ACCEPTANCE") != "1" || model == "" || profile == "" || vision == "" {
-		t.Skip("requires local profiles for both vision providers")
+	model, profile := os.Getenv("QWEN4_TEST_MODEL"), os.Getenv("QWEN4_TEST_PROFILE")
+	if os.Getenv("QWEN4_STRATA_VISION_ACCEPTANCE") != "1" || model == "" || profile == "" {
+		t.Skip("requires local Strata vision profile")
 	}
-	cfg := map[string]any{"api": "qwen4", "model": model, "strataProfile": profile, "vision": "/missing"}
-	check := func(want string, args ...string) {
-		t.Helper()
-		doc, _ := json.Marshal(cfg)
-		p, err := parseProfile(t, string(doc), args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := p.Identity().Vision; !strings.HasPrefix(got, want) {
-			t.Fatalf("got %s, want %s", got, want)
-		}
+	doc, err := json.Marshal(map[string]string{"api": "qwen4", "model": model, "strataProfile": profile})
+	if err != nil {
+		t.Fatal(err)
 	}
-	check("Strata")
-	check("MLX", "--custom-vision", "--vision", vision)
-	cfg["customVision"] = true
-	cfg["vision"] = vision
-	check("MLX")
-	check("Strata", "--custom-vision=false")
+	p, err := parseProfile(t, string(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Identity().Vision; got != "Strata Vision GPU (own)" {
+		t.Fatal(got)
+	}
 }
 
 func TestChatStyleSelectedByConfig(t *testing.T) {

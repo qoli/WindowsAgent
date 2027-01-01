@@ -35,13 +35,8 @@ func TestStrataVisionAcceptance(t *testing.T) {
 	if os.Getenv("QWEN4_STRATA_VISION_ACCEPTANCE") != "1" {
 		t.Skip("requires local GPU and private Qwen4 profile")
 	}
-	c := Config{ModelDir: os.Getenv("QWEN4_TEST_MODEL"), StrataProfile: os.Getenv("QWEN4_TEST_PROFILE"), Width: 960, Height: 544, StrataVision: true}
-	t.Run("Strata", func(t *testing.T) { checkVisionColors(t, c) })
-	if exe := os.Getenv("QWEN4_TEST_VISION"); exe != "" {
-		c.StrataVision = false
-		c.VisionExecutable = exe
-		t.Run("MLX", func(t *testing.T) { checkVisionColors(t, c) })
-	}
+	c := Config{ModelDir: os.Getenv("QWEN4_TEST_MODEL"), StrataProfile: os.Getenv("QWEN4_TEST_PROFILE"), Width: 960, Height: 544}
+	checkVisionColors(t, c)
 }
 
 func checkVisionColors(t *testing.T, c Config) {

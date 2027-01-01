@@ -3,7 +3,7 @@
 The [Go Harness](../../cmd/realtime-action/README.md) launches its own
 Strata process for one episode. This build isolates Metal experiments from
 the installed inference service. It uses Python only at build time. The
-result runs directly alongside the [MLX worker](../qwen4-vision/README.md).
+result runs directly alongside the [Strata GPU vision reader](../../cmd/qwen4-runtime/README.md).
 
 ## Build the unmodified control
 
@@ -76,7 +76,7 @@ On cancellation the worker joins pending host work and withholds the
 incomplete chunk from the prompt callback and checkpoint cache. The Go
 owner drains `DONE … cancel` before reusing the process. A separate
 request can then encode the latest screen. The worker cannot interrupt
-an already submitted GPU group or an MLX vision pass. During MLX it must
+an already submitted GPU group or a vision pass. During encoding it must
 receive the full SVE1 record before it can skip prefill. New frames do
 not automatically cancel a decision or enter its token stream.
 
@@ -117,8 +117,8 @@ encoder and the installed service stay unchanged.
 
 ## Compare workers
 
-Set the [native inference variables](../qwen4-vision/README.md#select-artifacts)
-and the two [private fixture directories](../qwen4-vision/README.md#prefix-reuse-and-interruption).
+Set the [native inference variables](../../cmd/qwen4-runtime/README.md#select-artifacts)
+and the two [private fixture directories](../../cmd/qwen4-runtime/README.md#prefix-reuse-and-interruption).
 Use the same idle accelerator and run one worker at a time. Select each
 profile explicitly. Save the logs outside the checkout.
 

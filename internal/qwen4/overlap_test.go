@@ -11,7 +11,7 @@ import (
 )
 
 // Measure a best case for lookahead: the next input already exists and
-// survives every guard. Include FIFO and Q4V1 transfers in the timed region.
+// survives every guard. Include pixel and feature FIFO transfers in the timed region.
 // Never swap feature slots while either worker might still be using one.
 var overlapModes = [...]string{"serial", "prefill", "first-token"}
 

@@ -139,9 +139,7 @@ Stability 收到按時間排列的四幀。若回覆 `READY`，Observe、Decide 
 
 | 適用 | JSON 欄位 | 用途與預設值 |
 | --- | --- | --- |
-| Qwen4 | `strataProfile` | 必填。預設使用 Strata 設定檔內的 `vision` 區塊，須有 `exe`、`model`、`mmproj` 的絕對路徑和 `gpu: true`。舊版精簡設定檔須從相符的原始設定補回這個區塊。 |
-| Qwen4 | `customVision` | 預設 `false`。設為 `true` 或加上 `--custom-vision` 才啟動自訂 MLX。用 `--custom-vision=false` 可覆寫設定檔。 |
-| Qwen4 | `vision` | 只在啟用自訂視覺時必填，值為 `qwen4-vision` 的絕對路徑。單獨提供路徑不會啟用。啟動失敗時不會自動切換。 |
+| Qwen4 | `strataProfile` | 必填。使用 Strata 設定檔內的 `vision` 區塊，須有 `exe`、`model`、`mmproj` 的絕對路徑和 `gpu: true`。舊版精簡設定檔須從相符的原始設定補回這個區塊。 |
 | 三種 API | `imageDetail` | 預設 `high`，可選 `auto/low/high`。部分 Responses 模型另可用 `original`。 |
 | 三種 API | `endpoint` | 省略使用官方端點。自訂時提供完整 `wss` 或 `https` URL，不含憑證、查詢字串或片段。 |
 | 三種 API | `apiKeyEnv`、`envFile` | 官方預設從程序的 `OPENAI_API_KEY` 取值。指定檔案後只讀該檔。自訂端點使用專用變數名，Chat Completions 另可用 `apiKeyFile`。 |

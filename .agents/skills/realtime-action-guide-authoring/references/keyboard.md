@@ -71,7 +71,7 @@ A nonzero number must start with 9. If it does not start with 9, or has a wrong 
 | 同一回放，修訂後 | 明寫「每一位追加到右端，非零數字必須以 9 開頭」。三次均選擇 `9 → Backspace → 9 → 7 → DONE` | 重複上限保持不變。回放使用預錄畫面與模擬回執，只能核對讀值和提案 |
 | Windows 混合輸入實測 | 點開 `START`，讀到 `0` 後按 `9`。面板刻意顯示 `6`。Qwen4 讀到 `6` 後選擇退格，再依 `0 → 9 → 97` 選擇 `9 → 7 → DONE` | 收到的是實體鍵 `9`。錯誤來自面板注入。Qwen4 自行糾錯，獨立新幀終驗為 `YES` |
 
-上表是事後紀錄。編寫指南時交付操作規則，不把輸入序列、錯誤發生時機或當前讀值寫進去。可對照[計算機回放](../../../../runtimes/qwen4-vision/README.md#conversation-acceptance)、[面板審查](../../../../cmd/realtime-action/testdata/keyboard/README.md#fixed-guide-review)及[實機紀錄](../../../../cmd/realtime-action/README.md#keyboard-and-mixed-input)。
+上表是事後紀錄。編寫指南時交付操作規則，不把輸入序列、錯誤發生時機或當前讀值寫進去。可對照[計算機回放](../../../../cmd/qwen4-runtime/README.md#conversation-acceptance)、[面板審查](../../../../cmd/realtime-action/testdata/keyboard/README.md#fixed-guide-review)及[實機紀錄](../../../../cmd/realtime-action/README.md#keyboard-and-mixed-input)。
 
 ## 換任務前先測反例
 

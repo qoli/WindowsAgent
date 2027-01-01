@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,40 +26,6 @@ func TestWorkerHelper(t *testing.T) {
 	mode := os.Getenv("QWEN4_TEST_CHILD")
 	if mode == "" {
 		return
-	}
-	if mode == "vision" {
-		fmt.Println("Q4V1 32 32 BF16 2048")
-		for {
-			var h [3]uint32
-			err := binary.Read(os.Stdin, binary.LittleEndian, &h)
-			if err == io.EOF {
-				os.Exit(0)
-			}
-			if err != nil || h[0] != 0x31563451 || h[1]*h[2] != 1 {
-				os.Exit(2)
-			}
-			var b [4]byte
-			if _, err := io.ReadFull(os.Stdin, b[:]); err != nil {
-				os.Exit(3)
-			}
-			if b[0] == 200 {
-				os.Exit(4)
-			}
-			if b[0] == 150 {
-				time.Sleep(60 * time.Millisecond)
-			}
-			if b[0] == 202 {
-				time.Sleep(15 * time.Second)
-			}
-			if b[0] == 201 {
-				fmt.Print("SVE1")
-				os.Exit(5)
-			}
-			_ = binary.Write(os.Stdout, binary.LittleEndian, []int32{0x31455653, 1, 1, 1, 2048})
-			x := make([]byte, 2048*4)
-			x[0] = b[0]
-			_, _ = os.Stdout.Write(x)
-		}
 	}
 	fmt.Fprintln(os.Stderr, "strata generate: session is up (engine "+strataVersion+")")
 	fmt.Fprintln(os.Stderr, "strata metal: STRATA_KQP_METAL=1 active on Apple M2 Ultra")
@@ -198,7 +163,7 @@ func simulatedPlan(t *testing.T, mode string) *Plan {
 		return command{exe: exe, args: []string{"-test.run=^TestWorkerHelper$"}, env: []string{"QWEN4_TEST_CHILD=" + m}}
 	}
 	sampling, _ := (Sampling{}).parameters()
-	return &Plan{logprobs: -1, identity: Identity{Sampling: sampling, Width: 32, Height: 32, ImageTokens: 1, PrefixTokens: 3, Context: 12288}, tokenizer: &tokenizer{ranks: map[string]int{"\n": 2, "a": 3}, bytes: []string{"yes", "no", "\n", "a"}, prefix: []int{startVision, imagePad, endVision}, suffix: []int{endMessage}}, vision: helper("vision"), language: helper(mode)}
+	return &Plan{logprobs: -1, identity: Identity{Sampling: sampling, Width: 32, Height: 32, ImageTokens: 1, PrefixTokens: 3, Context: 12288}, tokenizer: &tokenizer{ranks: map[string]int{"\n": 2, "a": 3}, bytes: []string{"yes", "no", "\n", "a"}, prefix: []int{startVision, imagePad, endVision}, suffix: []int{endMessage}}, vision: command{exe: exe, args: []string{"-test.run=^TestStrataReaderChild$"}, env: []string{"QWEN4_STRATA_TEST_CHILD=simulate"}}, language: helper(mode)}
 }
 
 func simulated(t *testing.T, mode string) *Native {
@@ -329,7 +294,7 @@ func TestNativeDrain(t *testing.T) {
 	}
 }
 
-// Cancel exactly after a vision write, without relying on scheduler timing.
+// Cancel exactly after submitting ENC, without relying on scheduler timing.
 type cancelOnPixels struct {
 	io.WriteCloser
 	cancel context.CancelFunc
@@ -337,7 +302,7 @@ type cancelOnPixels struct {
 
 func (c cancelOnPixels) Write(p []byte) (int, error) {
 	n, err := c.WriteCloser.Write(p)
-	if len(p) == 4 {
+	if bytes.HasPrefix(p, []byte("ENC ")) {
 		c.cancel()
 	}
 	return n, err

@@ -30,14 +30,13 @@ const (
 // Config is supplied locally at launch. No IPC request can select an
 // executable, model, precision, environment or server.
 type Config struct {
-	Sampling                                  Sampling
-	ReasoningEffort                           string
-	MaxOutputTokens, TimeoutMS                int
-	ModelDir, VisionExecutable, StrataProfile string
-	Width, Height                             int
+	Sampling                   Sampling
+	ReasoningEffort            string
+	MaxOutputTokens, TimeoutMS int
+	ModelDir, StrataProfile    string
+	Width, Height              int
 	// ImageOnly is for the standalone JSON API and image-only experiments.
-	ImageOnly    bool
-	StrataVision bool
+	ImageOnly bool
 	// SingleFrame skips the four-frame reservation for tools that never run Stability.
 	SingleFrame bool
 }
@@ -78,7 +77,6 @@ type Identity struct {
 
 type Plan struct {
 	workerKey        string
-	strataVision     bool
 	logprobs         int // -1 disables per-token scores
 	identity         Identity
 	tokenizer        *tokenizer
@@ -199,38 +197,6 @@ func Inspect(c Config) (*Plan, error) {
 	if !slices.Equal(generation.EOS, []int{endText, endMessage}) {
 		return nil, errors.New("unsupported Qwen4 stop tokens")
 	}
-	var indexData []byte
-	var shards []string
-	if !c.StrataVision {
-		var index struct {
-			Weights map[string]string `json:"weight_map"`
-		}
-		indexData, err = metadata(path("model.safetensors.index.json"), 16<<20, &index)
-		if err != nil {
-			return nil, err
-		}
-
-		count := 0
-		seen := map[string]bool{}
-		for name, file := range index.Weights {
-			if !strings.HasPrefix(name, "vision_tower.") {
-				continue
-			}
-			count++
-			if seen[file] {
-				continue
-			}
-			if filepath.Base(file) != file || filepath.Ext(file) != ".safetensors" || !exists(path(file), false) {
-				return nil, errors.New("invalid vision shard")
-			}
-			shards = append(shards, path(file))
-			seen[file] = true
-		}
-		if count != 333 {
-			return nil, errors.New("incomplete vision tensor index")
-		}
-		sort.Strings(shards)
-	}
 	var tc struct {
 		Class   string `json:"tokenizer_class"`
 		Pattern string `json:"pretokenize_regex"`
@@ -278,20 +244,14 @@ func Inspect(c Config) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	vision := command{exe: c.VisionExecutable, args: append([]string{strconv.Itoa(w), strconv.Itoa(h)}, shards...)}
-	provider := "MLX 0.33.0 Metal BF16"
-	if c.StrataVision {
-		vision, err = sp.Vision.command(w * h / 1024)
-		if err != nil {
-			return nil, err
-		}
-		provider = "Strata Vision GPU (own)"
+	vision, err := sp.Vision.command(w * h / 1024)
+	if err != nil {
+		return nil, err
 	}
+	const provider = "Strata Vision GPU (own)"
 	hash := sha256.New()
-	if c.StrataVision {
-		fmt.Fprintf(hash, "%s %q\n", provider, vision.args)
-	}
-	for _, b := range [][]byte{config, processor, generationData, indexData, tokData, profile, []byte(ranksDigest)} {
+	fmt.Fprintf(hash, "%s %q\n", provider, vision.args)
+	for _, b := range [][]byte{config, processor, generationData, tokData, profile, []byte(ranksDigest)} {
 		fmt.Fprintf(hash, "%x\n", sha256.Sum256(b))
 	}
 	for _, exe := range []string{vision.exe, lm.exe} {
@@ -337,7 +297,7 @@ func Inspect(c Config) (*Plan, error) {
 	if !c.ImageOnly {
 		id.DecisionLayout, id.CacheSlots, id.CacheMiB = decisionLayout, cacheSlots, cacheMiB
 	}
-	return &Plan{workerKey: workerKey, identity: id, logprobs: valueOr(c.Sampling.TopLogprobs, -1), tokenizer: tok, vision: vision, strataVision: c.StrataVision, language: lm}, nil
+	return &Plan{workerKey: workerKey, identity: id, logprobs: valueOr(c.Sampling.TopLogprobs, -1), tokenizer: tok, vision: vision, language: lm}, nil
 }
 
 // Only the dedicated Strata build advertises this extension. Ordinary

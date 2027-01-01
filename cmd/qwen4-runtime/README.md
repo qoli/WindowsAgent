@@ -12,22 +12,12 @@ is separate. Python is unnecessary for native inference.
 
 ## Build
 
-Use arm64 macOS, Go, CMake 3.22 or later, a C++20 compiler and the
-Metal-enabled MLX 0.33.0 C++ package. Set `MLX_DIR` to the directory
-containing `MLXConfig.cmake`. Keep its shared library and Metal library
-installed. Build from the repository root.
+On arm64 macOS, build the Go launcher from the repository root.
 
 ```sh
-cmake -S runtimes/qwen4-vision -B .build/qwen4 \
-  -DCMAKE_BUILD_TYPE=Release -DMLX_DIR="$MLX_DIR"
-cmake --build .build/qwen4
-ctest --test-dir .build/qwen4 --output-on-failure
+mkdir -p .build/qwen4
 go build -o .build/qwen4/qwen4-runtime ./cmd/qwen4-runtime
 ```
-
-For portable CPU pixel tests alone use a separate build directory and
-`-DQWEN4_PIXELS_ONLY=ON`. The tests compare bottom-up BGRX conversion,
-Lanczos-3 rounding and merged patch order against fixed reference checksums.
 
 ## Select artifacts
 
@@ -35,16 +25,17 @@ Use absolute paths to private artifacts outside the checkout. No model,
 tokenizer, engine, profile or credential is downloaded by these commands.
 
 - `QWEN4_TEST_MODEL` points to the Qwen4-35B-A3B-oQ4e-mtp checkpoint.
-  The worker retains only the 333 BF16 `vision_tower` tensors. The Go
+  The Go
   tokenizer checks the Qwen4 byte ranks, control IDs, split expression
   and matching Strata vocabulary. No checkpoint-supplied code runs.
-- `QWEN4_TEST_VISION` points to the built `qwen4-vision` executable.
 - `QWEN4_TEST_PROFILE` points to a trusted Strata `qwen4exp_q4_lite`
-  Metal profile. The adapter starts a **new stdio child** with that
+  Metal profile. Its `vision` block requires absolute `exe`, `mmproj` and
+  `model` paths, `gpu: true` and token limits compatible with the grid.
+  The adapter starts a **new stdio child** with that
   profile's executable, directory, pack, native GGUFs, PLE, expert profile,
   context length and Strata environment. Supported candidates are
   `qwen4-35b-a3b-ud-iq4_xs`, `qwen4-35b-a3b-gsq-rco-q4_k_s` and
-  [`qwen4-35b-a3b-ud-q6_k_xl`](../qwen4-strata/README.md#build-the-ud-q6_k_xl-variant-on-m2-ultra).
+  [`qwen4-35b-a3b-ud-q6_k_xl`](../../runtimes/qwen4-strata/README.md#build-the-ud-q6_k_xl-variant-on-m2-ultra).
   Use a separate launch for each variant. The profile must specify FP16,
   Metal KQP, MTP on and its explicit `qwen4_mtp_spec` window. This value
   overrides the profile's generic `--spec` argument. The adapter sets
@@ -63,9 +54,8 @@ Validate metadata without launching either worker, opening a reader or
 performing inference.
 
 ```sh
-export QWEN4_TEST_VISION="$PWD/.build/qwen4/qwen4-vision"
 .build/qwen4/qwen4-runtime --model "$QWEN4_TEST_MODEL" \
-  --vision "$QWEN4_TEST_VISION" --strata-profile "$QWEN4_TEST_PROFILE" \
+  --strata-profile "$QWEN4_TEST_PROFILE" \
   --replay-root "$REPLAY_DIR" --check
 ```
 
@@ -196,24 +186,16 @@ the episode owner's explicit scope and binding checks.
 
 ## Native worker contracts
 
-Go Realtime defaults to the Strata profile’s own GPU reader. The Harness
+Both Go launchers use the Strata profile’s own GPU reader. The Harness
 converts bottom-up BGRX to RGB, scales to the configured grid with Catmull-Rom
 and streams P6 pixels through a private FIFO beside the feature pipe. Each
 `ENC` returns SVE1 on stdout followed by a matching OK line. The pipes
-are removed at shutdown. The following Q4V1 contract applies to the standalone
-runtime and [opt-in custom vision](../../cmd/realtime-action/README.md#local-vision-selection).
+are removed at shutdown. Each SVE1 header identifies the token count,
+grid columns, grid rows and width 2048. Go checks the header, acknowledgement
+and finiteness of all float32 features.
 
-
-`Q4V1` is a private little-endian stream on a local, anonymous Unix
-socket pair inherited as the vision child's stdin and stdout. It has
-no network address, pathname or listening socket. The worker reads
-whole blocks of pixels, reuses its input allocation and flushes each
-reply. EOF is clean only between records. The worker announces its grid,
-BF16 and output width. Each request is `Q4V1`, two 32-bit dimensions and
-packed bottom-up BGRX. Each reply is one `SVE1` record with count, grid
-columns, grid rows and width 2048 followed by row-major float32 features.
 For each new image the parent sends the `GENI` request for the pinned
-frame before starting MLX. Strata waits for the complete `SVE1` record
+frame before encoding. Strata waits for the complete `SVE1` record
 on a private FIFO. No image or embedding file is created on the Evidence
 path. When cancelled, the owner still finishes the pending record and
 drains Strata. Torn features terminate the pair. A stalled drain kills
@@ -258,7 +240,7 @@ go test -race ./internal/qwen4 ./internal/evidencereader ./internal/evidencehttp
 ```
 
 The fixture tests use child processes and the Recorder's real HTTP mux with
-synthetic clocks and pixels. With the three artifact variables set the
+synthetic clocks and pixels. With the two artifact variables set the
 tokenizer comparison runs too. The following additional test explicitly
 loads the model, opens a loopback reverse TLS connection, checks top/bottom
 color orientation and same-frame reuse, then checks a positive and a
@@ -280,8 +262,13 @@ completion, including any model-selected recovery.
 
 ### Opt-in native replay
 
-With the same artifact variables, check clean EOF and rejection of torn
-headers, invalid geometry and incomplete pixels on the real worker.
+To check the real Strata reader with synthetic colors, set the two artifact
+variables above and run the following command.
+
+```sh
+QWEN4_STRATA_VISION_ACCEPTANCE=1 go test -count=1 -run 'Test(StrataVisionAcceptance|VisionProfilePreflight)$' ./internal/qwen4 ./cmd/realtime-action
+```
+
 For the optional localization regression, supply the private 18-target
 fixture directory as `QWEN4_LOCALIZATION_DIR`. Its `cases.json` contains
 an array of objects with `file` (image basename), `sha256` (file digest),
@@ -291,15 +278,18 @@ and screenshots outside the checkout.
 
 ```sh
 QWEN4_NATIVE_ACCEPTANCE=1 go test -count=1 -timeout=8m -v \
-  -run '^TestNativeQwen4(Framing|Localization)$' ./internal/qwen4
+  -run '^TestNativeQwen4Localization$' ./internal/qwen4
 ```
+
+The following historical MLX measurements predate the move to Strata vision.
+See [Custom Vision](../../docs/design/custom-vision.md) for the optimization history.
 
 On the M2 Ultra, the UD-IQ4_XS / MTP4 profile at 960×544 localized
 34 of 36 targets on both transports. The 18 targets on eight archived
 screens were repeated twice, after a warm-up. The strict scorer accepts
 only an integer pair at scale 0–999 and uses the original inclusive
 boxes. Both misses were the same bracketed answer. A later
-[replay with the episode parser](../qwen4-strata/README.md#replacing-a-game-screenshot)
+[replay with the episode parser](../../runtimes/qwen4-strata/README.md#replacing-a-game-screenshot)
 also placed that answer outside the target box. The local median from
 file read through completed reply went from 1,183 to 854 ms,
 including a change from 541 to 212 ms for pixel transfer, preprocessing,
@@ -431,7 +421,7 @@ for the observed Windows events.
 
 ### Prefix reuse and interruption
 
-See the [isolated Metal worker](../qwen4-strata/README.md) to rebuild the
+See the [isolated Metal worker](../../runtimes/qwen4-strata/README.md) to rebuild the
 control and measure cancellation through the replacement screen's answer.
 
 Use `QWEN4_LOCALIZATION_DIR` and `QWEN4_CONVERSATION_DIR`. Run the tests
@@ -528,7 +518,7 @@ Cancellation can arrive on either side of a chunk boundary. Smaller
 chunks slowed uninterrupted inference. The runner leaves this setting
 to the selected profile. The reference profile retains 4,096.
 
-The optional [interruptible Metal worker](../qwen4-strata/README.md#interruptible-prefill)
+The optional [interruptible Metal worker](../../runtimes/qwen4-strata/README.md#interruptible-prefill)
 keeps that row limit and the full image. It checks for `STOP` between
 groups of transformer layers. The linked measurements distinguish the
 time to stop the old request from the time to answer about its replacement.
