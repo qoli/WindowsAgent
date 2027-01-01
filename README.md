@@ -505,12 +505,13 @@ this before replacing the binary set. A repeated preview should report
 [Realtime Action](tools/realtime_action/README.md) defaults to local Qwen4 Streaming
 on the Harness. The [Go launcher](cmd/realtime-action/README.md#inference-profiles)
 also accepts explicit OpenAI Realtime, Responses and compatible Chat
-Completions profiles. Astra writes
-one fixed guide. The selected model compares four
+Completions profiles. An optional `tools` map selects each inference stage's
+API, model, resolution, effort and token budget. Astra writes
+one fixed guide. Stability compares four
 fresh frames in time order to check whether the screen is stable enough
-to act on. `WAIT` ends that turn immediately. On `READY`, the model reads the fourth frame,
-chooses one operation and locates each required pointer target on that
-same frame. It checks the result on a fresh capture after the receipt.
+to act on. `WAIT` ends that turn immediately. On `READY`, Observe reads the fourth frame,
+Decide chooses one operation and Locate finds each required pointer target on that
+same frame. The next turn checks a fresh capture after the receipt.
 The [Go episode runner](cmd/realtime-action/README.md) keeps pulling
 Evidence v1 during inference
 and Windows input. Read-only is the default. Input requires explicit

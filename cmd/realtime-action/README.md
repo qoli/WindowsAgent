@@ -51,8 +51,8 @@ unknown, null and incomplete fields are errors.
 ## Inference profiles
 
 Keep inference settings in a separate private JSON file. Pass its path
-with `--config`. Explicit command-line options take precedence over matching
-fields, followed by the file, then built-in defaults. Use exact field names.
+with `--config`. At the top level explicit command-line options take precedence
+over matching file fields, followed by built-in defaults. Use exact field names.
 The profile requires `api` and `model`. No profile is needed for the existing
 local flags. Changing the file affects the next launch only. The selected
 `api` determines both request encoding and response parsing. The runner
@@ -85,6 +85,45 @@ without opening a profile, reading credentials or running an episode.
 | `apiKeyFile` | `--api-key-file` | Chat Completions only. Absolute path to an existing single-line key file. Mutually exclusive with `apiKeyEnv` and `envFile`. |
 | `expectedResponseModel` | `--expected-response-model` | Chat Completions only. Exact model ID the gateway must report when it resolves an alias. |
 | `maxTokensField` | `--max-tokens-field` | Chat Completions only. Send the budget as `max_completion_tokens` (default) or `max_tokens`. |
+| `tools` | `--tools` | Optional JSON object of per-tool profiles and overrides. The flag replaces the whole object. |
+
+### Per-tool inference
+
+Each inference tool can select a different API, model, image size, effort,
+output budget, timeout and supported sampling options. Omit `tools` to keep
+the single-profile behavior. For example, given a local Qwen4 profile
+beside this file, use local Stability and two remote APIs for the other steps.
+
+```json
+{
+  "api": "openai-responses",
+  "model": "gpt-6.1-terra",
+  "reasoningEffort": "low",
+  "tools": {
+    "stability": { "profile": "inference-qwen4.json", "width": 640, "height": 384, "maxOutputTokens": 128 },
+    "observe": { "width": 1280, "height": 720, "imageDetail": "high" },
+    "decide": { "api": "openai-realtime", "model": "gpt-realtime-2.1", "reasoningEffort": "medium" },
+    "locate": { "width": 1536, "height": 864, "maxOutputTokens": 1024, "timeoutMs": 30000 }
+  }
+}
+```
+
+Each tool inherits the effective top level unless it selects a full
+`profile` with its own defaults. Resolve relative profile paths beside the
+main file. Referenced files cannot contain `tools`. Tool fields apply last
+and replace whole values, including `logitBias`. Switching `api` keeps only
+dimensions, output budget and timeout. Specify the new model and required
+options together. Changing endpoints clears inherited credential sources.
+Changing models or endpoints also clears the expected response alias.
+
+Stability uses four ordered frames. The remaining steps resize the same
+newest native frame independently and retain its coordinate basis. Optional
+`refine`, `inspect`, `baseline`, `zoom` and `proof` settings do not enable
+those paths. Input operations such as MOVE and CLICK have no model request.
+Check authorization for each remote destination. Workers start on first use.
+Matching local model, grid and worker settings allow sharing when request
+options differ. Distinct local models or grids can consume additional memory
+until the episode ends.
 
 ### Local vision selection
 
@@ -229,8 +268,9 @@ the repository, command arguments, episode JSON and profile JSON.
 
 Use the same options in place of the three local worker flags when
 attaching. The check reads no API key and performs no provider request.
-The check and manifest report the effective provider, model, effort,
-dimensions and limits. The journal records the returned model ID in
+The check and manifest report the base `runtime` and `maxTokens`. With
+overrides, `tools` lists effective settings for every tool. The journal
+includes the selected `runtime` in `inference.start` and the returned model ID in
 `answer.resolvedModel` for API calls. Provider credentials and URLs are
 excluded from those records. Keep the profile outside the episode JSON
 so that a supplied task cannot select a network destination.

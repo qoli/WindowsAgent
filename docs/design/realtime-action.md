@@ -94,8 +94,15 @@ use the separate 1 Hz tap.
 ## Inference selection
 
 The [Go launcher](../../cmd/realtime-action/README.md#inference-profiles)
-resolves a trusted profile once per episode. The profile's `api` selects
-local Qwen4, OpenAI Realtime, Responses or a Chat Completions adapter.
+resolves a trusted base profile and optional `tools` overrides once per
+episode. Each tool's effective `api` selects local Qwen4, OpenAI Realtime,
+Responses or a Chat Completions adapter. Configuration stays outside the
+guide and task. All tools share one Evidence feed and one turn owner.
+Changing encoders preserves the pinned native image and coordinate basis.
+Decide uses its own tokenizer and output budget when fitting local history.
+Workers start on demand. A local worker can share visual features across
+requests with different sampling settings when its model and grid match.
+The manifest records resolved tool settings alongside the base profile.
 Each adapter implements one frame and decision contract. With Chat
 Completions the profile can specify the exact model ID returned by a
 gateway and the field used for output limits. A mismatch ends the request. No

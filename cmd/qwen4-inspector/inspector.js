@@ -298,7 +298,7 @@ function replay() {
  <div class="grid"><section><div class="screen"><span class="muted" id="missing">${frame ? "" : "等待 Runner 寫入第 " + esc(t.frame.sequence) + " 幀"}</span>${frame}<svg class="targets" aria-hidden="true"></svg></div>
  <div class="controls"><button id="play">${play ? "Ⅱ" : "▶"}</button><small>${fmt(t.at)}</small><input aria-label="Turn" id="seek" type="range" min="0" max="${turns.length - 1}" value="${selected}"><button id="full">⛶</button></div>
  <div class="target-key" hidden></div>
- ${timing}<div class="meta">Frame ${esc(t.frame.sequence)}　·　${esc(t.source?.width ?? "—")} × ${esc(t.source?.height ?? "—")}　→　Vision ${esc(m.runtime.width)} × ${esc(m.runtime.height)}　·　${esc(t.source?.foregroundExecutable)}</div><div class="meta mint">${esc(summary)}</div></section>
+ ${timing}<div class="meta">Frame ${esc(t.frame.sequence)}　·　${esc(t.source?.width ?? "—")} × ${esc(t.source?.height ?? "—")}　→　<span id="vision-summary">${esc(visionSummary(m, t.steps[stage]))}</span>　·　${esc(t.source?.foregroundExecutable)}</div><div class="meta mint">${esc(summary)}</div></section>
  <div class="inference">${trace(t)}</div></div>
 
  ${details("Episode events · " + events.length, json(events.map((e) => [e.sequence, e.at, e.event])))}`;
@@ -423,7 +423,7 @@ function guide() {
   const full = (x) => [x.goal, x.guide, x.condition].join("\n");
   return `<div class="grid"><div class="stack">${card("Goal · 任務目標", t.goal)}${card("Read · 讀屏問題", read)}${card("Guide · 決策指南", instructions.join("\n"))}${card("Proof · 終驗條件", t.condition)}</div>
  <div class="stack">${card("Snapshot · " + (episode.verified ? "指南雜湊相符" : "⚠ 指南雜湊未通過驗證"), [m.start, m.episodePath || "未記錄來源路徑", m.guideSha256].join("\n"))}
- ${card("Limits · 預算", json(c.limits))}${details("Scope · 權限", json(c.scope), true)}${details("Runtime", json(m.runtime))}</div></div>
+ ${card("Limits · 預算", json(c.limits))}${details("Scope · 權限", json(c.scope), true)}${details("Runtime", json(m.runtime))}${m.tools ? details("Tools · 各步驟設定", json(m.tools)) : ""}</div></div>
  ${catalog.length > 1 ? `<article class="timeline"><label class="compare">比較指南<select id="compare">${catalog.map((x, i) => (i === index ? "" : `<option value="${i}" ${i === compare ? "selected" : ""}>${esc(episodeLabel(x))}</option>`)).join("")}</select> → 目前版本</label><pre>${diff(full(catalog[compare].manifest.configuration.task), full(t))}</pre></article>` : ""}`;
 }
 function timingReport() {
@@ -584,6 +584,7 @@ document.onclick = (e) => {
       b.setAttribute("aria-current", "true");
       stage = next;
       const step = t.steps[stage];
+      $("#vision-summary").textContent = visionSummary(episode.manifest, step);
       const code = reference(episode.manifest, t, step.label || step.stage);
       const copy = $(".trace .copy");
       copy.dataset.reference = code || "";

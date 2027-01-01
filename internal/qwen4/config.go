@@ -39,6 +39,8 @@ type Config struct {
 	// ImageOnly is for the standalone JSON API and image-only experiments.
 	ImageOnly    bool
 	StrataVision bool
+	// SingleFrame skips the four-frame reservation for tools that never run Stability.
+	SingleFrame bool
 }
 
 type Identity struct {
@@ -76,6 +78,7 @@ type Identity struct {
 }
 
 type Plan struct {
+	workerKey        string
 	strataVision     bool
 	logprobs         int // -1 disables per-token scores
 	identity         Identity
@@ -297,11 +300,19 @@ func Inspect(c Config) (*Plan, error) {
 		fmt.Fprintf(hash, "%x\n", sha256.Sum256(b))
 	}
 	if c.MaxOutputTokens != 0 {
-		minimum, err := tok.stabilityPrompt("?", 1)
+		prompt := tok.stabilityPrompt
+		if c.SingleFrame {
+			prompt = tok.prompt
+		}
+		minimum, err := prompt("?", 1)
 		if err != nil || c.MaxOutputTokens < 1 || c.MaxOutputTokens > ctx-len(minimum)-contextReserve {
+			if c.SingleFrame {
+				return nil, errors.New("maxOutputTokens leaves no room for a Qwen4 frame")
+			}
 			return nil, errors.New("maxOutputTokens leaves no room for four Qwen4 Stability frames")
 		}
 	}
+	workerKey := fmt.Sprintf("%x/%d/%d/%q/%q/%q", hash.Sum(nil), w, h, lm.args, c.ModelDir, vision.exe)
 	fmt.Fprintf(hash, "%d %d %q %s %s", w, h, lm.args, reasoningEffort, sampling)
 	if c.MaxOutputTokens != 0 || c.TimeoutMS != 0 {
 		fmt.Fprintf(hash, " output=%d timeout=%d", c.MaxOutputTokens, c.TimeoutMS)
@@ -320,7 +331,7 @@ func Inspect(c Config) (*Plan, error) {
 	if !c.ImageOnly {
 		id.DecisionLayout, id.CacheSlots, id.CacheMiB = decisionLayout, cacheSlots, cacheMiB
 	}
-	return &Plan{identity: id, logprobs: valueOr(c.Sampling.TopLogprobs, -1), tokenizer: tok, vision: vision, strataVision: c.StrataVision, language: lm}, nil
+	return &Plan{workerKey: workerKey, identity: id, logprobs: valueOr(c.Sampling.TopLogprobs, -1), tokenizer: tok, vision: vision, strataVision: c.StrataVision, language: lm}, nil
 }
 
 // Only the dedicated Strata build advertises this extension. Ordinary

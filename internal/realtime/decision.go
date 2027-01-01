@@ -318,7 +318,7 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool, extra ...stri
 		if model, ok := s.stream.(interface {
 			FitsDecision(qwen4.DecisionPrompt, int) bool
 		}); ok {
-			return model.FitsDecision(p, s.outputLimit())
+			return model.FitsDecision(p, s.outputLimit(Decide))
 		}
 		return true
 	}

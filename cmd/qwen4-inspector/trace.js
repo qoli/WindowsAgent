@@ -1,5 +1,21 @@
 "use strict";
 
+// Keep the source frame and markers native. Only the selected request's
+// input size and generation settings change when switching steps.
+function visionSummary(manifest, step) {
+  const runtime = manifest.tools ? manifest.tools[step?.stage] : manifest.runtime;
+  if (!runtime) return "Vision —";
+  const size = "Vision " + runtime.width + " × " + runtime.height;
+  if (!manifest.tools) return size;
+  return [
+    step.stage.toUpperCase(),
+    size,
+    runtime.model,
+    "effort " + (runtime.reasoningEffort || "服務預設"),
+    "上限 " + runtime.maxOutputTokens + " tokens",
+  ].join(" · ");
+}
+
 // The runner appends a budget for every attempt, but only a validated
 // answer creates a branch. A failed final request has no paired branch.
 function inferenceSteps(turn) {

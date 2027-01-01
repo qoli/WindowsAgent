@@ -2,9 +2,9 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const { beginInference, finishInference, attachInput, inputViews, inferenceSteps, stepRow, inferencePanels } = vm.runInNewContext(
+const { visionSummary, beginInference, finishInference, attachInput, inputViews, inferenceSteps, stepRow, inferencePanels } = vm.runInNewContext(
   fs.readFileSync(__dirname + "/trace.js", "utf8") +
-    "\n;({beginInference,finishInference,attachInput,inputViews,inferenceSteps,stepRow,inferencePanels})",
+    "\n;({visionSummary,beginInference,finishInference,attachInput,inputViews,inferenceSteps,stepRow,inferencePanels})",
   { esc: String, details: () => "", json: JSON.stringify, fmt: String },
 );
 
@@ -306,4 +306,17 @@ test("worker input stays with the matching Live and Replay step", () => {
   assert.equal(views[1][1], input.text);
   assert.equal(views[2][1], JSON.stringify(input.ids));
   assert.equal(attachInput(turns[0], d), undefined);
+});
+
+test("vision metadata follows the selected tool, including repeated Locate", () => {
+  const runtime = { width: 960, height: 544 };
+  const tools = {
+    observe: { width: 1280, height: 720, model: "reader", maxOutputTokens: 900 },
+    locate: { width: 1536, height: 864, model: "pointer", reasoningEffort: "low", maxOutputTokens: 256 },
+  };
+  const steps = inferenceSteps({ tokenBudgets: [{ stage: "observe" }, { stage: "locate" }, { stage: "locate" }] });
+  assert.equal(visionSummary({ runtime }, steps[0]), "Vision 960 × 544");
+  assert.equal(visionSummary({ runtime, tools }, steps[0]), "OBSERVE · Vision 1280 × 720 · reader · effort 服務預設 · 上限 900 tokens");
+  assert.equal(visionSummary({ runtime, tools }, steps[2]), "LOCATE · Vision 1536 × 864 · pointer · effort low · 上限 256 tokens");
+  assert.equal(visionSummary({ runtime, tools }, undefined), "Vision —");
 });

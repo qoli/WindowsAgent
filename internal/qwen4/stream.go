@@ -13,6 +13,7 @@ import (
 // Begin pins the latest input for a set of branches. Latest can inspect
 // candidate guards without rebinding the language worker.
 type Stream struct {
+	tools          *toolGroup
 	session        *session
 	feed           sampleFeed
 	active         *evidencereader.Sample
@@ -165,15 +166,21 @@ func (s *Stream) check() error {
 // FitsDecision uses the exact text-first template and output reservation
 // used for inference. The current image counts even on a cache hit.
 func (s *Stream) FitsDecision(prompt DecisionPrompt, limit int) bool {
-	n, ok := s.session.engine.(*Native)
-	if !ok {
+	var plan *Plan
+	switch engine := s.session.engine.(type) {
+	case *Native:
+		plan = engine.plan
+	case *toolSlot:
+		plan, _ = engine.plan.(*Plan)
+	}
+	if plan == nil {
 		return true
 	}
-	ids, _, err := n.plan.tokenizer.decision(prompt, limit)
+	ids, _, err := plan.tokenizer.decision(prompt, limit)
 	if limit == RemainingContext {
 		limit = 1 // At least one output token must fit.
 	}
-	return err == nil && limit <= n.plan.identity.Context-len(ids)-contextReserve
+	return err == nil && limit <= plan.identity.Context-len(ids)-contextReserve
 }
 
 // Ask cancels native work on revocation. Even if a worker races cancellation
@@ -206,6 +213,19 @@ func (s *Stream) ask(ctx context.Context, b branch) (Result, error) {
 		}
 	}(s.active.Invalid)
 	o := s.session.current
+	if s.tools != nil {
+		slot, ok := s.session.engine.(*toolSlot)
+		if !ok {
+			return Result{}, ErrRequest
+		}
+		// A warm observation belongs to one frame, but the selected worker
+		// may not have encoded it yet. Always return to the native pixels.
+		if o.warm && slot.worker.key != o.key {
+			o.pixels = s.active.Pixels
+			o.warm = false
+			s.previous = nil
+		}
+	}
 	res := Result{Event: "result", Frame: &o.Frame}
 	if s.reuseIdentical && s.previous != nil && s.previous != o {
 		res.ReusedImage = s.previous.Evidence.Sequence
@@ -251,6 +271,9 @@ func (s *Stream) Barrier() error {
 // Verify uses the existing feed's independent freshness barrier. A negative
 // proof consumes its handle, but leaves the worker and reader available.
 func (s *Stream) Verify(ctx context.Context, condition string, limit int) (Result, error) {
+	if s.session.engine == nil {
+		return Result{}, ErrRequest
+	}
 	condition = strings.TrimSpace(condition)
 	if condition == "" || (limit < 1 && limit != RemainingContext) {
 		return Result{}, ErrPrompt

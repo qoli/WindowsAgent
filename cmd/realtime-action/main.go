@@ -144,7 +144,11 @@ func run() (retErr error) {
 	}
 	out := json.NewEncoder(os.Stdout)
 	if *check {
-		return out.Encode(map[string]any{"event": "checked", "maxTokens": realtime.OutputLimit(p), "protocol": realtime.Protocol, "runtime": p.Identity(), "input": *input, "reuseIdentical": *reuse})
+		checked := map[string]any{"event": "checked", "maxTokens": realtime.OutputLimit(p), "protocol": realtime.Protocol, "runtime": p.Identity(), "input": *input, "reuseIdentical": *reuse}
+		if tools := realtime.ToolIdentities(p); tools != nil {
+			checked["tools"] = tools
+		}
+		return out.Encode(checked)
 	}
 	if *runID == "" || (*input && *origin == "") || *fps < 1 || *fps > 30 {
 		return realtime.ErrTask

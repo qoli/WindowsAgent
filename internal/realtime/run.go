@@ -18,10 +18,7 @@ import (
 const Protocol = "windowsagent-realtime-episode-v1"
 
 // InferencePlan is resolved once by the trusted launcher, never by an episode.
-type InferencePlan interface {
-	Identity() qwen4.Identity
-	StartEngine(context.Context, io.Writer) (qwen4.Engine, error)
-}
+type InferencePlan = qwen4.EnginePlan
 
 // Runtime identifies one existing recorder run and one private worker plan.
 // The Harness is never given recorder-owner credentials.
@@ -127,6 +124,10 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 	manifest["traceVersion"] = 2
 	limit := OutputLimit(rt.Plan)
 	manifest["maxTokens"] = limit
+	tools := ToolIdentities(rt.Plan)
+	if tools != nil {
+		manifest["tools"] = tools
+	}
 	if err = j.document("manifest.json", manifest); err != nil {
 		return err
 	}
@@ -180,6 +181,7 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 		return err
 	}
 	session.maxTokens = limit
+	session.tools = tools
 	e := episode{config: cfg, session: session, stream: live, host: w, log: j, result: a}
 	return e.run(ctx)
 }

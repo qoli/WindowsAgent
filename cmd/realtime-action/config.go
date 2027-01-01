@@ -17,38 +17,45 @@ import (
 
 type inferenceConfig struct {
 	modelapi.Config
-	CustomVision  *bool  `json:"customVision,omitempty"`
-	Vision        string `json:"vision,omitempty"`
-	StrataProfile string `json:"strataProfile,omitempty"`
+	Tools         map[realtime.Stage]json.RawMessage `json:"tools,omitempty"`
+	CustomVision  *bool                              `json:"customVision,omitempty"`
+	Vision        string                             `json:"vision,omitempty"`
+	StrataProfile string                             `json:"strataProfile,omitempty"`
 }
 
 // Config belongs to the local launcher. Task documents cannot opt into
 // external processing, select a credential or change models.
+var invalidProfile = errors.New("invalid inference config: use exact nonempty fields, including api and model")
+
 func readInference(path string) (inferenceConfig, error) {
 	var c inferenceConfig
-	invalid := errors.New("invalid inference config: use exact nonempty fields, including api and model")
 	st, err := os.Stat(path)
 	if err != nil || !st.Mode().IsRegular() || st.Size() > 1<<20 {
-		return c, invalid
+		return c, invalidProfile
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return c, invalid
+		return c, invalidProfile
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, 1<<20+1))
 	if err != nil || len(b) > 1<<20 || !utf8.Valid(b) || strictjson.Validate(b) != nil {
-		return c, invalid
+		return c, invalidProfile
 	}
+	return decodeInference(b)
+}
+
+func decodeInference(b []byte) (inferenceConfig, error) {
+	var c inferenceConfig
 	// Round-trip before defaults to catch case aliases, unknown fields,
 	// nulls, zero overrides and accidental in-file secrets without echoing them.
 	if json.Unmarshal(b, &c) != nil || c.API == "" || c.Model == "" {
-		return c, invalid
+		return c, invalidProfile
 	}
 	var got, want map[string]any
 	encoded, _ := json.Marshal(c)
 	if json.Unmarshal(b, &got) != nil || json.Unmarshal(encoded, &want) != nil || !reflect.DeepEqual(got, want) {
-		return c, invalid
+		return c, invalidProfile
 	}
 	return c, nil
 }
@@ -60,15 +67,7 @@ func resolveInference(fs *flag.FlagSet, path string, cli inferenceConfig, reuse 
 		if err != nil {
 			return nil, err
 		}
-		if file.Width == 0 {
-			file.Width = 960
-		}
-		if file.Height == 0 {
-			file.Height = 544
-		}
-		if file.MaxOutputTokens == 0 {
-			file.MaxOutputTokens = realtime.MaxTokens
-		}
+		file.defaults()
 		// Reuse the same option definitions for overrides. Non-inference flags
 		// (notably --enable-input) never participate in profile resolution.
 		overrides := flag.NewFlagSet("overrides", flag.ContinueOnError)
@@ -84,6 +83,22 @@ func resolveInference(fs *flag.FlagSet, path string, cli inferenceConfig, reuse 
 			return nil, errors.New("invalid inference override")
 		}
 	}
+	return resolveTools(c, path, reuse)
+}
+
+func (c *inferenceConfig) defaults() {
+	if c.Width == 0 {
+		c.Width = 960
+	}
+	if c.Height == 0 {
+		c.Height = 544
+	}
+	if c.MaxOutputTokens == 0 {
+		c.MaxOutputTokens = realtime.MaxTokens
+	}
+}
+
+func (c inferenceConfig) inspect(reuse, singleFrame bool) (realtime.InferencePlan, error) {
 	if c.MaxOutputTokens < 1 {
 		return nil, errors.New("maxOutputTokens must be positive")
 	}
@@ -99,8 +114,8 @@ func resolveInference(fs *flag.FlagSet, path string, cli inferenceConfig, reuse 
 			return nil, errors.New("customVision requires an absolute --vision executable")
 		}
 		return qwen4.Inspect(qwen4.Config{
-			StrataVision: !custom,
-			ModelDir:     c.Model, VisionExecutable: c.Vision, StrataProfile: c.StrataProfile, Width: c.Width, Height: c.Height,
+			StrataVision: !custom, SingleFrame: singleFrame,
+			ModelDir: c.Model, VisionExecutable: c.Vision, StrataProfile: c.StrataProfile, Width: c.Width, Height: c.Height,
 			Sampling: c.Sampling, MaxOutputTokens: c.MaxOutputTokens, TimeoutMS: c.TimeoutMS,
 		})
 	}

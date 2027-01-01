@@ -7,7 +7,6 @@ import (
 	"io"
 	"reflect"
 	"slices"
-
 	"strings"
 
 	"github.com/qoli/WindowsAgent/internal/modelapi"
@@ -32,7 +31,7 @@ func (o jsonOption) String() string {
 }
 
 func (o jsonOption) Set(raw string) error {
-	invalid := errors.New("expected a JSON boolean, number or token bias map")
+	invalid := errors.New("expected a JSON boolean, number or object")
 	if len(raw) > 1<<20 || strictjson.Validate([]byte(raw)) != nil {
 		return invalid
 	}
@@ -124,6 +123,11 @@ func (c *inferenceConfig) flags(fs *flag.FlagSet) []parameter {
 	add(local, "custom-vision", &c.CustomVision, "launch custom MLX vision instead of the Strata profile encoder (default false)")
 	add(local, "vision", &c.Vision, "absolute qwen4-vision executable used only with --custom-vision")
 	add(local, "strata-profile", &c.StrataProfile, "required absolute private Strata Metal profile")
+	var names []string
+	for _, stage := range realtime.InferenceTools() {
+		names = append(names, string(stage))
+	}
+	add(all, "tools", &c.Tools, "JSON overrides by inference tool ("+strings.Join(names, ", ")+"). Each may select a profile file and override its fields")
 	return params
 }
 

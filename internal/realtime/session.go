@@ -136,6 +136,7 @@ type Boundary func(context.Context, Stage, *evidencereader.Sample, Proposal) err
 // One owner advances the session. Input execution is asynchronous and
 // there is no queue of decisions or tool requests.
 type Session struct {
+	tools                   map[Stage]qwen4.Identity
 	maxTokens               int
 	gridEnabled             bool // Experimental only. No live entry point enables batch inference.
 	feedback                string
@@ -163,7 +164,10 @@ type Session struct {
 	terminal      bool
 }
 
-func (s *Session) outputLimit() int {
+func (s *Session) outputLimit(stage Stage) int {
+	if n := s.tools[stage].MaxOutputTokens; n > 0 {
+		return n
+	}
 	if s.maxTokens > 0 {
 		return s.maxTokens
 	}
@@ -305,10 +309,13 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			return "", ctx.Err()
 		}
 		cold := handle == ""
-		limit := s.outputLimit()
+		limit := s.outputLimit(stage)
 
 		if s.journal != nil {
 			progress := map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "region": region, "prompt": prompt, "limit": limit, "thinkingTrace": false}
+			if s.tools != nil {
+				progress["runtime"] = s.tools[stage]
+			}
 			if stage == Stability {
 				progress["stabilityFrames"] = t.StabilityFrames
 			}
@@ -426,9 +433,16 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		return strings.TrimSpace(a.Text), ctx.Err()
 	}
 	ask := func(stage Stage, prompt string, region *image.Rectangle) (string, error) {
+		if err := s.selectTool(stage); err != nil {
+			return "", err
+		}
 		return infer(stage, prompt, region, nil)
 	}
 	decide := func(extra ...string) (string, error) {
+		// Select before trimming history so FitsDecision uses this tokenizer.
+		if err := s.selectTool(Decide); err != nil {
+			return "", err
+		}
 		prompt, err := s.buildDecisionPrompt(t.Reading, false, extra...)
 		if err != nil {
 			return "", err
@@ -761,7 +775,14 @@ func (s *Session) Verify(ctx context.Context, id string) (qwen4.Result, error) {
 		return qwen4.Result{}, ErrSuperseded
 	default:
 	}
-	r, err := s.stream.Verify(ctx, s.task.Condition, qwen4.RemainingContext)
+	limit := qwen4.RemainingContext
+	if s.tools != nil {
+		if err := s.selectTool(Proof); err != nil {
+			return qwen4.Result{}, err
+		}
+		limit = s.outputLimit(Proof)
+	}
+	r, err := s.stream.Verify(ctx, s.task.Condition, limit)
 
 	if err == qwen4.ErrVerdict || err == qwen4.ErrLimit || err == qwen4.ErrOutput {
 		s.note(done, "Verification returned no usable model answer. Check the new screen.")

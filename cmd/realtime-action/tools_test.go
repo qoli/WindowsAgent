@@ -1,0 +1,116 @@
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/qoli/WindowsAgent/internal/realtime"
+)
+
+func TestPerToolConfig(t *testing.T) {
+	const config = `{
+		"api":"openai-responses","model":"vision-default","reasoningEffort":"none",
+		"width":960,"height":544,"maxOutputTokens":300,"timeoutMs":4321,
+		"tools":{
+			"stability":{"api":"openai-realtime","model":"gpt-realtime-2.1","reasoningEffort":"minimal","width":480,"height":272,"maxOutputTokens":125},
+			"observe":{"width":1920,"height":1080,"reasoningEffort":"low","temperature":0,"maxOutputTokens":1800},
+			"decide":{"model":"other","reasoningEffort":"high","maxOutputTokens":2048},
+			"locate":{"api":"openai-chat-completions","model":"vendor/ui","endpoint":"https://gateway.example/chat","apiKeyEnv":"TEST_GATEWAY","expectedResponseModel":"ui","maxTokensField":"max_tokens","topP":0.9},
+			"proof":{"timeoutMs":9000}
+		}
+	}`
+	plan, err := parseProfile(t, config, "--width", "1024", "--max-output-tokens", "320")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := plan.Identity()
+	ids := realtime.ToolIdentities(plan)
+	if len(ids) != 9 || base.Width != 1024 || base.MaxOutputTokens != 320 || ids[realtime.Zoom] != base || ids[realtime.Inspect] != base || ids[realtime.Baseline] != base || ids[realtime.Refine] != base {
+		t.Fatal("base inheritance", ids)
+	}
+	s := ids[realtime.Stability]
+	if s.API != "openai-realtime" || s.Width != 480 || s.Height != 272 || s.MaxOutputTokens != 125 || s.ReasoningEffort != "minimal" || s.TimeoutMS != 4321 {
+		t.Fatal(s)
+	}
+	o := ids[realtime.Observe]
+	if o.Model != base.Model || o.Width != 1920 || o.Height != 1080 || o.Sampling != "temperature=0" || o.ReasoningEffort != "low" || o.MaxOutputTokens != 1800 {
+		t.Fatal(o)
+	}
+	d := ids[realtime.Decide]
+	if d.Model != "other" || d.Width != 1024 || d.Height != 544 || d.MaxOutputTokens != 2048 || d.ReasoningEffort != "high" {
+		t.Fatal(d)
+	}
+	l := ids[realtime.Locate]
+	if l.ReasoningEffort != "" || l.MaxTokensField != "max_tokens" || l.ExpectedResponseModel != "ui" || l.Sampling != "top_p=0.9" || l.MaxOutputTokens != 320 || ids[realtime.Proof].TimeoutMS != 9000 {
+		t.Fatal(l)
+	}
+	b, _ := json.Marshal(ids)
+	if strings.Contains(string(b), "gateway.example") || strings.Contains(string(b), "TEST_GATEWAY") {
+		t.Fatal("private tool settings exposed")
+	}
+	delete(ids, realtime.Decide)
+	if realtime.ToolIdentities(plan)[realtime.Decide] != d {
+		t.Fatal("could mutate stage plan")
+	}
+}
+
+func TestToolProfileReferenceAndCLI(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "default.json")
+	other := filepath.Join(dir, "other.json")
+	write := func(name, data string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(f, `{"api":"openai-responses","model":"base","reasoningEffort":"low","width":1200,"tools":{"stability":{"profile":"other.json","height":256},"observe":{"profile":"other.json","model":"new","logitBias":{"3":2}}}}`)
+	write(other, `{"api":"openai-chat-completions","model":"alias","expectedResponseModel":"vendor/alias","apiKeyEnv":"TEST_KEY","maxOutputTokens":600,"width":640,"logitBias":{"8":1},"seed":0}`)
+	fs := flag.NewFlagSet("tools", flag.ContinueOnError)
+	var cli inferenceConfig
+	cli.flags(fs)
+	p, err := resolveInference(fs, f, cli, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := realtime.ToolIdentities(p)
+	a, b := tools[realtime.Stability], tools[realtime.Observe]
+	if a.Model != "alias" || a.ExpectedResponseModel != "vendor/alias" || a.Width != 640 || a.Height != 256 || a.Sampling != `seed=0 logit_bias={"8":1}` || b.Model != "new" || b.ExpectedResponseModel != "" || b.Width != 640 || b.Height != 544 || b.MaxOutputTokens != 600 || b.Sampling != `seed=0 logit_bias={"3":2}` {
+		t.Fatal(a, b)
+	}
+	write(other, `{"api":"openai-responses","model":"other","reasoningEffort":"low","tools":{"decide":{"profile":"default.json"}}}`)
+	if _, err = resolveInference(fs, f, cli, false); err == nil {
+		t.Fatal("recursive reference accepted")
+	}
+	if realtime.ToolIdentities(p)[realtime.Observe] != b {
+		t.Fatal("profile changed after inspection")
+	}
+	p, err = parseProfile(t, "", "--api", "openai-responses", "--model", "example", "--reasoning-effort", "low", "--tools", `{"locate":{"height":864,"maxOutputTokens":55}}`)
+	if err != nil || realtime.ToolIdentities(p)[realtime.Locate].Height != 864 {
+		t.Fatal(err)
+	}
+}
+
+func TestRejectInvalidTools(t *testing.T) {
+	const base = `{"api":"openai-chat-completions","model":"base","apiKeyEnv":"BASE_KEY","tools":`
+	for _, v := range []string{
+		`{}`, `null`, `{"locate":{}}`, `{"Observe":{"width":64}}`, `{"click":{"model":"x"}}`,
+		`{"decide":{"maxOutputTokens":0}}`, `{"decide":{"width":null}}`, `{"decide":{"Width":800}}`,
+		`{"observe":{"profile":"missing.json"}}`, `{"stability":{"height":24,"height":30}}`,
+		`{"locate":{"apiKey":"secret-value"}}`, `{"decide":{"tools":{}}}`, `{"observe":null}`,
+		`{"refine":{"topK":4}}`, `{"inspect":{"api":"openai-realtime","reasoningEffort":"low"}}`,
+		`{"baseline":{"endpoint":"https://unrelated.example/v1"}}`,
+		`{"proof":{"model":"x","api":"qwen4","reasoningEffort":"low"}}`,
+	} {
+		if _, err := parseProfile(t, base+v+"}"); err == nil || strings.Contains(err.Error(), "secret-value") {
+			t.Errorf("invalid tool settings: %s (%v)", v, err)
+		}
+	}
+	if _, err := parseProfile(t, base+`{"locate":{"width":-1}}}`); err == nil || !strings.Contains(err.Error(), "tools.locate") {
+		t.Fatal(err)
+	}
+}
