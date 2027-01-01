@@ -239,6 +239,11 @@ test("staged drag shows both native points only after both locations", () => {
     turn.point,
     turn.to,
   ]);
+  const routed = { ...turn, steps: [...turn.steps, turn.steps.at(-1)],
+    locations: [{ point: turn.point }, { point: turn.to }] };
+  assert.equal(pointerTargets(routed, 1000, 500).length, 2);
+  routed.locations[1] = { failure: "miss" };
+  assert.equal(pointerTargets(routed, 1000, 500).length, 0);
   turn.events = [{ event: "discard" }];
   assert.equal(pointerTargets(turn, 1000, 500).length, 0);
   turn.events = [];

@@ -112,12 +112,18 @@ func (t *tokenizer) prompt(text string, limit int) ([]int, error) {
 // DecisionPrompt separates the append-only text from this frame's evidence.
 // The caller supplies the boundary, never a delimiter parsed from model text.
 type DecisionPrompt struct {
+	System     string
 	Prefix     string
 	Current    string
 	AfterImage string
 }
 
-func (p DecisionPrompt) String() string { return p.Prefix + p.Current + p.AfterImage }
+func (p DecisionPrompt) String() string {
+	if p.System != "" {
+		return "[System]\n" + p.System + "\n\n[User]\n" + p.Prefix + p.Current + "\n[Image]" + p.AfterImage
+	}
+	return p.Prefix + p.Current + p.AfterImage
+}
 
 func (t *tokenizer) decision(p DecisionPrompt, limit int) ([]int, int, error) {
 	if !strings.HasSuffix(p.Prefix, "\n") || strings.TrimSpace(p.Prefix) == "" || strings.TrimSpace(p.Current) == "" {
@@ -131,7 +137,17 @@ func (t *tokenizer) decision(p DecisionPrompt, limit int) ([]int, int, error) {
 		return nil, 0, ErrPrompt
 	}
 	ids := make([]int, 0, len(t.prefix)+len(p.Prefix)+len(p.Current)+len(t.suffix)+2)
-	ids = t.encode(append(ids, t.prefix[:start]...), "\n"+p.Prefix)
+	header := t.prefix[:start]
+	if p.System != "" {
+		i := slices.Index(header, endMessage)
+		if i < 0 {
+			return nil, 0, ErrPrompt
+		}
+		ids = append(ids, header[:i]...)
+		ids = t.encode(ids, "\n"+p.System)
+		header = header[i:]
+	}
+	ids = t.encode(append(ids, header...), "\n"+p.Prefix)
 	pin := len(ids)
 	ids = t.encode(ids, p.Current+"\n")
 	ids = append(ids, t.prefix[start:]...)

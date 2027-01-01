@@ -724,7 +724,7 @@ function showInput(turn, i) {
     box.scrollTop = 0;
     for (const [selector, marker] of [
       ["#input-history", "Earlier turns across windows"],
-      ["#input-current", text.includes("CURRENT ACTION INTENT:") ? "CURRENT ACTION INTENT:" : "LATEST SCREEN NOW:"],
+      ["#input-current", text.includes("Observe：\n") ? "Observe：" : text.includes("CURRENT ACTION INTENT:") ? "CURRENT ACTION INTENT:" : "LATEST SCREEN NOW:"],
     ]) {
       const button = $(selector);
       const at = text.lastIndexOf(marker);

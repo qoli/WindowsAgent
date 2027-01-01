@@ -107,7 +107,7 @@ func (c Config) payload(ctx context.Context, r qwen4.ImageRequest) ([]byte, erro
 		parts = append(parts, content{Type: "input_text", Text: r.After})
 	}
 	if c.API == ChatCompletions {
-		return c.chatPayload(parts, r.Limit)
+		return c.chatPayload(parts, r.Limit, r.System)
 	}
 	body := map[string]any{"max_output_tokens": r.Limit}
 	if c.ReasoningEffort != "off" {
@@ -124,10 +124,13 @@ func (c Config) payload(ctx context.Context, r qwen4.ImageRequest) ([]byte, erro
 		for _, part := range parts {
 			input = append(input, message{"message", "user", []content{part}})
 		}
-		body["input"], body["conversation"], body["instructions"] = input, "none", ""
+		body["input"], body["conversation"], body["instructions"] = input, "none", r.System
 		body["output_modalities"] = []string{"text"}
 		body["tools"], body["tool_choice"] = []any{}, "none"
 		return json.Marshal(map[string]any{"type": "response.create", "response": body})
+	}
+	if r.System != "" {
+		body["instructions"] = r.System
 	}
 	body["input"] = []message{{"message", "user", parts}}
 	body["model"], body["store"] = c.Model, false

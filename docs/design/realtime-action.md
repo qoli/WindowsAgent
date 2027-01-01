@@ -194,19 +194,18 @@ per-stage prompts. Optional multiline prompts apply only to their own stage.
 1. **Observe** uses the pinned full image, goal and complete `task.observePrompt`
    to suggest useful actions with visible targets or explain the visible state.
    It receives no guide, completion condition, history or receipt. Decide sees
-   the quoted suggestion under `CURRENT ACTION INTENT` and can correct or
-   reject it. Only Observe sees its dedicated guidance. Tasks omitting that
-   field retain the first-line visual question and `LATEST SCREEN NOW` reading.
-2. **Decide** starts with the fixed instructions, goal, guide, optional
-   `task.decidePrompt` and completion condition. Each retained turn appends a JSON line with its observation,
-   command and receipt. The text checkpoint ends at the last newline.
-   Feedback, the quoted current reading and the current frame follow.
-   A short question after the image repeats only the latest operation
-   name and asks the model to apply the guide and completion condition.
-   It chooses one command.
-   Decide selects one enabled [locator](../../cmd/realtime-action/README.md#pointer-targets)
-   per pointer target. Each drag endpoint is independent.
-3. **Locate** validates both requests before running either. By default
+   the multiline suggestion and can correct or reject it. Only Observe sees
+   its dedicated guidance. Tasks omitting that field retain the first-line
+   visual question, `LATEST SCREEN NOW` reading and legacy command grammar.
+2. **Decide** uses a system message for its role and JSON output contract.
+   The user message starts with the goal, guide, completion condition and
+   optional decision guidance. Each retained turn appends a JSON line with its
+   observation, command and receipt. Feedback, the current Observe text and
+   the pinned frame follow. A question after the frame asks for one action.
+   Pointer actions describe the target and optional drag destination in words.
+3. **Locate** uses the Decide worker for one [locator](../../cmd/realtime-action/README.md#pointer-targets)
+   selection per description, except in VLM-only mode. Legacy commands supply
+   locator arguments inline. Both drag requests are validated before detection. By default
    PP-OCR reads a label near an 8×8 ROI. SAM 3 finds visual objects and
    Grounding DINO Tiny finds optional containers on the same full frame. Go filters object centers
    by the optional grid ROI and container before resolving the requested spatial

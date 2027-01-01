@@ -220,7 +220,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if n := len(t.Budgets); s.journal != nil && err == ErrOutput && n > 0 && n == len(t.Branches) {
 			b := &t.Budgets[n-1]
 			if b.Stage == Decide && t.Branches[n-1].Answer.Text == "" {
-				if literalTextCommand.MatchString(rawDecision) {
+				if s.task.ObservePrompt != "" || literalTextCommand.MatchString(rawDecision) {
 					b.ResponseRedacted = true
 				} else {
 					b.RejectedResponse = rawDecision
@@ -282,17 +282,17 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	t.Frame = s.previous
 	t.ID = fmt.Sprintf("%s-%d", s.nonce, s.turns)
 	var handle string
-	infer := func(stage Stage, prompt string, decision *qwen4.DecisionPrompt) (string, error) {
+	infer := func(stage, worker Stage, prompt string, decision *qwen4.DecisionPrompt) (string, error) {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
 		cold := handle == ""
-		limit := s.outputLimit(stage)
+		limit := s.outputLimit(worker)
 
 		if s.journal != nil {
 			progress := map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "prompt": prompt, "limit": limit, "thinkingTrace": false}
 			if s.tools != nil {
-				progress["runtime"] = s.tools[stage]
+				progress["runtime"] = s.tools[worker]
 			}
 			if stage == Stability {
 				progress["stabilityFrames"] = t.StabilityFrames
@@ -397,7 +397,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if err := s.selectTool(stage); err != nil {
 			return "", err
 		}
-		return infer(stage, prompt, nil)
+		return infer(stage, stage, prompt, nil)
 	}
 	decide := func() (string, error) {
 		// Select Decide before trimming so native plans use their own tokenizer.
@@ -408,7 +408,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if err != nil {
 			return "", err
 		}
-		return infer(Decide, prompt.String(), &prompt)
+		return infer(Decide, Decide, prompt.String(), &prompt)
 	}
 	boundary := func(stage Stage) error {
 		if ctx.Err() != nil {
@@ -460,7 +460,12 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		return t, qwen4.ErrChanged
 	default:
 	}
-	if t.Decision, err = parseDecision(answer); err != nil {
+	if s.task.ObservePrompt != "" {
+		t.Decision, err = parseJSONDecision(answer, false)
+	} else {
+		t.Decision, err = parseDecision(answer)
+	}
+	if err != nil {
 		return t, err
 	}
 	if t.Op == Text {
@@ -471,7 +476,26 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	if err = boundary(Decide); err != nil {
 		return t, err
 	}
-	endpoints, e := requests(s.locators, t.Decision)
+	localized := t.Decision
+	if s.task.ObservePrompt != "" && t.Op.Pointer() && !s.locators.VLMOnly() {
+		// Use the already selected Decide worker to translate each description
+		// into a detector request. The optional coordinate VLM stays independent.
+		targets := []*string{&localized.Target}
+		if t.Op == Drag {
+			targets = append(targets, &localized.Destination)
+		}
+		for _, target := range targets {
+			reply, e := infer(Locate, Decide, s.task.detectorPrompt(s.locators, *target), nil)
+			if e != nil {
+				return t, e
+			}
+			*target = reply
+			if err = boundary(Locate); err != nil {
+				return t, err
+			}
+		}
+	}
+	endpoints, e := requests(s.locators, localized)
 	if e != nil {
 		return t, e
 	}

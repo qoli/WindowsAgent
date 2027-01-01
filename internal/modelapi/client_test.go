@@ -237,3 +237,40 @@ func TestOnlyFinalAnswerCanBecomeCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestDecisionSystemRole(t *testing.T) {
+	for _, api := range []string{ChatCompletions, Responses, Realtime} {
+		c := fixture(api)
+		r := tinyInput()
+		r.System = "decision role"
+		b, err := c.payload(context.Background(), r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var d struct {
+			Instructions string
+			Response     struct{ Instructions string }
+			Messages     []struct {
+				Role    string
+				Content json.RawMessage
+			}
+		}
+		if err = json.Unmarshal(b, &d); err != nil {
+			t.Fatal(err)
+		}
+		switch api {
+		case ChatCompletions:
+			if len(d.Messages) != 2 || d.Messages[0].Role != "system" || string(d.Messages[0].Content) != `"decision role"` || d.Messages[1].Role != "user" {
+				t.Fatal(string(b))
+			}
+		case Responses:
+			if d.Instructions != r.System {
+				t.Fatal(string(b))
+			}
+		case Realtime:
+			if d.Response.Instructions != r.System {
+				t.Fatal(string(b))
+			}
+		}
+	}
+}

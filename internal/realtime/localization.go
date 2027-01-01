@@ -3,6 +3,7 @@ package realtime
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/qoli/WindowsAgent/internal/evidencereader"
@@ -87,4 +88,13 @@ func (s *Session) localize(ctx context.Context, t *Turn, r locator.Request, ask 
 	trace.Result = &result
 	x, y, e := r.Center(result, p.Width, p.Height)
 	return Point{x, y}, e
+}
+
+// Detector selection uses one pinned screenshot and one endpoint.
+func (t Task) detectorPrompt(tools locator.Tools, target string) string {
+	p := "Translate the described target into exactly one enabled locator request. Return only its JSON object, without Markdown." + tools.Policy()
+	if t.LocatePrompt != "" {
+		p += "\nLocation guidance:\n" + t.LocatePrompt
+	}
+	return p + "\nTarget: " + strconv.Quote(target)
 }

@@ -19,7 +19,7 @@ The [Python CLI](streaming/README.md) is a separate experiment.
    For authorized interaction use `--enable-input` and supply only the task
    by default. Use explicit grants or limits only when the user requires them.
 3. Observe suggests an action using the goal, current image and `task.observePrompt`.
-   Decide checks the suggestion against the image and full guide and chooses one command. Each pointer target uses an enabled
+   Decide checks the suggestion against the image and full guide and returns one JSON action with natural language pointer descriptions. Locate selects an enabled
    [locator](../../cmd/realtime-action/README.md#pointer-targets) on the same frame.
    Text and object localization are enabled by default. VLM localization requires opt-in. The model checks the effect
    on a new frame after the receipt. The Go runner accepts `CLICK`, `RIGHT`, `MOVE`, `DRAG`,

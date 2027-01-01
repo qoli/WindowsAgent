@@ -267,9 +267,12 @@ function pointerTargets(turn, width, height) {
   if (!["DRAG", "CLICK", "RIGHT", "MOVE"].includes(turn.op)) return [];
   const endpoints = [[turn.target, turn.point]];
   if (turn.op === "DRAG") endpoints.push([turn.destination, turn.to]);
-  const locations = turn.steps?.filter((s) => s.stage === "locate") ?? [];
+  // A locator selection and its optional VLM call can share one endpoint.
+  const locations = turn.locations?.map((entry) => ({
+    answer: entry.point, error: entry.failure,
+  })) ?? turn.steps?.filter((s) => s.stage === "locate") ?? [];
   if (
-    locations.length &&
+    (turn.locations || locations.length) &&
     (locations.length !== endpoints.length ||
       locations.some((s) => !s.answer || s.error || s.truncated) ||
       turn.events?.some((e) => e.event === "discard"))

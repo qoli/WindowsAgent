@@ -75,15 +75,18 @@ the prompt verbatim. Put any response format and level of detail in
 `task.observePrompt`. Describe how to discover a useful action and distinguish
 visible targets by label, appearance and relative position. For read-only
 tasks request the relevant visible evidence. Observe has no guide, completion
-condition, history or receipt. Decide checks the quoted suggestion under
-`CURRENT ACTION INTENT` and may revise or reject it.
+condition, history or receipt. Decide checks the multiline suggestion under
+`Observe：` and may revise or reject it. Its system message defines the role
+and JSON reply. The user message contains the goal, guide, completion condition,
+optional decision guidance, retained history, feedback and Observe answer,
+then the pinned image and a final question.
 A supplied prompt cannot be empty, blank or null.
 Omitting it preserves older episodes that use the trimmed first line of
 `task.guide` as their visual question.
 
 Stability and Decide share the full `task.guide`. Neither receives the
 separate Observe prompt.
-Decide receives the same image, the quoted answer, the goal, the full guide,
+Decide receives the same image, the multiline answer, the goal, the full guide,
 the completion condition and available execution history. Live inference
 reserves 1500 output tokens per request by default. The offline check cannot predict
 the size of a future reading.
@@ -448,7 +451,25 @@ inference profile's `tools.locate` settings, inheriting the base profile
 (local Qwen4 by default). A profile alone does not enable it. Normal checks
 skip the disabled VLM profile. Full configuration checks still validate it.
 
-Decide supplies one JSON object per endpoint, including each side of a drag.
+With `task.observePrompt`, Decide replies with one JSON object. For example:
+
+```json
+{"action":"drag","target":"red tile on the left","destination":"empty slot on the right","reason":"The slot is open."}
+```
+
+Use `click`, `right`, `move` or `drag` with natural language targets. Modified
+clicks take a `modifierKeys` array. Use `press`, `chord` or `hold` with a
+`keys` array of Windows key names and supply `holdMs` for holds. Use `text`
+with a literal `text` string. `wait`, `done` and `handoff` need no target.
+The optional `reason` explains the choice. Literal typing is redacted.
+
+Locate uses the Decide worker once per description to select an enabled
+locator and its arguments on the pinned frame. It validates both drag requests
+before detection. VLM-only episodes send descriptions directly for coordinates.
+The locator-selection requests count toward Locate latency. The dedicated
+VLM profile still requires opt-in.
+
+Legacy tasks without `observePrompt` keep the inline command grammar:
 
 ```text
 CLICK {"tool":"locate-text","text":"Settings","roi":[2,4]}
@@ -460,7 +481,9 @@ RIGHT {"tool":"locate-vlm","target":"small red icon below the title"}
 The last command needs explicit VLM authorization. The VLM-only list
 `["locate-vlm"]` also supports the old plain-description grammar. Use
 `realtime-action-preview --locators locate-text,locate-object` to preview
-the same selection. `--stage locate` previews only the VLM prompt.
+the same selection. For tasks with `observePrompt`, `--stage locate` previews
+locator selection unless only VLM is enabled. Target-only previews retain
+the VLM coordinate prompt.
 
 - Both local tools accept an optional `roi` on a coarse **8×8** screen grid. Columns and rows start at 1
   in the top left. These indices never supply dispatch coordinates.
@@ -569,8 +592,7 @@ scope in place of the read-only scope.
 }
 ```
 
-The selected model chooses one complete command per decision. The following commands
-are independent examples for that scope.
+Legacy tasks use one command per decision. The following examples illustrate the scope.
 
 | Model reply | Authorized effect |
 | --- | --- |

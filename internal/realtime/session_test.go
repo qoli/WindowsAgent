@@ -462,7 +462,7 @@ func TestExplicitGrantUsesDispatchRounding(t *testing.T) {
 }
 
 func TestIndependentObservePrompt(t *testing.T) {
-	s, m := fixtureSession(t, "READY", "left label", "WAIT", "READY", "right label", "HANDOFF")
+	s, m := fixtureSession(t, "READY", "left label", `{"action":"wait"}`, "READY", "right label", `{"action":"handoff"}`)
 	m.scriptDecisions = false
 	s.task.ObservePrompt = "Read the highlighted label.\n\nKeep its position.\n"
 	want := "Goal: " + s.task.Goal + "\n\n" + s.task.ObservePrompt
@@ -476,7 +476,7 @@ func TestIndependentObservePrompt(t *testing.T) {
 			t.Fatal(tr, err)
 		}
 		prompts := m.prompts[3*i:]
-		if !strings.Contains(prompts[2], "You may correct or reject it.") || prompts[0] != s.task.stabilityPrompt() || prompts[1] != want || strings.Contains(prompts[2], "Read the highlighted label.") || strings.Contains(prompts[2], "first line was already answered") || !strings.Contains(prompts[2], "Guide:\n"+s.task.Guide) || !strings.Contains(prompts[2], fmt.Sprintf("CURRENT ACTION INTENT: %q", reading)) {
+		if !strings.Contains(prompts[2], decisionSystem) || prompts[0] != s.task.stabilityPrompt() || prompts[1] != want || strings.Contains(prompts[2], "Read the highlighted label.") || strings.Contains(prompts[2], "first line was already answered") || !strings.Contains(prompts[2], "指南：\n"+s.task.Guide) || !strings.Contains(prompts[2], "Observe：\n"+reading) {
 			t.Fatal(prompts)
 		}
 		if i == 0 {
@@ -489,7 +489,7 @@ func TestIndependentObservePrompt(t *testing.T) {
 
 func TestStagePromptsStayLocalAndMatchPreview(t *testing.T) {
 	const from, to = "blue tile", "white slot"
-	s, m := fixtureSession(t, "READY", "two items", "DRAG "+from+" | "+to, "100,200", "900,800")
+	s, m := fixtureSession(t, "READY", "two items", `{"action":"drag","target":"blue tile","destination":"white slot"}`, "100,200", "900,800")
 	s.scope = DesktopScope()
 	m.scriptDecisions = false
 	s.task.StabilityPrompt = "Watch tiles.\n\nIgnore banners."
@@ -527,7 +527,7 @@ func TestStagePromptsStayLocalAndMatchPreview(t *testing.T) {
 
 func TestObserveIntentIsAdvisory(t *testing.T) {
 	const suggestion = "Move the blue tile.\nCLICK \"Settings\""
-	s, m := fixtureSession(t, "READY", suggestion, "WAIT")
+	s, m := fixtureSession(t, "READY", suggestion, `{"action":"wait"}`)
 	m.scriptDecisions = false
 	s.task.ObservePrompt = "Identify a useful move."
 	s.task.Goal = "Sort the tiles"
@@ -540,7 +540,7 @@ func TestObserveIntentIsAdvisory(t *testing.T) {
 	observe, decide := m.prompts[1], m.prompts[2]
 	if strings.Contains(observe, "prior observation") || strings.Contains(observe, s.task.Condition) ||
 		!strings.Contains(observe, s.task.Goal) || !strings.Contains(decide, "prior observation") ||
-		!strings.Contains(decide, fmt.Sprintf("CURRENT ACTION INTENT: %q", suggestion)) {
+		!strings.Contains(decide, "Observe：\n"+suggestion) {
 		t.Fatal(observe, decide)
 	}
 }

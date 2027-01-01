@@ -271,39 +271,57 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool) (qwen4.Decisi
 	if s.observeOnly {
 		scope = Scope{}
 	}
-	instructions := scope.inputPolicy(debugDone)
-	instructions += "\nHANDOFF may include a brief reason."
-	if scope.hasPointer() {
-		if !s.locators.VLMOnly() {
-			instructions += s.locators.Policy()
-		} else if s.task.LocatePrompt == "" {
-			instructions += pointerTargetPolicy
-		} else {
-			instructions += "\nLocate receives one target description at a time with the screenshot and location guidance." + targetDescriptionPolicy
+	var system, prefix, current string
+	if s.task.ObservePrompt != "" {
+		system = decisionSystem
+		if debugDone {
+			system += "\n完成時在 reason 說明可見的完成證據。"
 		}
-	}
-	if r := scope.Region; r != nil {
-		instructions += normalizedBounds(*r, s.frameWidth, s.frameHeight)
-	}
-	prefix := instructions + "\nGoal: " + s.task.Goal
-	guideHeading := "\nGuide:\n"
-	if read != "" && s.task.ObservePrompt == "" && strings.Contains(s.task.Guide, "\n") {
-		guideHeading = "\nGuide (the first line was already answered in LATEST SCREEN NOW, reply with one command):\n"
-	}
-	prefix += guideHeading + s.task.Guide
-	if s.task.DecidePrompt != "" {
-		prefix += "\nDecision guidance:\n" + s.task.DecidePrompt
-	}
-	prefix += "\nCompletion condition for DONE: " + s.task.Condition
-	current := ""
-	if s.feedback != "" {
-		current = "Last attempt: " + s.feedback + "\n"
-	}
-	if read != "" {
-		if s.task.ObservePrompt != "" {
-			current += "CURRENT ACTION INTENT: " + strconv.Quote(read) +
-				"\nVerify this suggestion against the screenshot, guide and history. You may correct or reject it."
-		} else {
+		if !scope.Desktop {
+			grants, _ := json.Marshal(scope)
+			system += "\n可用操作為 wait、handoff、done 和以下授權範圍內的動作：" + string(grants)
+			if r := scope.Region; r != nil {
+				system += normalizedBounds(*r, s.frameWidth, s.frameHeight)
+			}
+		}
+		prefix = "目標：" + s.task.Goal + "\n\n指南：\n" + s.task.Guide + "\n\n完成條件：" + s.task.Condition + "\n\n"
+		if s.task.DecidePrompt != "" {
+			prefix += "決策指引：\n" + s.task.DecidePrompt + "\n\n"
+		}
+		if s.feedback != "" {
+			current = "Last attempt: " + s.feedback + "\n"
+		}
+		current += "Observe：\n" + read
+	} else {
+		instructions := scope.inputPolicy(debugDone)
+		instructions += "\nHANDOFF may include a brief reason."
+		if scope.hasPointer() {
+			if !s.locators.VLMOnly() {
+				instructions += s.locators.Policy()
+			} else if s.task.LocatePrompt == "" {
+				instructions += pointerTargetPolicy
+			} else {
+				instructions += "\nLocate receives one target description at a time with the screenshot and location guidance." + targetDescriptionPolicy
+			}
+		}
+		if r := scope.Region; r != nil {
+			instructions += normalizedBounds(*r, s.frameWidth, s.frameHeight)
+		}
+		prefix = instructions + "\nGoal: " + s.task.Goal
+		guideHeading := "\nGuide:\n"
+		if read != "" && strings.Contains(s.task.Guide, "\n") {
+			guideHeading = "\nGuide (the first line was already answered in LATEST SCREEN NOW, reply with one command):\n"
+		}
+		prefix += guideHeading + s.task.Guide
+		if s.task.DecidePrompt != "" {
+			prefix += "\nDecision guidance:\n" + s.task.DecidePrompt
+		}
+		prefix += "\nCompletion condition for DONE: " + s.task.Condition
+
+		if s.feedback != "" {
+			current = "Last attempt: " + s.feedback + "\n"
+		}
+		if read != "" {
 			current += "LATEST SCREEN NOW: " + strconv.Quote(read)
 		}
 	}
@@ -325,7 +343,9 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool) (qwen4.Decisi
 			text.WriteString("\nEarlier inputs, effect unverified: ")
 			text.Write(b)
 		}
-		text.WriteString("\nEarlier turns across windows, oldest first. Receipts confirm only delivery: \n")
+		if system == "" || i < len(s.history) || j < len(s.priorInputs) {
+			text.WriteString("\nEarlier turns across windows, oldest first. Receipts confirm only delivery: \n")
+		}
 		// A closing array bracket would move with every turn. Leave the
 		// newline at the end of each record inside the reusable prefix.
 		for _, entry := range s.history[i:] {
@@ -336,7 +356,9 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool) (qwen4.Decisi
 		// Re-anchor the question after the visual block without duplicating
 		// receipts, readings, targets or literal arguments.
 		tail := ""
-		if read != "" {
+		if system != "" {
+			tail = "\n根據畫面、指南和 Observe 的候選行動，現在應該做哪一步？"
+		} else if read != "" {
 			if i < len(s.history) {
 				tail = "\nMost recent command in the history: " + string(s.history[len(s.history)-1].Op) + "."
 			} else if len(s.history) == 0 && len(s.priorInputs) == 0 {
@@ -344,7 +366,7 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool) (qwen4.Decisi
 			}
 			tail += "\nApply the guide to the latest screen and the most recent turn. Check the completion condition before DONE. Return one command."
 		}
-		return qwen4.DecisionPrompt{Prefix: text.String(), Current: current, AfterImage: tail}
+		return qwen4.DecisionPrompt{System: system, Prefix: text.String(), Current: current, AfterImage: tail}
 	}
 	n, m := len(s.history), len(s.priorInputs)
 	if full := render(0, 0); fits(full) {

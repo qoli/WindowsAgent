@@ -28,7 +28,7 @@ func TestDecisionTextBeforeCurrentImage(t *testing.T) {
 	if err != nil || more <= cut || !slices.Equal(ids[:cut], next[:cut]) || slices.Contains(next[:more], imagePad) {
 		t.Fatal(more, next, err)
 	}
-	for _, bad := range []DecisionPrompt{{"no boundary", "read", ""}, {"\n", "read", ""}, {"goal\n", "", ""}, {"<think>\n", "read", ""}, {"goal\n", "<|image_pad|>", ""}, {"goal\n", "\x00", ""}, {"goal\n", "read", "<think>"}} {
+	for _, bad := range []DecisionPrompt{{"", "no boundary", "read", ""}, {"", "\n", "read", ""}, {"", "goal\n", "", ""}, {"", "<think>\n", "read", ""}, {"", "goal\n", "<|image_pad|>", ""}, {"", "goal\n", "\x00", ""}, {"", "goal\n", "read", "<think>"}} {
 		if _, _, err := tk.decision(bad, 12); err == nil {
 			t.Fatal("accepted", bad)
 		}
@@ -120,5 +120,19 @@ func TestDecisionCachePlan(t *testing.T) {
 		if tc.p == plan && (i < 0 || args[i+1] != "1024") || tc.p == image && i >= 0 {
 			t.Fatal("wrong cache budget")
 		}
+	}
+}
+
+func TestDecisionSystemRole(t *testing.T) {
+	tk := decisionTokenizer()
+	tk.prefix = []int{startMessage, 's', endMessage, startMessage, 'u', startVision, imagePad, endVision}
+	p := DecisionPrompt{System: "role", Prefix: "goal\n", Current: "read", AfterImage: "?"}
+	ids, _, err := tk.decision(p, 128)
+	if err != nil || !slices.Equal(ids, []int{startMessage, 's', '\n', 'r', 'o', 'l', 'e', endMessage, startMessage, 'u', '\n', 'g', 'o', 'a', 'l', '\n', 'r', 'e', 'a', 'd', '\n', startVision, imagePad, endVision, '?', endMessage}) || tk.prefix[2] != endMessage {
+		t.Fatal(ids, err)
+	}
+	p.System = "<think>"
+	if _, _, err = tk.decision(p, 128); err == nil {
+		t.Fatal("accepted control token")
 	}
 }

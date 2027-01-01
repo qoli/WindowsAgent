@@ -24,6 +24,12 @@ func (p DecisionPreview) Prompt(task Task) (string, error) {
 		if err := validateText(task.LocatePrompt); err != nil {
 			return "", err
 		}
+		if task.ObservePrompt != "" && !p.Locators.VLMOnly() {
+			if err := p.Locators.Validate(); err != nil {
+				return "", err
+			}
+			return task.detectorPrompt(p.Locators, target), nil
+		}
 		return task.locatePrompt(target), nil
 	}
 	if err := task.validate(); err != nil {
@@ -47,6 +53,9 @@ func (p DecisionPreview) Prompt(task Task) (string, error) {
 
 // Parse checks command syntax only. A model's reason is not independent proof.
 func (p DecisionPreview) Parse(text string) (Decision, error) {
+	if strings.HasPrefix(strings.TrimSpace(text), "{") {
+		return parseJSONDecision(text, p.DebugDone)
+	}
 	d, err := parseCommand(text, p.DebugDone)
 	if err != nil {
 		return Decision{}, err

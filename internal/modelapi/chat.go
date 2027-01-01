@@ -60,7 +60,7 @@ func (c Config) chatSampling() (string, error) {
 	return strings.Join(sent, " "), nil
 }
 
-func (c Config) chatPayload(parts []content, limit int) ([]byte, error) {
+func (c Config) chatPayload(parts []content, limit int, system string) ([]byte, error) {
 	// All parts belong to a single user turn, including the ordered images
 	// from Stability and the decision prefix and suffix around a frame.
 	msg := make([]map[string]any, 0, len(parts))
@@ -74,9 +74,13 @@ func (c Config) chatPayload(parts []content, limit int) ([]byte, error) {
 			return nil, errProtocol
 		}
 	}
+	messages := []map[string]any{}
+	if system != "" {
+		messages = append(messages, map[string]any{"role": "system", "content": system})
+	}
 	body := map[string]any{
 		"model": c.Model, "stream": false, c.MaxTokensField: limit,
-		"messages": []map[string]any{{"role": "user", "content": msg}},
+		"messages": append(messages, map[string]any{"role": "user", "content": msg}),
 	}
 	c.applySampling(body)
 	if c.ReasoningEffort != "" {

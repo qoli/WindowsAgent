@@ -28,6 +28,7 @@ type Image struct {
 // ImageRequest preserves text placement and temporal order without exposing
 // the Evidence reader, foreground metadata or dispatch authority.
 type ImageRequest struct {
+	System        string
 	Before, After string
 	Images        []Image
 	Limit         int
@@ -73,6 +74,7 @@ func (e *imageEngine) ask(ctx context.Context, b branch) (Answer, error) {
 	}
 	req := ImageRequest{After: b.prompt, Limit: b.limit}
 	if b.decision != nil {
+		req.System = b.decision.System
 		req.Before = b.decision.Prefix + b.decision.Current
 		req.After = b.decision.AfterImage
 	}
