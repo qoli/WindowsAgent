@@ -103,9 +103,6 @@ func (c inferenceConfig) inspect(reuse, singleFrame bool) (realtime.InferencePla
 		return nil, errors.New("maxOutputTokens must be positive")
 	}
 	if c.API == "qwen4" {
-		if c.ReasoningEffort != "" && c.ReasoningEffort != "off" {
-			return nil, errors.New("local Qwen4 reasoning is always off")
-		}
 		if c.APIKeyEnv != "" || c.EnvFile != "" || c.Endpoint != "" || c.ImageDetail != "" || c.ResponseOptions != (modelapi.ResponseOptions{}) || c.ChatOptions != (modelapi.ChatOptions{}) {
 			return nil, errors.New("remote options cannot be used with qwen4")
 		}
@@ -116,7 +113,7 @@ func (c inferenceConfig) inspect(reuse, singleFrame bool) (realtime.InferencePla
 		return qwen4.Inspect(qwen4.Config{
 			StrataVision: !custom, SingleFrame: singleFrame,
 			ModelDir: c.Model, VisionExecutable: c.Vision, StrataProfile: c.StrataProfile, Width: c.Width, Height: c.Height,
-			Sampling: c.Sampling, MaxOutputTokens: c.MaxOutputTokens, TimeoutMS: c.TimeoutMS,
+			ReasoningEffort: c.ReasoningEffort, Sampling: c.Sampling, MaxOutputTokens: c.MaxOutputTokens, TimeoutMS: c.TimeoutMS,
 		})
 	}
 	if reuse || c.CustomVision != nil || c.Vision != "" || c.StrataProfile != "" {

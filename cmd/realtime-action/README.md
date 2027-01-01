@@ -108,7 +108,7 @@ without opening a profile, reading credentials or running an episode.
 | --- | --- | --- |
 | `api` | `--api` | `qwen4` (default), `openai-realtime` (WebSocket), `openai-responses` (HTTPS), or `openai-chat-completions` (Chat Completions) |
 | `model` | `--model` | Absolute local checkpoint directory or remote model ID |
-| `reasoningEffort` | `--reasoning-effort` | Local Qwen4 always uses `off`. Realtime and Responses require a value. Omit for Chat Completions to leave the provider default intact. |
+| `reasoningEffort` | `--reasoning-effort` | Local Qwen4 accepts `off` (default) or `low`. Realtime and Responses require a value. Omit for Chat Completions to leave the provider default intact. |
 | `width`, `height` | `--width`, `--height` | Base full frame, default 960 × 544. Local Qwen4 Stability defaults to 512 × 288. Input dispatch still uses native coordinates. |
 | `strataProfile` | `--strata-profile` | Required local Qwen4 profile. Default vision uses its `vision` block. |
 | `customVision` | `--custom-vision` | Qwen4 only. Defaults to false. Use `--custom-vision=false` to override true in JSON. |
@@ -684,9 +684,12 @@ separately. Decide also reports `textCheckpointTokens`, the reusable cut
 requested for future turns. A cold call can have a nonzero checkpoint
 and zero tokens reused. A changed prefix or eviction can cause a miss.
 
-Local Qwen4 reasoning is fixed to `off`. Each local decision defaults to 1500 generated
-tokens for the response. The prompt and image are separate. The check output, manifest
-and turn budgets report this setting. Reaching the limit without a complete
+Local Qwen4 defaults to `off`. A profile or tool can opt into `low`.
+Each request defaults to 1500 generated tokens, including reasoning.
+The prompt and image are separate. The check output and manifest report
+the resolved settings for each tool. The answer's `reasoningTokens` count
+is part of `generatedTokens`. The runtime omits reasoning text and scores.
+Reaching the limit without a complete
 answer ends the episode with `QWEN4_OUTPUT_LIMIT` without dispatching a
 partial command or retrying.
 

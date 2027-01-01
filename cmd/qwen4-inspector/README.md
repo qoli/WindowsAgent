@@ -50,7 +50,7 @@ The viewer creates no additional store and has no control endpoints.
 For a [per-tool profile](../realtime-action/README.md#per-tool-inference),
 Live and Replay show the selected step's model, vision dimensions, effort
 and token limit. Guide lists all resolved tools. Older episodes retain the
-global vision size. Local Qwen4 uses `reasoningEffort=off`. Live and Replay display the
+global vision size. Local Qwen4 defaults to `off` and accepts `low`. Live and Replay display the
 prompt and response for Observe, Decide and each Locate request. The Inspector can still
 show `inference.thinking` events recorded in historical episodes.
 

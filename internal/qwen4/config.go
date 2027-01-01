@@ -20,19 +20,18 @@ var controlTokens = map[int]string{
 	endText: "<|endoftext|>", startMessage: "<|im_start|>", endMessage: "<|im_end|>", startVision: "<|vision_start|>", endVision: "<|vision_end|>", imagePad: "<|image_pad|>", startThink: "<think>", endThink: "</think>",
 }
 
-// Shared by the standalone and streaming paths.
-const reasoningEffort = "off"
-
 const (
-	decisionLayout = "text-history-image-v1"
-	cacheSlots     = 2
-	cacheMiB       = 1024
+	defaultReasoningEffort = "off"
+	decisionLayout         = "text-history-image-v1"
+	cacheSlots             = 2
+	cacheMiB               = 1024
 )
 
 // Config is supplied locally at launch. No IPC request can select an
 // executable, model, precision, environment or server.
 type Config struct {
 	Sampling                                  Sampling
+	ReasoningEffort                           string
 	MaxOutputTokens, TimeoutMS                int
 	ModelDir, VisionExecutable, StrataProfile string
 	Width, Height                             int
@@ -129,6 +128,13 @@ func exists(path string, dir bool) bool {
 // Inspect performs a CPU-only preflight. It never opens model tensors or
 // starts either worker, so it is safe while the accelerator is reserved.
 func Inspect(c Config) (*Plan, error) {
+	switch c.ReasoningEffort {
+	case "":
+		c.ReasoningEffort = defaultReasoningEffort
+	case "off", "low":
+	default:
+		return nil, errors.New("Qwen4 reasoningEffort must be off or low")
+	}
 	sampling, err := c.Sampling.parameters()
 	if err != nil {
 		return nil, err
@@ -255,7 +261,7 @@ func Inspect(c Config) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	tok, err := loadTokenizer(data, tags, w*h/1024)
+	tok, err := loadTokenizer(data, tags, w*h/1024, c.ReasoningEffort)
 	if err != nil {
 		return nil, err
 	}
@@ -313,7 +319,7 @@ func Inspect(c Config) (*Plan, error) {
 		}
 	}
 	workerKey := fmt.Sprintf("%x/%d/%d/%q/%q/%q", hash.Sum(nil), w, h, lm.args, c.ModelDir, vision.exe)
-	fmt.Fprintf(hash, "%d %d %q %s %s", w, h, lm.args, reasoningEffort, sampling)
+	fmt.Fprintf(hash, "%d %d %q %s %s", w, h, lm.args, c.ReasoningEffort, sampling)
 	if c.MaxOutputTokens != 0 || c.TimeoutMS != 0 {
 		fmt.Fprintf(hash, " output=%d timeout=%d", c.MaxOutputTokens, c.TimeoutMS)
 	}
@@ -322,7 +328,7 @@ func Inspect(c Config) (*Plan, error) {
 	}
 	id := Identity{
 		API:             "qwen4",
-		ReasoningEffort: reasoningEffort, Sampling: sampling, Model: sp.Model, Vision: provider, Language: "Strata " + strataVersion + " FP16",
+		ReasoningEffort: c.ReasoningEffort, Sampling: sampling, Model: sp.Model, Vision: provider, Language: "Strata " + strataVersion + " FP16",
 		MaxOutputTokens: c.MaxOutputTokens, TimeoutMS: c.TimeoutMS,
 		Device: "Apple M2 Ultra", Width: w, Height: h, ImageTokens: w * h / 1024,
 		PrefillLayers: layers,

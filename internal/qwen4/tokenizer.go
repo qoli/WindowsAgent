@@ -45,9 +45,10 @@ type tokenizer struct {
 	bytes          []string
 	special        []string
 	prefix, suffix []int
+	reasoning      bool
 }
 
-func loadTokenizer(data []byte, special []string, patches int) (*tokenizer, error) {
+func loadTokenizer(data []byte, special []string, patches int, effort string) (*tokenizer, error) {
 	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
 	if fmt.Sprintf("%x", sha256.Sum256(data)) != ranksDigest {
 		return nil, errors.New("unsupported Qwen4 vocabulary")
@@ -66,7 +67,8 @@ func loadTokenizer(data []byte, special []string, patches int) (*tokenizer, erro
 	if s.Err() != nil || len(t.ranks) != endText {
 		return nil, errors.New("incomplete Qwen4 ranks")
 	}
-	t.prefix = t.encode([]int{startMessage}, "system\nReasoning effort is set to "+reasoningEffort+".")
+	t.reasoning = effort == "low"
+	t.prefix = t.encode([]int{startMessage}, "system\nReasoning effort is set to "+effort+".")
 	t.prefix = t.encode(append(t.prefix, endMessage), "\n")
 	t.prefix = t.encode(append(t.prefix, startMessage), "user\n")
 	t.prefix = append(t.prefix, startVision)
@@ -76,8 +78,10 @@ func loadTokenizer(data []byte, special []string, patches int) (*tokenizer, erro
 	t.prefix = append(t.prefix, endVision)
 	t.suffix = t.encode([]int{endMessage}, "\n")
 	t.suffix = t.encode(append(t.suffix, startMessage), "assistant\n")
-	// Close the empty reasoning block in the prompt. Generation starts with the answer.
-	t.suffix = append(t.suffix, startThink, endThink)
+	t.suffix = append(t.suffix, startThink)
+	if !t.reasoning {
+		t.suffix = append(t.suffix, endThink)
+	}
 	return t, nil
 }
 

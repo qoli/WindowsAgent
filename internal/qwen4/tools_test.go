@@ -7,7 +7,9 @@ import (
 	"errors"
 	"image"
 	"io"
+	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,6 +44,68 @@ func bindToolFixture(t *testing.T, s *Stream, plans map[string]EnginePlan) func(
 		if err := s.SelectTool(name); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// Exercise real prompt framing and answer decoding on the same pinned pixels.
+// No device, task guide or input dispatch is involved.
+func TestNativeToolEffort(t *testing.T) {
+	if os.Getenv("QWEN4_TOOL_EFFORT_ACCEPTANCE") != "1" {
+		t.Skip("requires local GPU and private Qwen4 profile")
+	}
+	plan := func(w, h int, effort string, limit int) *Plan {
+		t.Helper()
+		p, err := Inspect(Config{
+			ModelDir: os.Getenv("QWEN4_TEST_MODEL"), StrataProfile: os.Getenv("QWEN4_TEST_PROFILE"),
+			StrataVision: true, Width: w, Height: h, ReasoningEffort: effort, MaxOutputTokens: limit,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	low := plan(1312, 768, "low", 5120)
+	plans := map[string]EnginePlan{
+		"stability": plan(512, 288, "off", 1500), "observe": low, "decide": low, "locate": plan(1312, 768, "off", 4096),
+	}
+	s, _, window := stabilityFixture(t)
+	for _, sample := range window {
+		copy(sample.Pixels, []byte{0, 0, 255, 255})
+	}
+	selectTool := bindToolFixture(t, s, plans)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	const question = "What color is the image? Reply in one English word."
+	for _, stage := range []string{"stability", "observe", "decide", "locate", "observe"} {
+		selectTool(stage)
+		id := plans[stage].Identity()
+		var input ModelInput
+		trace := WithInputTrace(ctx, func(m ModelInput) { input = m })
+		var result Result
+		var err error
+		switch stage {
+		case "stability":
+			result, err = s.AskStability(trace, window, "What color are all four images? Reply in one English word.", id.MaxOutputTokens)
+		case "decide":
+			result, err = s.AskDecision(trace, DecisionPrompt{Prefix: "Identify the color.\n", Current: question}, id.MaxOutputTokens)
+		default:
+			result, err = s.Ask(trace, question, id.MaxOutputTokens)
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", stage, err)
+		}
+		suffix := "<think>"
+		if id.ReasoningEffort == "off" {
+			suffix += "</think>"
+		}
+		if !strings.HasSuffix(input.Text, suffix) || !strings.Contains(input.Text, "Reasoning effort is set to "+id.ReasoningEffort+".") || input.Limit != id.MaxOutputTokens {
+			t.Fatalf("%s: wrong native template or limit", stage)
+		}
+		a := result.Answer
+		if !strings.EqualFold(strings.TrimSpace(a.Text), "red") || id.ReasoningEffort == "off" && a.ReasoningTokens != 0 {
+			t.Fatalf("%s: expected only the color", stage)
+		}
+		t.Logf("%s effort=%s limit=%d generated=%d reasoning=%d answer=red", stage, id.ReasoningEffort, input.Limit, a.Tokens, a.ReasoningTokens)
 	}
 }
 

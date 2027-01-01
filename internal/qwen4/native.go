@@ -31,7 +31,9 @@ type Metrics struct {
 	Logprobs *ScoreTrace `json:"logprobs,omitempty"`
 	Prompt   int         `json:"promptTokens"`
 	Tokens   int         `json:"generatedTokens"`
-	Reused   int         `json:"reusedTokens"`
+	// Included in Tokens. Do not retain the content or scores of this prefix.
+	ReasoningTokens int `json:"reasoningTokens,omitempty"`
+	Reused          int `json:"reusedTokens"`
 	// Only Decide pins a variable length of text before the current image.
 	TextPin    int     `json:"textCheckpointTokens,omitempty"`
 	Accepted   int     `json:"draftAccepted"`
@@ -227,14 +229,39 @@ func (n *Native) ask(ctx context.Context, b branch) (Answer, error) {
 	if err != nil {
 		return Answer{}, err
 	}
+	return t.answer(tokens, metrics)
+}
+
+func (t *tokenizer) answer(tokens []int, metrics Metrics) (Answer, error) {
+	if metrics.Finish != "length" && (metrics.Finish != "stop" || len(tokens) == 0 ||
+		(tokens[len(tokens)-1] != endMessage && tokens[len(tokens)-1] != endText)) {
+		return Answer{}, ErrLanguage
+	}
 	answer := Answer{Metrics: metrics}
+	if t.reasoning {
+		// The first control token must close the block opened by the prompt.
+		// Never decode a partial thought, even for a length-limited reply.
+		i := slices.IndexFunc(tokens, func(id int) bool { return id < 0 || id >= len(t.bytes) })
+		if i < 0 || tokens[i] != endThink {
+			answer.Logprobs = nil
+			if answer.Finish == "length" {
+				if i < 0 {
+					answer.ReasoningTokens = len(tokens)
+				}
+				return answer, ErrLimit
+			}
+			return answer, ErrOutput
+		}
+		answer.ReasoningTokens = i
+		tokens = tokens[i+1:]
+		if answer.Logprobs != nil {
+			answer.Logprobs = &ScoreTrace{Scores: answer.Logprobs.Scores[i+1:]}
+		}
+	}
 	if answer.Finish == "length" {
 		// A partial UTF-8 sequence cannot be presented as decoded text.
 		answer.Partial, _ = t.decode(tokens)
 		return answer, ErrLimit
-	}
-	if answer.Finish != "stop" || len(tokens) == 0 || (tokens[len(tokens)-1] != endMessage && tokens[len(tokens)-1] != endText) {
-		return Answer{}, ErrLanguage
 	}
 	out, err := t.decode(tokens)
 	if err != nil || strings.TrimSpace(out) == "" {

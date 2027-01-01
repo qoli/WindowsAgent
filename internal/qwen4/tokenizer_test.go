@@ -34,7 +34,7 @@ func TestTokenizer(t *testing.T) {
 			t.Fatalf("accepted invalid output %v", ids)
 		}
 	}
-	if _, err := loadTokenizer([]byte("bad"), nil, 32); err == nil {
+	if _, err := loadTokenizer([]byte("bad"), nil, 32, "off"); err == nil {
 		t.Fatal("accepted invalid ranks")
 	}
 }
@@ -101,8 +101,8 @@ func TestInspectTokenizer(t *testing.T) {
 }
 
 func TestDirectAnswerTokens(t *testing.T) {
-	if reasoningEffort != "off" {
-		t.Fatal(reasoningEffort)
+	if defaultReasoningEffort != "off" {
+		t.Fatal(defaultReasoningEffort)
 	}
 	tok := tokenizer{bytes: []string{"WAIT"}}
 	for _, stop := range []int{endMessage, endText} {
@@ -114,5 +114,64 @@ func TestDirectAnswerTokens(t *testing.T) {
 		if got, err := tok.decode(ids); err == nil || got != "" {
 			t.Fatalf("accepted unexpected control tokens %v", ids)
 		}
+	}
+}
+
+func TestLowAnswerBoundary(t *testing.T) {
+	tok := tokenizer{reasoning: true, bytes: []string{"WAIT", "READY", "\xff"}}
+	for _, tc := range []struct {
+		name                  string
+		ids                   []int
+		finish, text, partial string
+		err                   error
+		thoughts, scores      int
+	}{
+		{"complete", []int{0, endThink, 1, endMessage}, "stop", "READY", "", nil, 1, 2},
+		{"empty block", []int{endThink, 1, endText}, "stop", "READY", "", nil, 0, 2},
+		{"before boundary", []int{0, 0}, "length", "", "", ErrLimit, 2, 0},
+		{"at boundary", []int{0, endThink}, "length", "", "", ErrLimit, 1, 0},
+		{"after boundary", []int{0, endThink, 1}, "length", "", "READY", ErrLimit, 1, 1},
+		{"invalid utf8", []int{0, endThink, 2}, "length", "", "", ErrLimit, 1, 1},
+		{"missing", []int{0, endMessage}, "stop", "", "", ErrOutput, 0, 0},
+		{"nested", []int{startThink, endThink, 1, endText}, "stop", "", "", ErrOutput, 0, 0},
+		{"early stop", []int{endMessage, endThink, 1, endText}, "stop", "", "", ErrOutput, 0, 0},
+		{"duplicate", []int{0, endThink, endThink, 1, endText}, "stop", "", "", ErrOutput, 1, 3},
+		{"missing answer", []int{0, endThink, endText}, "stop", "", "", ErrOutput, 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scores := make([]TokenScore, len(tc.ids))
+			for i := range scores {
+				scores[i].Logprob = -float64(i)
+			}
+			a, err := tok.answer(tc.ids, Metrics{Tokens: len(tc.ids), Finish: tc.finish, Logprobs: &ScoreTrace{Scores: scores}})
+			if err != tc.err || a.Text != tc.text || a.Partial != tc.partial || a.Tokens != len(tc.ids) || a.ReasoningTokens != tc.thoughts {
+				t.Fatalf("answer %+v, error %v", a, err)
+			}
+			if tc.scores > 0 && a.Logprobs == nil || a.Logprobs != nil && !reflect.DeepEqual(a.Logprobs.Scores, scores[len(scores)-tc.scores:]) {
+				t.Fatal("incorrect score boundary")
+			}
+		})
+	}
+}
+
+func TestLowPrompt(t *testing.T) {
+	c := testConfig(t)
+	c.MaxOutputTokens = 5120
+	direct, err := Inspect(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.ReasoningEffort = "low"
+	p, err := Inspect(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Identity().ReasoningEffort != "low" || p.Identity().Configuration == direct.Identity().Configuration {
+		t.Fatal("effort missing from plan identity")
+	}
+	ids, err := p.tokenizer.prompt("YES", c.MaxOutputTokens)
+	// Reference encoding of the original low-effort Qwen4 template.
+	if err != nil || fmt.Sprintf("%x", prefixDigest(ids)) != "965041050d4f7e202fad4a05a8a9c558e646ba6d477ec7fe23c5ecfb6354bcb2" {
+		t.Fatal("low prompt drift", err)
 	}
 }

@@ -62,7 +62,16 @@ Stability 收到按時間排列的四幀。若回覆 `READY`，Observe、Decide 
 1. 最外層同名欄位以命令列優先，其次是設定檔，再採用內建預設值。`--tools` 接受 JSON 物件並整份替換檔案內的 `tools`。
 2. 工具先採用其 `profile` 的完整設定與預設值。沒指定 `profile` 時才繼承最外層設定。工具內明寫的欄位最後生效，`logitBias` 等物件整份替換。
 3. 在工具內切換 `api` 時須同時提供 `model` 和新協定的必填欄位。只繼承寬、高、輸出上限和逾時。變更 `endpoint` 時清除原先的金鑰來源，變更端點或模型時清除原先的 `expectedResponseModel`。如需別名驗證，請在該工具重新指定。
-4. 各工具可用的參數依後端而定，例如 Qwen4 可設 `topK`，推理強度固定 `off`。工具設定不相容時檢查會失敗。執行中請求失敗也不會改用其他模型。
+4. 各工具可用的參數依後端而定，例如 Qwen4 可設 `topK` 和 `reasoningEffort`。工具設定不相容時檢查會失敗。執行中請求失敗也不會改用其他模型。
+
+本機 Qwen4 預設關閉推理。若要只在 Observe 與 Decide 開啟低強度推理，可以在本機設定檔的 `tools` 中加入以下兩項。每次請求各有 5120 個 token，包含推理與最終答案。紀錄中的 `reasoningTokens` 已計入 `generatedTokens`，不會記錄推理文字。
+
+```json
+{
+  "observe": { "reasoningEffort": "low", "maxOutputTokens": 5120 },
+  "decide": { "reasoningEffort": "low", "maxOutputTokens": 5120 }
+}
+```
 
 啟動時會驗證所有工具，第一次使用時才啟動對應的推理程序或讀取 API 金鑰。相同模型、執行設定與尺寸的本機 Qwen4 可共用程序。不同模型或尺寸可能同時常駐，需預留額外記憶體。請逐一確認每個遠端服務都獲准接收相應的畫面、提示詞及上下文。
 
@@ -80,7 +89,7 @@ Stability 收到按時間排列的四幀。若回覆 `READY`，Observe、Decide 
 | --- | --- |
 | `api` | 檔案必填。`qwen4`、`openai-realtime`、`openai-responses` 或 `openai-chat-completions`。舊式 CLI 預設為本機 Qwen4。 |
 | `model` | 檔案必填。本機填模型目錄絕對路徑，遠端填模型 ID。 |
-| `reasoningEffort` | 本機固定 `off`。Realtime 和 Responses 必填。Chat Completions 省略時由服務決定。Realtime 推理模型可選 `minimal/low/medium/high/xhigh`，無推理模型用 `off`。Responses 按模型選 `none/minimal/low/medium/high/xhigh/max`。 |
+| `reasoningEffort` | 本機可選 `off`（預設）或 `low`。Realtime 和 Responses 必填。Chat Completions 省略時由服務決定。Realtime 推理模型可選 `minimal/low/medium/high/xhigh`，無推理模型用 `off`。Responses 按模型選 `none/minimal/low/medium/high/xhigh/max`。 |
 | `width`、`height` | 模型接收的整幅影像尺寸，預設 960 × 544。本機長寬都須為 32 的倍數。 |
 | `maxOutputTokens` | 每次請求預設 1500，包含推理用量。Realtime 數字範圍為 1–4096。本機須為圖片和提示詞留出上下文。 |
 | `timeoutMs` | 單次請求逾時，正整數毫秒。省略時遠端 90000，本機沿用整輪期限。整輪期限始終有效。 |

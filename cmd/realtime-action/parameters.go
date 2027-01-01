@@ -90,7 +90,7 @@ func (c *inferenceConfig) flags(fs *flag.FlagSet) []parameter {
 	}
 	add(all, "api", &c.API, "qwen4 (default), openai-realtime, openai-responses, openai-chat-completions")
 	add(all, "model", &c.Model, "required checkpoint directory (Qwen4) or remote model ID")
-	add(all, "reasoning-effort", &c.ReasoningEffort, "Qwen4 fixed off, Realtime off for non-reasoning models or minimal/low/medium/high/xhigh, Responses none/minimal/low/medium/high/xhigh/max where supported, Chat Completions omit for provider default or set none/minimal/low/medium/high/xhigh")
+	add(all, "reasoning-effort", &c.ReasoningEffort, "Qwen4 off (default) or low, Realtime off for non-reasoning models or minimal/low/medium/high/xhigh, Responses none/minimal/low/medium/high/xhigh/max where supported, Chat Completions omit for provider default or set none/minimal/low/medium/high/xhigh")
 	add(responses, "reasoning-mode", &c.ReasoningMode, "reasoning execution mode standard/pro where supported, omit for model default")
 	add(responses, "verbosity", &c.Verbosity, "text verbosity low/medium/high, omit for model default")
 	add(all, "max-output-tokens", &c.MaxOutputTokens, "per-request output budget including reasoning (default 1500, Realtime 1..4096)")

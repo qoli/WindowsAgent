@@ -119,8 +119,8 @@ func (slot *toolSlot) ask(ctx context.Context, b branch) (Answer, error) {
 		return Answer{}, ErrRequest
 	}
 	if n, ok := worker.(*Native); ok {
-		// Same model, tokenizer, grid and workers. Request-local sampling,
-		// scores and timeout come from this tool's immutable plan.
+		// Same model, vocabulary, grid and workers. Each request uses its
+		// own prompt framing, decoder, sampling, scores and timeout.
 		p, ok := slot.plan.(*Plan)
 		if !ok {
 			return Answer{}, ErrRequest

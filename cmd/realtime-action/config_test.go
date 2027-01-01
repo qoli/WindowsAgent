@@ -135,7 +135,7 @@ func TestRejectAmbiguousProfiles(t *testing.T) {
 			t.Fatal(args)
 		}
 	}
-	if _, err := parseProfile(t, "", "--reasoning-effort", "low"); err == nil || !strings.Contains(err.Error(), "always off") {
+	if _, err := parseProfile(t, "", "--reasoning-effort", "unknown"); err == nil || !strings.Contains(err.Error(), "off or low") {
 		t.Fatal(err)
 	}
 }

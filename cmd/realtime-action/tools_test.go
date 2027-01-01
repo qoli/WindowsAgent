@@ -116,6 +116,32 @@ func TestRejectInvalidTools(t *testing.T) {
 	}
 }
 
+func TestPerToolLocalReasoning(t *testing.T) {
+	model, profile := os.Getenv("QWEN4_TEST_MODEL"), os.Getenv("QWEN4_TEST_PROFILE")
+	if model == "" || profile == "" {
+		t.Skip("requires local checkpoint metadata and Strata profile")
+	}
+	const tools = `{"observe":{"reasoningEffort":"low","maxOutputTokens":5120},"decide":{"reasoningEffort":"low","maxOutputTokens":5120},"locate":{"reasoningEffort":"off","maxOutputTokens":4096}}`
+	p, err := parseProfile(t, "", "--model", model, "--strata-profile", profile, "--tools", tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := realtime.ToolIdentities(p)
+	for _, stage := range realtime.InferenceTools() {
+		effort, limit := "off", realtime.MaxTokens
+		switch stage {
+		case realtime.Observe, realtime.Decide:
+			effort, limit = "low", 5120
+		case realtime.Locate:
+			limit = 4096
+		}
+		id := ids[stage]
+		if id.API != "qwen4" || id.ReasoningEffort != effort || id.MaxOutputTokens != limit {
+			t.Errorf("%s: effort=%s limit=%d", stage, id.ReasoningEffort, id.MaxOutputTokens)
+		}
+	}
+}
+
 func TestLocalStabilityDefaults(t *testing.T) {
 	var base inferenceConfig
 	base.flags(flag.NewFlagSet("local", flag.ContinueOnError))
