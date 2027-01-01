@@ -37,7 +37,7 @@ func TestReceiptWindowAndEpoch(t *testing.T) {
 	s.note(Turn{}, vetoed)
 	s.note(Turn{}, waited)
 	p, err := s.decisionPrompt("changed")
-	if err != nil || !strings.Contains(p, "Last 16 acknowledged inputs: 8x CLICK") || !strings.Contains(p, "16 same gesture") || len(s.history) >= 18 {
+	if err != nil || strings.Contains(p, "acknowledged inputs:") || strings.Contains(p, "same gesture") || len(s.history) >= 18 {
 		t.Fatal(err, p)
 	}
 
@@ -49,7 +49,7 @@ func TestReceiptWindowAndEpoch(t *testing.T) {
 
 // Reproduce a long cluster with changing readings, two paraphrases and one
 // outlying click. The next model decision still owns the outcome.
-func TestRepeatedClicksRemainAdvisory(t *testing.T) {
+func TestOnlyReceiptsForRepeatedClicks(t *testing.T) {
 	s, m := fixtureSession(t, "HANDOFF")
 	s.previous.Epoch = m.epoch
 	for i := range 14 {
@@ -70,7 +70,7 @@ func TestRepeatedClicksRemainAdvisory(t *testing.T) {
 		t.Fatal(err, tr.Op)
 	}
 	p := m.prompts[0]
-	if !strings.Contains(p, "12x CLICK") || !strings.Contains(p, "13 same gesture") || m.barriers != 0 {
+	if strings.Contains(p, "12x CLICK") || strings.Contains(p, "same gesture") || strings.Count(p, acknowledged) != 14 || m.barriers != 0 {
 		t.Fatal(p)
 	}
 }
@@ -83,7 +83,7 @@ func TestRepeatedTextRedaction(t *testing.T) {
 	s.note(tr, acknowledged)
 
 	p, err := s.decisionPrompt("ready")
-	if err != nil || strings.Contains(p, "sample") || !strings.Contains(p, "2x TEXT (6 characters)") {
+	if err != nil || strings.Contains(p, "sample") || strings.Contains(p, "2x TEXT") || strings.Count(p, acknowledged) != 2 {
 		t.Fatal(err, p)
 	}
 }
@@ -98,27 +98,10 @@ func TestSingleReceiptDoesNotSuggestStalling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, tail, ok := strings.Cut(p, "Additional observations from this frame:")
+	_, tail, ok := strings.Cut(p, "Additional observations for this decision:")
 	if !ok || strings.Contains(tail, "PIVOT") || strings.Contains(tail, "HANDOFF") ||
 		strings.Contains(p, "same gesture") || strings.Contains(p, "1x CLICK") ||
 		!strings.Contains(p, "numbered tab") {
-		t.Fatal(p)
-	}
-}
-
-func TestOnlyReportRepeatedDimensions(t *testing.T) {
-	var m strategyMemory
-	m.record(Decision{Op: Click, Target: "first"}, Point{100, 100})
-	m.record(Decision{Op: Click, Target: "second"}, Point{300, 300})
-	if p := m.prompt(); p != "" {
-		t.Fatal(p)
-	}
-	m.record(Decision{Op: Click, Target: "other"}, Point{301, 299})
-	if p := m.prompt(); !strings.Contains(p, "2 same gesture") || strings.Contains(p, "1x CLICK") {
-		t.Fatal(p)
-	}
-	m.record(Decision{Op: Click, Target: "second"}, Point{600, 600})
-	if p := m.prompt(); !strings.Contains(p, "2x CLICK") || strings.Contains(p, "same gesture") {
 		t.Fatal(p)
 	}
 }

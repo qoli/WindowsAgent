@@ -170,9 +170,7 @@ are independent examples for that scope.
 | `TEXT "Hello 世界"` | Type one JSON-quoted string as Unicode |
 | `WAIT`, `DONE`, `HANDOFF` | Take a new observation, claim completion, or hand off |
 
-- Qwen4 sees repeated target and nearby click counts when the latest input
-  matches an earlier delivery in the same foreground epoch. Repetition alone
-  does not establish whether the task progressed.
+- Qwen4 receives the actual command history and receipts without repetition or proximity hints.
 - In an explicit scope grant each input operation separately. A single key grants no chords or holds.
   Use exact [Windows key names](../../docs/design/windows-action-runtime.md#direct-keyboard-operations).
   A chord contains 2–8 distinct virtual keys. A hold contains 1–8 and has

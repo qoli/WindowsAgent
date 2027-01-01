@@ -208,44 +208,9 @@ const (
 )
 
 type memory struct {
-	Read     string `json:"-"`
 	Location string `json:"nativePixels,omitempty"`
 	Decision
 	Receipt string `json:"receipt"`
-}
-
-// Summarize literal reading repetitions only. A match does not establish
-// visual equality or a failed operation. Count waits after the latest
-// acknowledged input, never on an earlier reading.
-func (s *Session) recent(read string) string {
-	if read == "" {
-		return ""
-	}
-	inputs, waits := 0, 0
-	var last string
-	for i := len(s.history) - 1; i >= s.epochStart; i-- {
-		m := s.history[i]
-		if m.Read != read {
-			break
-		}
-		if m.Receipt == acknowledged {
-			if inputs == 0 {
-				last = m.summary()
-			}
-			inputs++
-		}
-		if inputs == 0 && m.Receipt == waited {
-			waits++
-		}
-	}
-	if inputs == 0 {
-		return ""
-	}
-	didWait := "no"
-	if waits > 0 {
-		didWait = "yes"
-	}
-	return fmt.Sprintf("Your reading repeats after %d acknowledged input(s). Last input: %s. Already waited after the last input: %s.", inputs, last, didWait)
 }
 
 func (s *Session) decisionPrompt(read string, extra ...string) (string, error) {
@@ -277,11 +242,7 @@ func (s *Session) renderDecisionPrompt(read string, debugDone bool, extra ...str
 		instructions += "\nLast attempt: " + s.feedback
 	}
 	prefix := instructions + strings.Join(extra, "") + "\nGoal: " + s.task.Goal + "\nEarlier turns across windows, oldest first. Past addresses are historical. Receipts confirm only delivery: "
-	suffix := s.strategy.prompt()
-	if repeat := s.recent(read); repeat != "" {
-		suffix += "\n" + repeat
-	}
-	suffix += "\nGuide:\n" + s.task.Guide + "\nCompletion condition for DONE: " + s.task.Condition
+	suffix := "\nGuide:\n" + s.task.Guide + "\nCompletion condition for DONE: " + s.task.Condition
 	if read != "" {
 		suffix += "\nAdditional observations for this decision: " + strconv.Quote(read)
 	}
@@ -314,7 +275,6 @@ func (s *Session) renderDecisionPrompt(read string, debugDone bool, extra ...str
 	if i > 0 {
 		s.archive(s.history[:i])
 		s.history = s.history[i:]
-		s.epochStart = max(0, s.epochStart-i)
 		i, m = 0, len(s.priorInputs)
 	}
 	j := sort.Search(m, func(j int) bool { return fits(render(i, j)) })

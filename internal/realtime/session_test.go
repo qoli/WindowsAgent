@@ -294,22 +294,8 @@ func TestRejectContaminatedProof(t *testing.T) {
 	}
 }
 
-func TestRecentReadingsDoNotInheritEarlierWaits(t *testing.T) {
+func TestTaskGuideValidation(t *testing.T) {
 	s, m := fixtureSession(t)
-	s.history = []memory{
-		{Read: "old", Receipt: acknowledged}, {Read: "old", Receipt: waited},
-		{Read: "new", Receipt: acknowledged},
-	}
-	if msg := s.recent("new"); !strings.Contains(msg, "Already waited after the last input: no") {
-		t.Fatal(msg)
-	}
-	s.history = append(s.history, memory{Read: "new", Receipt: waited})
-	if msg := s.recent("new"); !strings.Contains(msg, "Already waited after the last input: yes") {
-		t.Fatal(msg)
-	}
-	if s.recent("different") != "" || s.recent("old") != "" {
-		t.Fatal("stale repeat")
-	}
 	s.task.Guide = "Open the menu."
 	if p, err := s.decisionPrompt("screen"); err != nil || !strings.Contains(p, s.task.Guide) {
 		t.Fatal(p, err)
@@ -324,7 +310,7 @@ func TestRecentReadingsDoNotInheritEarlierWaits(t *testing.T) {
 func TestDeliveredProgressSurvivesForegroundChange(t *testing.T) {
 	s, m := fixtureSession(t, "CLICK new", "100,100")
 	s.previous.Epoch = 1
-	s.history = []memory{{Read: "old", Decision: Decision{Op: Click, Target: "launch"}, Receipt: acknowledged}, {Read: "denied", Receipt: vetoed}}
+	s.history = []memory{{Decision: Decision{Op: Click, Target: "launch"}, Receipt: acknowledged}, {Receipt: vetoed}}
 	m.epoch = 3
 	if _, err := s.Next(context.Background(), allowBoundary); err != nil {
 		t.Fatal(err)
@@ -336,7 +322,7 @@ func TestDeliveredProgressSurvivesForegroundChange(t *testing.T) {
 
 func TestLongWaitKeepsActionContext(t *testing.T) {
 	s, m := fixtureSession(t)
-	s.history = []memory{{Read: "start", Decision: Decision{Op: Click, Target: "launch"}, Receipt: acknowledged}}
+	s.history = []memory{{Decision: Decision{Op: Click, Target: "launch"}, Receipt: acknowledged}}
 	for range 12 {
 		m.answers = []string{"WAIT"}
 		turn, err := s.Next(context.Background(), allowBoundary)

@@ -117,14 +117,7 @@ run only DECIDE, with no LOCATE, REFINE, BASELINE, INSPECT or PROOF.
 History includes resolved native endpoints, unsent status and receipts.
 Raw text inputs and obsolete visual tables stay out of prompt history.
 
-The decision prompt reports repetitions among the last 16 acknowledged
-inputs in the current foreground epoch. It only reports counts of two or
-more, including the latest input. It compares the latest command
-summary and target (case and whitespace ignored), and clicks with the same
-button and modifiers within eight native pixels on each axis of the latest
-click. Text comparisons use only character counts. Waits, vetoes and discarded
-proposals never count as deliveries. These are observations of commands.
-Qwen4 alone judges progress and chooses whether to change approach.
+Qwen4 assesses progress from the latest frame and command history. The runtime adds no repetition counts or proximity hints.
 
 The [local tool protocol](../../internal/realtime/tool.go),
 `windowsagent-realtime-tool-v1`, has no network listener. Its call binds a

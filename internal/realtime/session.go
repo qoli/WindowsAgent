@@ -143,8 +143,6 @@ type Session struct {
 	// A dispatch guard advances previous but has no language checkpoint.
 	lastFullFrame FrameRef
 	history       []memory
-	epochStart    int
-	strategy      strategyMemory
 	priorInputs   []string
 	invocations   map[string]bool
 	pending       *Turn
@@ -173,8 +171,6 @@ func (s *Session) pin(p *evidencereader.Sample) error {
 	}
 	if now.Epoch != prev.Epoch {
 		s.effect = nil
-		s.epochStart = len(s.history)
-		s.strategy = strategyMemory{}
 		s.lastFullFrame = FrameRef{}
 	}
 	s.previous = now
@@ -541,7 +537,7 @@ func (s *Session) archive(entries []memory) {
 func (s *Session) note(t Turn, status string) {
 	d := t.Decision
 	d.Text = ""
-	m := memory{Read: t.Reading, Decision: d, Receipt: status}
+	m := memory{Decision: d, Receipt: status}
 	if t.Sample != nil && d.Op.Pointer() {
 		location := func(pt Point) string {
 			value := fmt.Sprintf("(%d,%d)", pt.X, pt.Y)
@@ -561,7 +557,6 @@ func (s *Session) note(t Turn, status string) {
 	s.history = append(s.history, m)
 	s.feedback = ""
 	if status == acknowledged {
-		s.strategy.record(d, t.Point)
 		if s.experimentalTools && ((d.Detail && d.Op.Pointer()) || t.BeforeDrag != nil) {
 			sites := []effectSite{{role: "target", prompt: inspectPrompt(d.Target), point: t.Point}}
 			if d.Op == Move {
@@ -597,7 +592,7 @@ func (s *Session) Discard(id string) error {
 }
 
 func (s *Session) Veto(id string) error {
-	return s.block(id, vetoed+": outside authorization. Reassess or hand off.")
+	return s.block(id, vetoed+": outside authorization.")
 }
 
 func (s *Session) block(id, feedback string) error {
