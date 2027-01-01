@@ -13,6 +13,12 @@ profile, Metal-cpp 26, CMake 3.24 or newer, Ninja and Python 3.10 or newer.
 `STRATA_SRC` contains `engine/`, `terminal/data/` and `terminal/ref/`.
 The public repository contains no model, private profile or bundled engine.
 The source checks in [build.py](build.py) identify the tested M2 revision.
+For [Strata #10821](https://github.com/Niko1221/Strata/issues/10821),
+the builder stages the pinned M2 `qsa.metal` from source so `qsa_score_t`
+reads pooled keys as FP16. The worker resolves kernels beside its executable
+without inheriting `STRATA_METAL_KERNELS`. Check `qsaKernelSha256` in
+`build.json` against `metal/kernels/qsa.metal` in `SHA256SUMS`. The
+engine version alone cannot distinguish this backport from stock 0.1.89.
 
 From the repository root, choose a new private directory outside any
 checkout for `CONTROL` and a fresh scratch directory for the build.

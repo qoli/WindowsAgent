@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import build
 
@@ -61,6 +62,24 @@ class BuildTests(unittest.TestCase):
             with self.assertRaises((ValueError, FileExistsError)):
                 build.build(self.root / "src", self.root / "include", p, work, out)
             self.assertFalse(work.exists())
+
+    def test_worker_uses_verified_qsa_source(self):
+        source, bundle, output = (self.root / n for n in ("source", "bundle", "output"))
+        for root, data in ((source, b"corrected"), (bundle, b"stock")):
+            (root / build.QSA).parent.mkdir(parents=True)
+            (root / build.QSA).write_bytes(data)
+        (bundle / "licenses").mkdir()
+        self.profile["env"]["STRATA_METAL_KERNELS"] = str(bundle / "metal/kernels")
+        worker = build.worker_profile(self.profile, output / "strata")
+        self.assertNotIn("STRATA_METAL_KERNELS", worker["env"])
+        self.assertIn("STRATA_METAL_KERNELS", self.profile["env"])
+        with patch.dict(build.PINS, {build.QSA: build.digest(source / build.QSA)}):
+            build.stage_resources(source, bundle, output)
+            self.assertEqual((output / build.QSA).read_bytes(), b"corrected")
+            self.assertEqual((bundle / build.QSA).read_bytes(), b"stock")
+            (source / build.QSA).write_bytes(b"unexpected")
+            with self.assertRaisesRegex(ValueError, "QSA"):
+                build.stage_resources(source, bundle, self.root / "bad")
 
     def test_bundle(self):
         files = ("strata", "metal/m2/manifest.json", "metal/kernels/qsa.metal")
