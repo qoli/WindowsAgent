@@ -515,7 +515,7 @@ func TestIndependentObservePrompt(t *testing.T) {
 			t.Fatal(tr, err)
 		}
 		prompts := m.prompts[3*i:]
-		if prompts[0] != stabilityPrompt(s.task.Guide) || prompts[1] != want || strings.Contains(prompts[2], "Read the highlighted label.") || strings.Contains(prompts[2], "first line was already answered") || !strings.Contains(prompts[2], "Guide:\n"+s.task.Guide) || !strings.Contains(prompts[2], fmt.Sprintf("LATEST SCREEN NOW: %q", reading)) {
+		if prompts[0] != s.task.stabilityPrompt() || prompts[1] != want || strings.Contains(prompts[2], "Read the highlighted label.") || strings.Contains(prompts[2], "first line was already answered") || !strings.Contains(prompts[2], "Guide:\n"+s.task.Guide) || !strings.Contains(prompts[2], fmt.Sprintf("LATEST SCREEN NOW: %q", reading)) {
 			t.Fatal(prompts)
 		}
 		if i == 0 {
@@ -523,5 +523,43 @@ func TestIndependentObservePrompt(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+	}
+}
+
+func TestStagePromptsStayLocalAndMatchPreview(t *testing.T) {
+	const from, to = "blue tile", "white slot"
+	s, m := fixtureSession(t, "READY", "two items", "DRAG "+from+" | "+to, "100,200", "900,800")
+	s.scope = DesktopScope()
+	s.legacyInference = false
+	s.task.StabilityPrompt = "Watch tiles.\n\nIgnore banners."
+	s.task.ObservePrompt = "Read labels.\nReport color."
+	s.task.DecidePrompt = "Prefer short moves.\nPreserve sorted tiles."
+	s.task.LocatePrompt = "Check edges.\nAvoid shadows."
+	tr, err := s.Next(context.Background(), allowBoundary)
+	if err != nil || len(m.prompts) != 5 || len(tr.Budgets) != 5 {
+		t.Fatal(tr, err)
+	}
+	notes := map[Stage]string{Stability: s.task.StabilityPrompt, Observe: s.task.ObservePrompt, Decide: s.task.DecidePrompt, Locate: s.task.LocatePrompt}
+	for i, stage := range []Stage{Stability, Observe, Decide, Locate, Locate} {
+		p := DecisionPreview{Stage: stage, Reading: tr.Reading, Target: from}
+		if i == 4 {
+			p.Target = to
+		}
+		want, err := p.Prompt(s.task)
+		got := m.prompts[i]
+		if err != nil || got != want || got != tr.Budgets[i].Prompt {
+			t.Fatalf("%s preview %q runtime %q: %v", stage, want, got, err)
+		}
+		for owner, note := range notes {
+			if strings.Contains(got, note) != (stage == owner) || strings.Count(got, note) > 1 {
+				t.Fatalf("%s guidance in %s: %q", owner, stage, got)
+			}
+		}
+		if strings.Contains(got, s.task.Guide) != (stage == Stability || stage == Decide) {
+			t.Fatal(got)
+		}
+	}
+	if !strings.HasSuffix(m.prompts[0], stabilityInstructions) || !strings.Contains(m.prompts[2], s.task.Condition) || !strings.HasSuffix(m.prompts[3], locatePrompt(from)) || !strings.HasSuffix(m.prompts[4], locatePrompt(to)) || strings.Contains(m.prompts[3], to) || strings.Contains(m.prompts[4], from) {
+		t.Fatal(m.prompts)
 	}
 }

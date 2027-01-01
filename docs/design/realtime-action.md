@@ -15,7 +15,7 @@ historical experiments. They are neither dependencies nor fallback options.
 ## Responsibilities
 
 - **Astra** preserves the user's goal and scope, chooses a strategy and
-  writes a fixed Observe prompt and guide plus an independently understandable visible
+  writes fixed per-stage prompts and a guide plus an independently understandable visible
   completion condition. Follow the [authoring contract](../../.agents/skills/realtime-action-guide-authoring/SKILL.md).
   Guide authoring grants no permission to operate a live surface.
 - **The selected model** reads the unmarked screen, chooses one operation, and locates
@@ -158,13 +158,14 @@ image history.
 ## Conversation and receipts
 
 The [Go session](../../internal/realtime/session.go) has one owner, one
-immutable task with a goal, Observe prompt, guide and visible completion condition.
+immutable task with a goal, guide, visible completion condition and fixed
+per-stage prompts. Optional multiline prompts apply only to their own stage.
 
 0. **Stability** asks the model whether the screen is settled enough to use.
    One request contains four separate full-screen images in capture order.
    Internal instructions define the comparison and the two valid replies.
    The external layer is the complete, unchanged `task.guide` shared with
-   Decide. It explains which visible changes matter for this task.
+   Decide, followed by any `task.stabilityPrompt` for task-specific motion cues.
    Stability receives no execution history or pixel statistics.
    All four must be fresh after a receipt or wait. Sequence numbers must
    increase even when pixels are identical. A binding change discards
@@ -176,8 +177,8 @@ immutable task with a goal, Observe prompt, guide and visible completion conditi
    It receives no goal, guide, history or receipt. Only older tasks that omit
    this field use the first line of `task.guide`. The separate prompt stays
    private to Observe. Decide receives the resulting reading.
-2. **Decide** starts with the fixed instructions, goal, guide and completion
-   condition. Each retained turn appends a JSON line with its observation,
+2. **Decide** starts with the fixed instructions, goal, guide, optional
+   `task.decidePrompt` and completion condition. Each retained turn appends a JSON line with its observation,
    command and receipt. The text checkpoint ends at the last newline.
    Feedback, the quoted current reading and the current frame follow.
    A short question after the image repeats only the latest operation
@@ -188,7 +189,8 @@ immutable task with a goal, Observe prompt, guide and visible completion conditi
    drag endpoint stands alone. The host passes these descriptions through
    unchanged.
 3. **Locate** asks for just the center of one described target in 0–999
-   coordinates. It receives no guide, history or prior answers. A drag needs
+   coordinates. Any `task.locatePrompt` precedes each target request.
+   It receives no guide, history or prior answers. A drag needs
    two requests, source first. Keyboard and non-input commands skip this stage.
 
 History omits location answers and literal TEXT arguments. A bad location

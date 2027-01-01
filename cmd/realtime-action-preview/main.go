@@ -47,13 +47,16 @@ func run(in io.Reader, out io.Writer, stage realtime.Stage, debug, reply bool) e
 	if err = json.Unmarshal(data, &input); err != nil {
 		return err
 	}
-	// Only omission selects the legacy guide question, just as in the episode loader.
-	if input.ObservePrompt == "" {
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(data, &fields); err != nil {
-			return err
-		}
-		if _, supplied := fields["observePrompt"]; supplied {
+	// As in the episode loader, explicit null and empty prompts are invalid.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	for key, value := range map[string]string{
+		"stabilityPrompt": input.StabilityPrompt, "observePrompt": input.ObservePrompt,
+		"decidePrompt": input.DecidePrompt, "locatePrompt": input.LocatePrompt,
+	} {
+		if _, supplied := fields[key]; supplied && value == "" {
 			return realtime.ErrTask
 		}
 	}

@@ -10,7 +10,8 @@ The [Python CLI](streaming/README.md) is a separate experiment.
 ## Running an episode
 
 1. Use the [guide authoring skill](../../.agents/skills/realtime-action-guide-authoring/SKILL.md).
-   Astra writes a goal, a fixed Observe prompt, a guide and a visible completion condition.
+   Astra writes a goal, a guide, a visible completion condition and
+   [per-stage prompts](../../cmd/realtime-action/README.md#per-stage-task-prompts).
    Inspect the unmarked full frame at the same size the model receives.
 2. Go provides tools, streaming and the [inference loop](../../docs/design/realtime-action.md#required-loop-and-acceptance).
    For authorized interaction use `--enable-input` and supply only the task

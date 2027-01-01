@@ -47,3 +47,17 @@ func TestObservePromptOverride(t *testing.T) {
 		}
 	}
 }
+
+func TestLocatePreviewWithGuidanceOnly(t *testing.T) {
+	for _, value := range []string{`"Use the outline.\nIgnore shadows."`, `""`, `null`, `"  "`} {
+		var out strings.Builder
+		err := run(strings.NewReader(`{"target":"blue button","locatePrompt":`+value+`}`), &out, realtime.Locate, false, false)
+		if value == `"Use the outline.\nIgnore shadows."` {
+			if err != nil || !strings.Contains(out.String(), "Use the outline.\nIgnore shadows.") || !strings.Contains(out.String(), "Locate the center of blue button") {
+				t.Fatal(err, out.String())
+			}
+		} else if err != realtime.ErrTask || out.Len() != 0 {
+			t.Fatal(value, err, out.String())
+		}
+	}
+}

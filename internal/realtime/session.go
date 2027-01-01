@@ -466,7 +466,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		}
 	}
 	if !s.legacyInference {
-		reply, e := ask(Stability, stabilityPrompt(s.task.Guide), nil)
+		reply, e := ask(Stability, s.task.stabilityPrompt(), nil)
 		frames = qwen4.StabilityWindow{}
 		if e != nil {
 			return t, e
@@ -574,7 +574,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 				}
 			}
 			refinable = append(refinable, end)
-			coords, e := ask(Locate, locatePrompt(end.target), nil)
+			coords, e := ask(Locate, s.task.locatePrompt(end.target), nil)
 			if e != nil {
 				return t, e
 			}

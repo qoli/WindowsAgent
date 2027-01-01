@@ -56,7 +56,7 @@ func TestStabilityIsModelOwnedDespiteMotion(t *testing.T) {
 	tr, err := e.session.Next(context.Background(), allowBoundary)
 	if err != nil || tr.Op != Click || len(tr.StabilityFrames) != 4 || len(m.windows) != 1 ||
 		tr.Frame.Sequence != 4 || len(tr.Branches) != 4 || m.windows[0][3] != tr.Sample ||
-		m.windows[0][0].SHA256 == tr.Frame.Digest || m.prompts[0] != stabilityPrompt(fixtureTask.Guide) ||
+		m.windows[0][0].SHA256 == tr.Frame.Digest || m.prompts[0] != fixtureTask.stabilityPrompt() ||
 		m.prompts[1] != fixtureTask.observePrompt() {
 		t.Fatal(err, tr.StabilityFrames, m.prompts)
 	}

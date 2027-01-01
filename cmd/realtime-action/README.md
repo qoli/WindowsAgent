@@ -39,6 +39,34 @@ The minimal document needs only the task.
 {"task":{"goal":"Open the menu","observePrompt":"Is the menu open or is its button visible?","guide":"Open the menu if closed. Confirm the result.","condition":"The menu is visible."}}
 ```
 
+### Per-stage task prompts
+
+Each active stage can receive its own fixed, multiline text in the episode
+`task`. These fields are separate from inference profiles in `tools`.
+Omit unused fields. Empty, whitespace-only and null values are invalid.
+Only the named stage receives the supplied text. The runtime keeps its
+frame selection, built-in output instructions and input permissions.
+
+```json
+{
+  "task": {
+    "goal": "Move the blue tile to the matching slot.",
+    "stabilityPrompt": "Watch the tile edges during sliding. Ignore the blinking clock.",
+    "observePrompt": "Describe the blue tile and the open slot.\nInclude a landmark for each.",
+    "decidePrompt": "Check the tile and slot shapes against the image before choosing a pair.",
+    "locatePrompt": "Use the solid outline of the described object. Ignore its shadow.",
+    "guide": "Drag the blue tile into the matching empty slot. Confirm the result on a new frame.",
+    "condition": "The matching slot contains the blue tile."
+  }
+}
+```
+
+Stability sees `stabilityPrompt` after the shared guide and before its
+four-frame check. Decide sees `decidePrompt` in its fixed prefix between
+the guide and the completion condition. Locate sees `locatePrompt` before
+each individual target and its coordinate instructions. Omitting these
+three fields preserves the existing prompts.
+
 Write a standalone `task.observePrompt` for new episodes. On every READY
 turn Observe receives the pinned fourth frame and `Use ONLY this latest screenshot. `
 followed by the complete prompt, including line breaks. Ask for visible
@@ -301,9 +329,8 @@ layout is settled enough to act on. A binding change discards the window.
 
 The prompt has two layers. The internal instructions explain how to compare
 the frames and restrict the answer to `READY` or `WAIT`. The external layer
-is the same complete `task.guide` sent to Decide, with line breaks intact.
-Describe any task-specific signs of a usable screen or a transition in
-that guide. Stability uses those details to assess motion. It leaves the
+includes the same complete `task.guide` sent to Decide, with line breaks intact.
+Use `task.stabilityPrompt` for additional cues about motion and transitions. Stability uses those details to assess motion. It leaves the
 reading question and action selection to later stages. It receives no
 execution history, receipts or pixel measurements.
 
@@ -376,7 +403,7 @@ The full native image must match even inside a decorative motion region.
 Decide describes each target in a short phrase using the exact
 label or object name, color, rough screen position and relation to a nearby
 landmark when visible. Each drag endpoint needs its own description.
-Locate receives only the same image and one description. The model returns
+Locate receives the same image, one description and any `task.locatePrompt`. The model returns
 `X,Y` from 0 to 999 inclusive, left to right and top to bottom. If the model
 adds an explanation, Locate accepts a single coordinate pair at the end
 of the final paragraph, including parenthesized or Markdown-formatted
@@ -624,13 +651,13 @@ jq -c 'select(.event=="turn") | .data.turn | .id as $id | .tokenBudgets[]? | sel
 
 ## Offline DONE diagnostics
 
-Render the first turn from a task JSON containing `goal`, `observePrompt`, `guide` and
-`condition`. The Stability preview prints the internal instructions and
+Render the first turn from the episode’s inner `task` object, including
+all supplied stage prompts. The Stability preview prints the internal instructions and
 shared guide together. The Go stream sends that prompt with four images.
 For subsequent single-image requests, use only
 the newest image. Add the Observe answer as `reading` for Decide. To
-preview a pointer location, provide just the selected description as
-`target`. For a drag, repeat for the destination.
+preview a pointer location, add the selected description as `target`.
+The short form with just `target` and optional `locatePrompt` also works. For a drag, repeat for the destination.
 
 ```sh
 go run ./cmd/realtime-action-preview --stage stability < "$TASK_JSON"

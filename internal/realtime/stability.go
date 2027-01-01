@@ -15,8 +15,12 @@ const stabilityInstructions = "Are the main objects in the same positions in the
 
 // Preserve the full guide shared with Decide. End with this stage's own
 // question so the model answers the stability check instead of picking an action.
-func stabilityPrompt(guide string) string {
-	return "Shared guide (context for stability only):\n" + guide + "\n\nStability check:\n" + stabilityInstructions
+func (t Task) stabilityPrompt() string {
+	prompt := "Shared guide (context for stability only):\n" + t.Guide
+	if t.StabilityPrompt != "" {
+		prompt += "\n\nStability guidance:\n" + t.StabilityPrompt
+	}
+	return prompt + "\n\nStability check:\n" + stabilityInstructions
 }
 
 // Collect the earlier frames in sequence order. Begin supplies a newer

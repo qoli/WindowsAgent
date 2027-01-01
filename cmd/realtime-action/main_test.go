@@ -158,3 +158,19 @@ func TestGuideDoesNotGrantOrRestrictTools(t *testing.T) {
 		t.Fatal(ro, err)
 	}
 }
+
+func TestStagePromptFields(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "episode.json")
+	for _, key := range []string{"stabilityPrompt", "observePrompt", "decidePrompt", "locatePrompt"} {
+		for _, value := range []string{`"first\n\nsecond"`, `""`, `" \n "`, `null`, `false`, `"x\u0000"`} {
+			doc := strings.Replace(watchEpisode, `"guide":`, `"`+key+`":`+value+`,"guide":`, 1)
+			if err := os.WriteFile(path, []byte(doc), 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := load(path, false)
+			if (err == nil) != (value == `"first\n\nsecond"`) {
+				t.Fatalf("%s=%s: %v", key, value, err)
+			}
+		}
+	}
+}

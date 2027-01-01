@@ -16,14 +16,17 @@ func (p DecisionPreview) Prompt(task Task) (string, error) {
 		if target == "" || strings.ContainsAny(target, "\r\n\x00|") || coordinateTarget.MatchString(target) {
 			return "", ErrPoint
 		}
-		return locatePrompt(target), nil
+		if err := validateText(task.LocatePrompt); err != nil {
+			return "", err
+		}
+		return task.locatePrompt(target), nil
 	}
 	if err := task.validate(); err != nil {
 		return "", err
 	}
 	switch p.Stage {
 	case Stability:
-		return stabilityPrompt(task.Guide), nil
+		return task.stabilityPrompt(), nil
 	case Observe:
 		return task.observePrompt(), nil
 	case "", Decide:

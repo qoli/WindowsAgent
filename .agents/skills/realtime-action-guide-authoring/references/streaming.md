@@ -12,15 +12,17 @@
 
 ## 保留段落與換行
 
-新寫的 `task.guide` 採用[段落式範本](worksheet.md#送審格式)。[Go 執行器](../../../../internal/realtime/decision.go)將指南全文交給每次決策。新任務另填非空的 `task.observePrompt`。JSON 解碼後保留兩欄各自的標題、換行和段落。只有省略該欄的舊任務會沿用 `task.guide` 首行。可將任務文件的 `task` 物件交給 `go run ./cmd/realtime-action-preview --stage observe` 核對完整提示。
+新寫的 `task.guide` 採用[段落式範本](worksheet.md#送審格式)。[Go 執行器](../../../../internal/realtime/decision.go)將指南全文交給每次決策。新任務另填非空的 `task.observePrompt`。JSON 解碼後保留兩欄各自的標題、換行和段落。只有省略該欄的舊任務會沿用 `task.guide` 首行。可另填 `task.stabilityPrompt`、`task.decidePrompt`、`task.locatePrompt`。這些欄位放在任務文件內，推理設定檔的 `tools` 只管理模型與推理參數。
+
+用 `go run ./cmd/realtime-action-preview --stage <階段>` 從標準輸入讀取任務的 `task` 物件，分別預覽 `stability`、`observe`、`decide`、`locate`。預覽 Decide 時在同一物件加上 `reading`，預覽 Locate 加上 `target`，拖曳兩端分開測試。
 
 若開局即 `HANDOFF`，先對照已展示原文、任務文件解碼後的 `task.observePrompt`、`task.guide` 與實際讀屏和決策提示，核對標題、空行與當前畫面的處理段落。再查首輪畫面、模型命令和交回原因，區分排版、辨識與決策問題。
 
 ## 每輪只輸出一條命令
 
-每輪先由 `Stability` 按時間順序看四張未標記全圖。內部提示詞規定比較方式和輸出格式，外部共用 `task.guide` 全文。`WAIT` 立即結束這輪，下一輪重新取四幀。`READY` 後各步只共用第四幀。
+每輪先由 `Stability` 按時間順序看四張未標記全圖。內部提示詞規定比較方式和輸出格式，外部提供共用 `task.guide` 全文及選填的 `task.stabilityPrompt`。`WAIT` 立即結束這輪，下一輪重新取四幀。`READY` 後各步只共用第四幀。
 
-`Observe` 依獨立讀屏提示詞全文和第四幀作答，`Decide` 根據本輪讀值、完整指南、目標、完成條件和歷史選一個命令。需要座標時，`Locate` 只看全圖與單一目標描述。鍵盤、等待、完成和交回都跳過定位。詳見[命令格式](../../../../cmd/realtime-action/README.md#pointer-targets)和[鍵盤與混合輸入](keyboard.md)。
+`Observe` 依獨立讀屏提示詞全文和第四幀作答，`Decide` 根據本輪讀值、完整指南、選填的 `task.decidePrompt`、目標、完成條件和歷史選一個命令。需要座標時，`Locate` 只看全圖、單一目標描述與選填的 `task.locatePrompt`。鍵盤、等待、完成和交回都跳過定位。詳見[命令格式](../../../../cmd/realtime-action/README.md#pointer-targets)和[鍵盤與混合輸入](keyboard.md)。
 
 - 在決策中用文字描述滑鼠目標。例如 `MOVE 左側藍色按鈕` 只移動游標。`CLICK` 和 `RIGHT` 可帶有序修飾鍵。定位請求回傳全圖 0–999 正規化座標，無效時不派發。
 - `DRAG <來源描述> | <落點描述>` 各定位一次，再用一個動作完成左鍵按下、移動和放開。若限定區域，兩端都須在內。即使兩點重合也會執行手勢，須用新幀確認來源和落點。

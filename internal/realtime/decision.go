@@ -27,10 +27,13 @@ var (
 )
 
 type Task struct {
-	Goal          string `json:"goal"`
-	ObservePrompt string `json:"observePrompt,omitempty"`
-	Guide         string `json:"guide"`
-	Condition     string `json:"condition"`
+	Goal            string `json:"goal"`
+	StabilityPrompt string `json:"stabilityPrompt,omitempty"`
+	ObservePrompt   string `json:"observePrompt,omitempty"`
+	DecidePrompt    string `json:"decidePrompt,omitempty"`
+	LocatePrompt    string `json:"locatePrompt,omitempty"`
+	Guide           string `json:"guide"`
+	Condition       string `json:"condition"`
 }
 
 type Operation string
@@ -243,11 +246,18 @@ func normalizedBounds(r Rect, w, h int) string {
 }
 
 func (t Task) validate() error {
-	fields := []string{t.Guide, t.Goal, t.Condition}
-	if t.ObservePrompt != "" {
-		fields = append(fields, t.ObservePrompt)
+	if t.Guide == "" || t.Goal == "" || t.Condition == "" {
+		return ErrTask
 	}
+	return validateText(t.Guide, t.Goal, t.Condition, t.StabilityPrompt, t.ObservePrompt, t.DecidePrompt, t.LocatePrompt)
+}
+
+// Optional prompt fields are empty only when omitted by the episode loader.
+func validateText(fields ...string) error {
 	for _, s := range fields {
+		if s == "" {
+			continue
+		}
 		if strings.TrimSpace(s) == "" || !utf8.ValidString(s) || strings.ContainsRune(s, 0) {
 			return ErrTask
 		}
@@ -281,8 +291,9 @@ func (s *Session) decisionPrompt(read string, extra ...string) (string, error) {
 	return s.renderDecisionPrompt(read, false, extra...)
 }
 
-const pointerTargetPolicy = "\nLocate sees only the screenshot and one target description at a time." +
-	" Describe each pointer target in a short, self-contained phrase. Keep its exact label or object name." +
+const pointerTargetPolicy = "\nLocate sees only the screenshot and one target description at a time." + targetDescriptionPolicy
+
+const targetDescriptionPolicy = " Describe each pointer target in a short, self-contained phrase. Keep its exact label or object name." +
 	" Include its color, rough screen position and relation to a nearby landmark when visible. No coordinates."
 
 func (s *Session) renderDecisionPrompt(read string, debugDone bool, extra ...string) (string, error) {
@@ -302,7 +313,11 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool, extra ...stri
 		instructions += "\nYour latest progress (unverified, check against screen): " + string(note)
 	}
 	if scope.hasPointer() {
-		instructions += pointerTargetPolicy
+		if s.task.LocatePrompt == "" {
+			instructions += pointerTargetPolicy
+		} else {
+			instructions += "\nLocate receives one target description at a time with the screenshot and location guidance." + targetDescriptionPolicy
+		}
 	}
 	if r := scope.Region; r != nil {
 		instructions += normalizedBounds(*r, s.frameWidth, s.frameHeight)
@@ -312,7 +327,11 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool, extra ...stri
 	if read != "" && s.task.ObservePrompt == "" && strings.Contains(s.task.Guide, "\n") {
 		guideHeading = "\nGuide (the first line was already answered in LATEST SCREEN NOW, reply with one command):\n"
 	}
-	prefix += guideHeading + s.task.Guide + "\nCompletion condition for DONE: " + s.task.Condition
+	prefix += guideHeading + s.task.Guide
+	if s.task.DecidePrompt != "" {
+		prefix += "\nDecision guidance:\n" + s.task.DecidePrompt
+	}
+	prefix += "\nCompletion condition for DONE: " + s.task.Condition
 	current := ""
 	if s.feedback != "" {
 		current = "Last attempt: " + s.feedback + "\n"
@@ -376,6 +395,13 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool, extra ...stri
 	}
 	s.priorInputs = s.priorInputs[j:]
 	return p, nil
+}
+
+func (t Task) locatePrompt(target string) string {
+	if t.LocatePrompt == "" {
+		return locatePrompt(target)
+	}
+	return "Location guidance:\n" + t.LocatePrompt + "\n\n" + locatePrompt(target)
 }
 
 func locatePrompt(target string) string {
