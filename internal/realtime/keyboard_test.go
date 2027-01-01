@@ -33,6 +33,7 @@ func TestKeyboardGrammar(t *testing.T) {
 		{"CHORD Key_LeftControl Key_A", Chord, KeyInput{Keys: "Key_LeftControl Key_A", HoldMS: 60}},
 		{"HOLD 1 Key_W", Hold, KeyInput{Keys: "Key_W", HoldMS: 1}},
 		{"HOLD 30000 Key_LeftShift Key_W", Hold, KeyInput{Keys: "Key_LeftShift Key_W", HoldMS: 30000}},
+		{`TEXT "\t\n\u2028"`, Text, KeyInput{Text: "\t\n\u2028", Characters: 3}},
 		{`TEXT " 你\"好 "`, Text, KeyInput{Text: ` 你"好 `, Characters: 5}},
 		{`TEXT "\ud83d\ude00\\uD800"`, Text, KeyInput{Text: `😀\uD800`, Characters: 7}},
 		{`TEXT "` + strings.Repeat("a", 256) + `"`, Text, KeyInput{Text: strings.Repeat("a", 256), Characters: 256}},
@@ -46,8 +47,8 @@ func TestKeyboardGrammar(t *testing.T) {
 		"PRESS A", "PRESS key_i", "PRESS Key_I Key_A", "PRESS Key_F01", "PRESS Key_I\nWAIT", "PRESS Key_I|DONE",
 		"CHORD Key_A", "CHORD Key_Enter Key_NumpadEnter", "CHORD Key_A Key_A", "CHORD Key_A Key_B Key_C Key_D Key_E Key_F Key_G Key_H Key_I",
 		"HOLD Key_W", "HOLD +5 Key_W", "HOLD 005 Key_W", "HOLD 1.1 Key_W", "HOLD 0 Key_W", "HOLD 30001 Key_W", "HOLD 4294967297 Key_W", "HOLD 20 Key_X Key_Unknown",
-		"KEYDOWN Key_A", "KEYUP Key_A", "TYPE abc", "TEXT abc", `TEXT ""`, `TEXT null`, `TEXT "\t"`, `TEXT "hi\n"`,
-		`TEXT "\u2028"`, `TEXT "\u0000"`, `TEXT "\ud800"`, `TEXT "\udc00"`, `TEXT "\ud800z\udc00"`, `TEXT "x" "y"`,
+		"KEYDOWN Key_A", "KEYUP Key_A", "TYPE abc", "TEXT abc", `TEXT ""`, `TEXT null`,
+		`TEXT "\u0000"`, `TEXT "\ud800"`, `TEXT "\udc00"`, `TEXT "\ud800z\udc00"`, `TEXT "x" "y"`,
 		`TEXT "x" DONE`, `TEXT "` + strings.Repeat("a", 257) + `"`, "TEXT \"\xff\"",
 	} {
 		if _, err := parseDecision(bad); err != ErrOutput {

@@ -169,7 +169,7 @@ are independent examples for that scope.
 | `PRESS Key_Backspace` | Tap one named key for 60 ms |
 | `CHORD Key_LeftShift Key_A` | Press the exact ordered combination for 60 ms, release in reverse |
 | `HOLD 500 Key_W` | Hold the specified keys for the requested integer milliseconds |
-| `TEXT "Hello 世界"` | Type one JSON-quoted string as Unicode |
+| `TEXT "Hello 世界"` | Type 1–256 Unicode characters as a JSON string, including escaped tabs and line breaks, excluding NUL |
 | `WAIT`, `DONE`, `HANDOFF` | Take a new observation, claim completion, or hand off |
 
 - Qwen4 receives the actual command history and receipts without repetition or proximity hints.

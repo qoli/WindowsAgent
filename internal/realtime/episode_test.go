@@ -572,3 +572,18 @@ func TestFeedbackReportsFactsOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestPromptMatchesToolsWithoutStrategy(t *testing.T) {
+	for _, scope := range []Scope{{}, DesktopScope()} {
+		s := Session{task: fixtureTask, scope: scope}
+		prompt, err := s.decisionPrompt("")
+		if err != nil || !strings.HasSuffix(prompt, fixtureTask.Condition) || strings.Contains(prompt, "tooltip") {
+			t.Fatal(prompt, err)
+		}
+		for _, term := range []string{"CLICK AT", "0-999", "1-30000 ms", "256 Unicode", "CHORD keys (2-8)"} {
+			if strings.Contains(prompt, term) != scope.Desktop {
+				t.Fatal(term, prompt)
+			}
+		}
+	}
+}
