@@ -91,7 +91,7 @@ func TestNativeDrift(t *testing.T) {
 	b.Pixels = make([]byte, len(a.Pixels))
 	b.SHA256 = strings.Repeat("b", 64)
 	motion := &Rect{0, 0, 90, 90}
-	point := &Point{500, 250}
+
 	paint := func(s *evidencereader.Sample, x, y, w, h int, d byte) {
 		for j := y; j < y+h; j++ {
 			for i := x; i < x+w; i++ {
@@ -100,7 +100,7 @@ func TestNativeDrift(t *testing.T) {
 		}
 	}
 	paint(b, 15, 15, 3, 3, 61)
-	if !sceneDiagnostics(a, b, nil).Tile || sceneDiagnostics(a, b, motion).Tile || targetChanged(a, b, *point) {
+	if !sceneDiagnostics(a, b, nil).Tile || sceneDiagnostics(a, b, motion).Tile {
 		t.Fatal("glyph spanning four tile corners or motion exemption")
 	}
 	paint(b, 200, 200, 1, 1, 1)
@@ -108,23 +108,8 @@ func TestNativeDrift(t *testing.T) {
 		t.Fatal("exempted motion outside declared rectangle")
 	}
 	clear(b.Pixels)
-	// At the screen edge the denominator must use the clipped 36x18 box.
-	paint(b, 0, 0, 6, 4, 19)
-	if targetChanged(a, b, Point{}) {
-		t.Fatal("24 pixels below clipped threshold")
-	}
-	paint(b, 6, 0, 1, 1, 19)
-	if !targetChanged(a, b, Point{}) {
-		t.Fatal("25 pixels above clipped threshold")
-	}
-	clear(b.Pixels)
-	paint(b, 483, 249, 20, 6, 19)
-	if !targetChanged(a, b, *point) || sceneDiagnostics(a, b, nil).Global {
-		t.Fatal("target-local threshold")
-	}
-	clear(b.Pixels)
 	paint(b, 10, 10, 80, 80, 20)
-	if !sceneDiagnostics(a, b, motion).Global || targetChanged(a, b, *point) {
+	if !sceneDiagnostics(a, b, motion).Global {
 		t.Fatal("global change exempted")
 	}
 	clear(b.Pixels)

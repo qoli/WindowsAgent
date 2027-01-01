@@ -160,7 +160,7 @@ func TestModifiedClickBudgetAndDrift(t *testing.T) {
 		{"repeat-even-after-wait", []string{"CLICK Key_LeftWin AT 500,500", "WAIT", "CLICK Key_LeftWin AT 500,500", "HANDOFF"}, nil, 2, 0, 0},
 		{"ungranted", []string{"CLICK Key_LeftWin+Key_LeftShift AT 500,500", "RIGHT Key_LeftShift+Key_LeftWin AT 500,500", "HANDOFF"}, nil, 0, 2, 0},
 		{"plain-and-region", []string{"CLICK AT 500,500", "CLICK Key_LeftWin AT 0,0", "HANDOFF"}, nil, 0, 2, 0},
-		{"animation", []string{"CLICK Key_LeftWin AT 500,500", "HANDOFF"}, nil, 0, 0, 1},
+		{"animation", []string{"CLICK Key_LeftWin AT 500,500", "HANDOFF"}, nil, 1, 0, 0},
 		{"last", []string{"CLICK Key_LeftWin AT 500,500"}, nil, 1, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

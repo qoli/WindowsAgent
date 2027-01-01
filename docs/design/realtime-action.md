@@ -48,8 +48,8 @@ Test the production episode path with these independent oracles:
 |---|---|
 | Replace A by B during prefill in the same foreground | Cancel A before natural completion, drain, answer B, zero writes from A |
 | Same pixels at a higher sequence, or unrelated motion | Make progress and use the newest published image for the next request |
-| Change evidence after a decision and before dispatch | No stale tool results or old input, replan on the new state |
-| Loading completes while handing off | Reconsider on the changed screen |
+| Change pixels after a decision without changing foreground or display | Preserve the command and observe the effect on the next frame |
+| Loading completes while handing off | Honor HANDOFF and let Astra check the fresh screen |
 | Return a disabled command | Discard the answer without extra tool inference or input, then decide on the latest full frame |
 | Wrong placement, delay or missing effect | Model sees the delivered endpoints and new screen, can correct, wait or hand off |
 | Change foreground A to B to A, STOP, uncertain write | Revoke stale work, respect cancellation, never replay uncertain input |
@@ -168,8 +168,7 @@ returns. The next turn retains the task and receipt history.
 The [pixel comparison](../../internal/realtime/drift.go) is a heuristic.
 A pointer-only region and queried areas focus cancellation on relevant
 pixels. Unscoped calls use scene and tile drift, with a declared motion
-region for unrelated animation. A changed target or drag endpoint before
-a write returns control to the model. Handoff requires a fresh comparison.
+region for unrelated animation. After inference, dispatch and handoff check the fresh binding without using pixel drift to override the decision.
 A stable region cannot establish identity or keyboard focus.
 
 The [Windows adapter](../../internal/realtime/windows.go) binds direct

@@ -206,7 +206,7 @@ func TestEpisodeBudgetsVetoAndReplan(t *testing.T) {
 				f.answers = []string{"CLICK target", "DONE"}
 			case "superseded":
 				calls = 0
-				f.guardChange = true
+				f.revoke = true
 				f.answers = []string{"CLICK target", "500,500", "HANDOFF"}
 			case "preflight":
 				h.failure = ErrCursor
@@ -421,10 +421,23 @@ func TestAdjacentDifferentControls(t *testing.T) {
 	}
 }
 
-func TestTargetChangeReturnsControlBeforeWrite(t *testing.T) {
-	e, f, h := episodeFixture(t, "CLICK first", "500,500", "HANDOFF")
-	f.guardChange = true
-	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.Discarded != 1 {
+func TestPostDecisionPixelsDoNotOverrideModel(t *testing.T) {
+	for _, cmd := range []string{"CLICK AT 500,500", "DRAG AT 100,100 | AT 500,500", "DRAG AT 500,500 | AT 100,100", "MOVE AT 500,500", "PRESS Key_9"} {
+		t.Run(cmd, func(t *testing.T) {
+			e, f, h := liveEpisodeFixture(t, cmd, "HANDOFF")
+			e.config.Scope = DesktopScope()
+			f.guardChange = true
+			if err := e.run(context.Background()); err != nil || h.calls != 1 || e.result.Discarded != 0 || e.result.Receipts != 1 || e.result.End != "handoff" {
+				t.Fatal(err, e.result)
+			}
+		})
+	}
+}
+
+func TestRevokedForegroundStillCancelsDispatch(t *testing.T) {
+	e, f, h := liveEpisodeFixture(t, "CLICK AT 500,500", "HANDOFF")
+	f.revoke = true
+	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.Discarded != 1 || e.result.End != "handoff" {
 		t.Fatal(err, e.result)
 	}
 }
@@ -512,10 +525,10 @@ func TestLiveUsesRemainingContext(t *testing.T) {
 	}
 }
 
-func TestHandoffReconsidersChangedScreen(t *testing.T) {
-	e, f, h := episodeFixture(t, "HANDOFF", "DONE")
+func TestHandoffSurvivesPixelChanges(t *testing.T) {
+	e, f, h := liveEpisodeFixture(t, "HANDOFF")
 	f.guardChange = true
-	if err := e.run(context.Background()); err != nil || e.result.Discarded != 1 || e.result.End != "model_done" || h.calls != 0 {
+	if err := e.run(context.Background()); err != nil || e.result.Discarded != 0 || e.result.End != "handoff" || h.calls != 0 {
 		t.Fatal(err, e.result)
 	}
 }

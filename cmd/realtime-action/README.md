@@ -221,7 +221,7 @@ are independent examples for that scope.
 - Both pointer and keyboard operations use one fresh pre-dispatch frame.
   Direct inputs use the foreground identity and need no Rule catalog.
   A held mouse button blocks that proposal and returns control to the model.
-  Changed targets invalidate pending writes. A new frame can interrupt
+  Pixel changes alone cannot veto a completed decision. A new frame can interrupt
   obsolete inference without ending the session. The watcher checks scoped
   pointer regions and queried areas, otherwise it uses scene and tile changes.
   `motionRegion` can identify unrelated background animation for this check.

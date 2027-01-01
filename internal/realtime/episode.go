@@ -187,18 +187,7 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 			}
 			latest = current
 		}
-		basis := e.session.basis(&t, nil)
-		if t.Op.Pointer() && (targetChanged(basis.source, latest, t.Point) || t.Op == Drag && targetChanged(basis.source, latest, t.To)) {
-			if err := e.log.Record("target.changed", map[string]any{"proposal": t.ID, "frame": reference(latest.Header)}); err != nil {
-				return err
-			}
-			return ErrSuperseded
-		}
-		if t.Op.Keyboard() || t.Grid != nil {
-			if err := basis.check(latest); err != nil {
-				return err
-			}
-		}
+		// A completed decision belongs to Qwen4. Pixel drift is diagnostic only.
 		if err := e.log.Record("input.sending", map[string]any{"callId": c.ID, "frame": reference(latest.Header)}); err != nil {
 			return err
 		}
@@ -287,9 +276,7 @@ func (e *episode) run(ctx context.Context) error {
 				var latest *evidencereader.Sample
 				latest, err = e.stream.Refresh(ctx, t.Frame.Sequence)
 				if err == nil {
-					if err = compareBinding(t.Sample, latest); err == nil {
-						err = e.session.basis(&t, nil).check(latest)
-					}
+					err = compareBinding(t.Sample, latest)
 					if logErr := e.log.Record("handoff.check", map[string]any{"proposal": t.ID, "frame": reference(latest.Header), "current": err == nil}); logErr != nil {
 						return logErr
 					}
