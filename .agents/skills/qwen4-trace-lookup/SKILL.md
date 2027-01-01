@@ -1,6 +1,6 @@
 ---
 name: qwen4-trace-lookup
-description: 依 Qwen4 Inspector 複製的任務或步驟 ID 反查 Journal、Raw、回應與回執。適用 jr_、arc-、evr_ 等執行紀錄。
+description: 依 Qwen4 Inspector 的 jr_、arc-、evr_ ID 反查日誌。
 ---
 
 # Qwen4 Trace Lookup
