@@ -31,9 +31,9 @@
 
 每輪先由 `Stability` 按時間順序看四張未標記全圖。內部提示詞規定比較方式和輸出格式，外部提供共用 `task.guide` 全文及選填的 `task.stabilityPrompt`。`WAIT` 立即結束這輪，下一輪重新取四幀。`READY` 後各步只共用第四幀。
 
-`Observe` 依獨立讀屏提示詞全文和第四幀作答，`Decide` 根據本輪讀值、完整指南、選填的 `task.decidePrompt`、目標、完成條件和歷史選一個命令。需要座標時，`Locate` 只看全圖、單一目標描述與選填的 `task.locatePrompt`。鍵盤、等待、完成和交回都跳過定位。詳見[命令格式](../../../../cmd/realtime-action/README.md#pointer-targets)和[鍵盤與混合輸入](keyboard.md)。
+`Observe` 依目標、獨立提示詞全文和第四幀提出行動意圖，`Decide` 核對建議後，依畫面、完整指南、選填的 `task.decidePrompt`、目標、完成條件和歷史選一個命令。需要座標時，`Locate` 依 Decide 選擇的工具分別定位各端點，只有 `locate-vlm` 使用 `task.locatePrompt`。鍵盤、等待、完成和交回都跳過定位。詳見[命令格式](../../../../cmd/realtime-action/README.md#pointer-targets)和[鍵盤與混合輸入](keyboard.md)。
 
-- 在決策中用文字描述滑鼠目標。例如 `MOVE 左側藍色按鈕` 只移動游標。`CLICK` 和 `RIGHT` 可帶有序修飾鍵。定位請求回傳全圖 0–999 正規化座標，無效時不派發。
+- 預設由 Decide 為每個滑鼠目標選擇 `locate-text` 或 `locate-object`。例如 `MOVE {"tool":"locate-object","object":"blue button","relation":"LEFT@1"}` 只移動游標。`CLICK` 和 `RIGHT` 可帶有序修飾鍵。定位請求回傳全圖 0–999 正規化座標，無效時不派發。
 - `DRAG <來源描述> | <落點描述>` 各定位一次，再用一個動作完成左鍵按下、移動和放開。若限定區域，兩端都須在內。即使兩點重合也會執行手勢，須用新幀確認來源和落點。
 - `PRESS Key_Backspace` 短按退格鍵。`CHORD Key_LeftShift Key_A` 依序按下左 Shift 和 A，再反序放開。`HOLD 500 Key_W` 按住 W 500 毫秒後放開。
 - `TEXT "Hello"` 直接輸入 Unicode 文字。用單行 JSON 字串，換行和定位字元寫成 `\n` 和 `\t`。允許 1–256 個 Unicode 純量值，禁止 NUL。不可輸入祕密。命令紀錄只保留字數，指南和截圖仍可能包含原文。

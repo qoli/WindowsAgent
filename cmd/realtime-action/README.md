@@ -37,7 +37,7 @@ can provide frames and pointer input over a Unix socket independently of Windows
 The minimal document needs only the task.
 
 ```json
-{"task":{"goal":"Open the menu","observePrompt":"Is the menu open or is its button visible?","guide":"Open the menu if closed. Confirm the result.","condition":"The menu is visible."}}
+{"task":{"goal":"Open the menu","observePrompt":"Suggest how to open the menu, or identify evidence that it is open.","guide":"Open the menu if closed. Confirm the result.","condition":"The menu is visible."}}
 ```
 
 ### Per-stage task prompts
@@ -53,7 +53,7 @@ frame selection, built-in output instructions and input permissions.
   "task": {
     "goal": "Move the blue tile to the matching slot.",
     "stabilityPrompt": "Watch the tile edges during sliding. Ignore the blinking clock.",
-    "observePrompt": "Describe the blue tile and the open slot.\nInclude a landmark for each.",
+    "observePrompt": "Suggest a move from the blue tile to an open slot.\nInclude a landmark for each.",
     "decidePrompt": "Check the tile and slot shapes against the image before choosing a pair.",
     "locatePrompt": "Use the solid outline of the described object. Ignore its shadow.",
     "guide": "Drag the blue tile into the matching empty slot. Confirm the result on a new frame.",
@@ -69,10 +69,13 @@ each individual target and its coordinate instructions. Omitting these
 three fields preserves the existing prompts.
 
 Write a standalone `task.observePrompt` for new episodes. On every READY
-turn Observe receives the pinned fourth frame and `Use ONLY this latest screenshot. `
-followed by the complete prompt, including line breaks. Ask for visible
-evidence with labels and relative positions that make the answer useful
-without the question. A supplied prompt cannot be empty, blank or null.
+turn Observe receives the pinned fourth frame, the goal and the complete
+multiline guidance. Describe how to discover a useful action and distinguish
+visible targets by label, appearance and relative position. For read-only
+tasks request the relevant visible evidence. Observe has no guide, completion
+condition, history or receipt. Decide checks the quoted suggestion under
+`CURRENT ACTION INTENT` and may revise or reject it.
+A supplied prompt cannot be empty, blank or null.
 Omitting it preserves older episodes that use the trimmed first line of
 `task.guide` as their visual question.
 

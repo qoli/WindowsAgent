@@ -443,14 +443,12 @@ function guide() {
   if (episode.incomplete) return card("Journal", "未寫入 manifest，沒有指南快照。");
   const m = episode.manifest,
     c = m.configuration,
-    t = c.task,
-    [read, ...instructions] = t.guide.split("\n");
-  const full = (x) => [x.goal, x.guide, x.condition].join("\n");
-  return `<div class="grid"><div class="stack">${card("Goal · 任務目標", t.goal)}${card("Read · 讀屏問題", read)}${card("Guide · 決策指南", instructions.join("\n"))}${card("Proof · 終驗條件", t.condition)}</div>
+    t = c.task;
+  return `<div class="grid"><div class="stack">${card("Goal · 任務目標", t.goal)}${card(t.observePrompt ? "Observe · 專用提示詞" : "Read · 舊版讀屏問題", observationGuidance(t))}${card("Guide · 決策指南", t.guide)}${card("Proof · 終驗條件", t.condition)}</div>
  <div class="stack">${card("Snapshot · " + (episode.verified ? "指南雜湊相符" : "⚠ 指南雜湊未通過驗證"), [m.start, m.episodePath || "未記錄來源路徑", m.guideSha256].join("\n"))}
  ${episode.journal?.taskId ? details("Journal · 第 " + episode.journal.episodeIndex + " 輪 · HANDOFF " + episode.journal.handoffRound, json(episode.journal)) : ""}
  ${card("Limits · 預算", json(c.limits))}${details("Scope · 權限", json(c.scope), true)}${details("Runtime", json(m.runtime))}${m.tools ? details("Tools · 各步驟設定", json(m.tools)) : ""}</div></div>
- ${catalog.length > 1 ? `<article class="timeline"><label class="compare">比較指南<select id="compare">${catalog.map((x, i) => (i === index ? "" : `<option value="${i}" ${i === compare ? "selected" : ""}>${esc(episodeLabel(x))}</option>`)).join("")}</select> → 目前版本</label><pre>${diff(full(catalog[compare].manifest.configuration.task), full(t))}</pre></article>` : ""}`;
+ ${catalog.length > 1 ? `<article class="timeline"><label class="compare">比較指南<select id="compare">${catalog.map((x, i) => (i === index ? "" : `<option value="${i}" ${i === compare ? "selected" : ""}>${esc(episodeLabel(x))}</option>`)).join("")}</select> → 目前版本</label><pre>${diff(guideComparison(catalog[compare].manifest.configuration.task), guideComparison(t))}</pre></article>` : ""}`;
 }
 function timingReport() {
   const actions = actionTimings(events);
@@ -726,7 +724,7 @@ function showInput(turn, i) {
     box.scrollTop = 0;
     for (const [selector, marker] of [
       ["#input-history", "Earlier turns across windows"],
-      ["#input-current", "LATEST SCREEN NOW:"],
+      ["#input-current", text.includes("CURRENT ACTION INTENT:") ? "CURRENT ACTION INTENT:" : "LATEST SCREEN NOW:"],
     ]) {
       const button = $(selector);
       const at = text.lastIndexOf(marker);

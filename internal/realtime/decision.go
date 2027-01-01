@@ -244,13 +244,17 @@ type memory struct {
 }
 
 func (t Task) observePrompt() string {
-	const prefix = "Use ONLY this latest screenshot. "
 	if t.ObservePrompt != "" {
-		return prefix + t.ObservePrompt
+		return `Suggest what can advance the goal now, using only the current screenshot as visual evidence.
+Keep it brief. Identify visible targets by exact labels, appearance and relative position when useful.
+Mention alternatives if helpful. If no action is needed or apparent, describe the visible state or blocker.
+Do not output commands, tool calls or coordinates.
+
+Goal: ` + t.Goal + "\nObservation guidance:\n" + t.ObservePrompt
 	}
 	// Older episodes embedded the visual question in the guide's first line.
 	question, _, _ := strings.Cut(t.Guide, "\n")
-	return prefix + strings.TrimSpace(question)
+	return "Use ONLY this latest screenshot. " + strings.TrimSpace(question)
 }
 
 func (s *Session) decisionPrompt(read string) (string, error) {
@@ -301,7 +305,12 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool) (qwen4.Decisi
 		current = "Last attempt: " + s.feedback + "\n"
 	}
 	if read != "" {
-		current += "LATEST SCREEN NOW: " + strconv.Quote(read)
+		if s.task.ObservePrompt != "" {
+			current += "CURRENT ACTION INTENT: " + strconv.Quote(read) +
+				"\nVerify this suggestion against the screenshot, guide and history. You may correct or reject it."
+		} else {
+			current += "LATEST SCREEN NOW: " + strconv.Quote(read)
+		}
 	}
 	// When the stream reports a capacity limit, trim the oldest context
 	// first. Preserve the guide and latest reading.

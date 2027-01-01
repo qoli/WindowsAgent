@@ -159,12 +159,20 @@ function inferencePanels(t, i, episodeIndex) {
  </div>`;
 }
 
+function observationGuidance(task) {
+  return task.observePrompt ?? task.guide.split("\n", 1)[0].trim();
+}
+
+function guideComparison(task) {
+  return [task.goal, task.observePrompt ?? "", task.guide, task.condition].join("\n");
+}
+
 function stepRow(t, s, i, selected) {
   const label = s.label || s.stage;
   const name =
     {
       stability: "穩定判斷",
-      observe: "讀屏",
+      observe: s.prompt?.startsWith("Suggest what can advance the goal now") ? "行動意圖" : "讀屏",
       read: "讀屏",
       decide: "決策",
       locate: "定位",

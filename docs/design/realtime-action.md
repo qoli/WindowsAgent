@@ -191,10 +191,12 @@ per-stage prompts. Optional multiline prompts apply only to their own stage.
    `WAIT` uses the ordinary wait barrier and ends the turn immediately.
    `READY` continues on the fourth frame without spending a decision.
    Any other answer is discarded before Observe.
-1. **Observe** asks the complete `task.observePrompt` about the pinned full image.
-   It receives no goal, guide, history or receipt. Only older tasks that omit
-   this field use the first line of `task.guide`. The separate prompt stays
-   private to Observe. Decide receives the resulting reading.
+1. **Observe** uses the pinned full image, goal and complete `task.observePrompt`
+   to suggest useful actions with visible targets or explain the visible state.
+   It receives no guide, completion condition, history or receipt. Decide sees
+   the quoted suggestion under `CURRENT ACTION INTENT` and can correct or
+   reject it. Only Observe sees its dedicated guidance. Tasks omitting that
+   field retain the first-line visual question and `LATEST SCREEN NOW` reading.
 2. **Decide** starts with the fixed instructions, goal, guide, optional
    `task.decidePrompt` and completion condition. Each retained turn appends a JSON line with its observation,
    command and receipt. The text checkpoint ends at the last newline.

@@ -2,9 +2,9 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const { visionSummary, beginInference, finishInference, attachInput, inputViews, inferenceSteps, stepRow, inferencePanels } = vm.runInNewContext(
+const { observationGuidance, guideComparison, visionSummary, beginInference, finishInference, attachInput, inputViews, inferenceSteps, stepRow, inferencePanels } = vm.runInNewContext(
   fs.readFileSync(__dirname + "/trace.js", "utf8") +
-    "\n;({visionSummary,beginInference,finishInference,attachInput,inputViews,inferenceSteps,stepRow,inferencePanels})",
+    "\n;({observationGuidance,guideComparison,visionSummary,beginInference,finishInference,attachInput,inputViews,inferenceSteps,stepRow,inferencePanels})",
   { esc: String, details: () => "", json: JSON.stringify, fmt: String },
 );
 
@@ -332,4 +332,23 @@ test("copy response is enabled only for visible model text", () => {
   for (const step of [{ answer: { text: "line one\nline two" } },
     { truncated: true, partial: "partial" }])
     assert.match(render(step), /data-copy-response>複製回應/);
+});
+
+test("independent Observe guidance keeps the full guide and appears in comparisons", () => {
+  const task = { goal: "Open", guide: "First stage\nSecond stage", condition: "Visible" };
+  assert.equal(observationGuidance(task), "First stage");
+  const current = { ...task, observePrompt: "Find a route\nKeep labels" };
+  assert.equal(observationGuidance(current), current.observePrompt);
+  assert.ok(guideComparison(current).includes(current.observePrompt + "\n" + task.guide));
+  assert.notEqual(guideComparison(task), guideComparison(current));
+});
+
+test("Observe identifies intent and legacy readings from the recorded prompt", () => {
+  for (const [prompt, label] of [
+    ["Suggest what can advance the goal now, using only the current screenshot", "行動意圖"],
+    ["Use ONLY this latest screenshot. Read labels.", "讀屏"],
+  ]) {
+    const steps = inferenceSteps({ tokenBudgets: [{ stage: "observe", prompt }] });
+    assert.ok(stepRow({ steps }, steps[0], 0, false).includes(label));
+  }
 });

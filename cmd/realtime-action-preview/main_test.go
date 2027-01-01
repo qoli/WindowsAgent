@@ -39,7 +39,7 @@ func TestObservePromptOverride(t *testing.T) {
 		var out strings.Builder
 		err := run(strings.NewReader(prefix+value+"}"), &out, realtime.Observe, false, false)
 		if value == `"Read the label.\nKeep color."` {
-			if err != nil || out.String() != "Use ONLY this latest screenshot. Read the label.\nKeep color." {
+			if err != nil || !strings.HasSuffix(out.String(), "Goal: Inspect\nObservation guidance:\nRead the label.\nKeep color.") {
 				t.Fatal(err, out.String())
 			}
 		} else if err != realtime.ErrTask || out.Len() != 0 {

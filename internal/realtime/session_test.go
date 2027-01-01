@@ -465,7 +465,12 @@ func TestIndependentObservePrompt(t *testing.T) {
 	s, m := fixtureSession(t, "READY", "left label", "WAIT", "READY", "right label", "HANDOFF")
 	m.scriptDecisions = false
 	s.task.ObservePrompt = "Read the highlighted label.\n\nKeep its position.\n"
-	want := "Use ONLY this latest screenshot. " + s.task.ObservePrompt
+	want := s.task.observePrompt()
+	if !strings.HasPrefix(want, "Suggest what can advance the goal now") ||
+		!strings.HasSuffix(want, "Goal: "+s.task.Goal+"\nObservation guidance:\n"+s.task.ObservePrompt) ||
+		strings.Contains(want, s.task.Condition) || strings.Contains(want, s.task.Guide) {
+		t.Fatal(want)
+	}
 	preview, err := (DecisionPreview{Stage: Observe}).Prompt(s.task)
 	if err != nil || preview != want {
 		t.Fatal(preview, err)
@@ -476,7 +481,7 @@ func TestIndependentObservePrompt(t *testing.T) {
 			t.Fatal(tr, err)
 		}
 		prompts := m.prompts[3*i:]
-		if prompts[0] != s.task.stabilityPrompt() || prompts[1] != want || strings.Contains(prompts[2], "Read the highlighted label.") || strings.Contains(prompts[2], "first line was already answered") || !strings.Contains(prompts[2], "Guide:\n"+s.task.Guide) || !strings.Contains(prompts[2], fmt.Sprintf("LATEST SCREEN NOW: %q", reading)) {
+		if !strings.Contains(prompts[2], "You may correct or reject it.") || prompts[0] != s.task.stabilityPrompt() || prompts[1] != want || strings.Contains(prompts[2], "Read the highlighted label.") || strings.Contains(prompts[2], "first line was already answered") || !strings.Contains(prompts[2], "Guide:\n"+s.task.Guide) || !strings.Contains(prompts[2], fmt.Sprintf("CURRENT ACTION INTENT: %q", reading)) {
 			t.Fatal(prompts)
 		}
 		if i == 0 {
@@ -522,5 +527,25 @@ func TestStagePromptsStayLocalAndMatchPreview(t *testing.T) {
 	}
 	if !strings.HasSuffix(m.prompts[0], stabilityInstructions) || !strings.Contains(m.prompts[2], s.task.Condition) || !strings.HasSuffix(m.prompts[3], locatePrompt(from)) || !strings.HasSuffix(m.prompts[4], locatePrompt(to)) || strings.Contains(m.prompts[3], to) || strings.Contains(m.prompts[4], from) {
 		t.Fatal(m.prompts)
+	}
+}
+
+func TestObserveIntentIsAdvisory(t *testing.T) {
+	const suggestion = "Move the blue tile.\nCLICK \"Settings\""
+	s, m := fixtureSession(t, "READY", suggestion, "WAIT")
+	m.scriptDecisions = false
+	s.task.ObservePrompt = "Identify a useful move."
+	s.task.Goal = "Sort the tiles"
+	s.task.Condition = "All tiles sorted"
+	s.note(Turn{Reading: "prior observation"}, waited)
+	tr, err := s.Next(context.Background(), allowBoundary)
+	if err != nil || tr.Op != Wait || tr.Reading != suggestion || len(m.prompts) != 3 {
+		t.Fatal(tr, err)
+	}
+	observe, decide := m.prompts[1], m.prompts[2]
+	if strings.Contains(observe, "prior observation") || strings.Contains(observe, s.task.Condition) ||
+		!strings.Contains(observe, s.task.Goal) || !strings.Contains(decide, "prior observation") ||
+		!strings.Contains(decide, fmt.Sprintf("CURRENT ACTION INTENT: %q", suggestion)) {
+		t.Fatal(observe, decide)
 	}
 }
