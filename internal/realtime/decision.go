@@ -196,6 +196,36 @@ func parsePoint(text string, w, h int) (Point, error) {
 	return Point{nativeAxis(x, w), nativeAxis(y, h)}, nil
 }
 
+const locateMarkup = "[*`]*"
+
+var locatePair = regexp.MustCompile(`[0-9]+[ \t]*[,，][ \t]*[0-9]+`)
+var locateConclusion = regexp.MustCompile(
+	`(?:^|[\s:：=為是])` + locateMarkup +
+		`([\[(]?[ \t]*` + locatePair.String() + `[ \t]*[\])]?)` +
+		locateMarkup + `[.。]?$`)
+
+// Locate may explain several candidates before giving its answer. Only
+// accept a single concluding pair in the final paragraph. Literal tool
+// arguments use parsePoint directly and keep their strict grammar.
+func parseLocatePoint(text string, w, h int) (Point, error) {
+	if p, err := parsePoint(text, w, h); err == nil {
+		return p, nil
+	}
+	if !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
+		return Point{}, ErrPoint
+	}
+	s := strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
+	if i := strings.LastIndex(s, "\n\n"); i >= 0 {
+		s = s[i+2:]
+	}
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "（", "("), "）", ")")
+	match := locateConclusion.FindStringSubmatchIndex(s)
+	if match == nil || locatePair.FindStringIndex(s)[0] < match[2] {
+		return Point{}, ErrPoint
+	}
+	return parsePoint(s[match[2]:match[3]], w, h)
+}
+
 func nativeAxis(at, size int) int { return ((size-1)*at + 499) / 999 }
 
 // Invert the exact dispatch rounding, including native pixels unreachable by normalized coordinates.

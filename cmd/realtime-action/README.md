@@ -106,8 +106,11 @@ The full native image must match even inside a decorative motion region.
 
 In Decide, describe the visible target in words. A separate Locate request
 receives only the same image and one target description. Qwen4 returns
-`X,Y` from 0 to 999 inclusive, left to right and top to bottom. Go maps
-each axis with `round((size - 1) * value / 999)`. For a drag it locates the
+`X,Y` from 0 to 999 inclusive, left to right and top to bottom. If Qwen4
+adds an explanation, Locate accepts a single coordinate pair at the end
+of the final paragraph, including parenthesized or Markdown-formatted
+answers. Multiple pairs in that paragraph are ambiguous and rejected.
+Go maps each axis with `round((size - 1) * value / 999)`. For a drag it locates the
 source and destination separately before sending one input. A direct
 coordinate command or an invalid location discards the proposal.
 

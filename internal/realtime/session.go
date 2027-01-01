@@ -449,7 +449,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			if e != nil {
 				return t, e
 			}
-			if *end.point, err = parsePoint(coords, p.Width, p.Height); err != nil {
+			if *end.point, err = parseLocatePoint(coords, p.Width, p.Height); err != nil {
 				return t, err
 			}
 			if err = boundary(Locate); err != nil {
@@ -466,7 +466,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 				if e != nil {
 					return t, e
 				}
-				local, e := parsePoint(refined, r.Dx(), r.Dy())
+				local, e := parseLocatePoint(refined, r.Dx(), r.Dy())
 				if e != nil {
 					return t, e
 				}
