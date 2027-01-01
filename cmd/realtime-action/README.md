@@ -90,13 +90,14 @@ unknown, null and incomplete fields are errors.
 Keep inference settings in a separate private JSON file. Pass its path
 with `--config`. At the top level explicit command-line options take precedence
 over matching file fields, followed by built-in defaults. Use exact field names.
-The profile requires `api` and `model`. No profile is needed for the existing
+Each effective tool needs `api` and `model`. A file can supply just tool
+profiles when each one resolves independently. No profile is needed for the existing
 local flags. Changing the file affects the next launch only. The selected
 `api` determines both request encoding and response parsing. The runner
 never guesses a protocol from the model name, URL or a failed request.
 
 See the [繁體中文參數表](inference-config.zh-Hant.md) for a comparison by
-backend. The binary lists each JSON field, CLI flag, supported APIs and usage
+backend. The binary lists each JSON field, type, group, CLI flag, supported APIs and usage
 without opening a profile, reading credentials or running an episode.
 
 ```sh
@@ -120,9 +121,15 @@ without opening a profile, reading credentials or running an episode.
 | `apiKeyFile` | `--api-key-file` | Chat Completions only. Absolute path to an existing single-line key file. Mutually exclusive with `apiKeyEnv` and `envFile`. |
 | `expectedResponseModel` | `--expected-response-model` | Chat Completions only. Exact model ID the gateway must report when it resolves an alias. |
 | `maxTokensField` | `--max-tokens-field` | Chat Completions only. Send the budget as `max_completion_tokens` (default) or `max_tokens`. |
-| `tools` | `--tools` | Optional JSON object of per-tool profiles and overrides. The flag replaces the whole object. |
+| `tools` | `--tools` | JSON field patches per tool. Add `--replace-tools` to clear the file's tool table first. |
 
 ### Per-tool inference
+
+Use flat fields or group them under `language`, `sampling` and `reasoning`
+at the root, in a referenced profile or within a tool. The aliases
+`reasoning.effort` and `reasoning.mode` correspond to `reasoningEffort` and
+`reasoningMode`. Defining the same field twice in one layer is an error.
+The upstream model owns vision. Set request dimensions on each tool.
 
 Each inference tool can select a different API, model, image size, effort,
 output budget, timeout and supported sampling options. Without `tools`, local Qwen4 uses a smaller
@@ -150,6 +157,12 @@ and replace whole values, including `logitBias`. Switching `api` keeps only
 dimensions, output budget and timeout. Specify the new model and required
 options together. Changing endpoints clears inherited credential sources.
 Changing models or endpoints also clears the expected response alias.
+The file's tool overrides apply after the root CLI options. A CLI tool
+patch applies last. Selecting a new `profile` in that patch drops the
+old tool's overrides. Use `--unset temperature,topP` at the root or
+`null` within a tool to reset inherited request options to defaults.
+API, model, endpoint, credential sources and Strata profile cannot be
+cleared this way. An explicit numeric zero retains its own meaning.
 
 Stability uses four ordered frames. The remaining steps resize the same
 newest native frame independently and retain its coordinate basis. Only
@@ -301,8 +314,15 @@ the repository, command arguments, episode JSON and profile JSON.
 
 Use the same options in place of the three local worker flags when
 attaching. The check reads no API key and performs no provider request.
-The check and manifest report the base `runtime` and `maxTokens`. With
-overrides, `tools` lists effective settings for every tool. The journal
+Omit `--episode` to check inference settings alone. The launcher and
+`--check` validate the four effective tools. Add `--check-all` to inspect
+the standalone base and file settings hidden by CLI overrides as well.
+Both reject unknown fields and retired tool names. Inspect
+`.configuration.fields["tools.observe"]` for field values, sources and
+explicit resets. Configuration failures emit a `rejected` event with
+an error and exit nonzero. The check and manifest use Decide for the
+`runtime` and `maxTokens` summary (`runtimeSource: decide`).
+`tools` lists effective settings for every tool. The journal
 includes the selected `runtime` in `inference.start` and the returned model ID in
 `answer.resolvedModel` for API calls. Provider credentials and URLs are
 excluded from those records. Keep the profile outside the episode JSON

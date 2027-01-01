@@ -9,7 +9,7 @@
 `ed5620af` 將 Realtime Action 的預設視覺後端改成 Strata，當時仍可選用 MLX。
 退役後，Realtime Action 與獨立的 qwen4-runtime 共用同一條本機視覺路徑。
 
-- 刪除啟動命令的 `--custom-vision`、`--vision PATH` 與啟動設定中的 `customVision`、`vision`，包括各工具的覆寫。舊參數會被拒絕。
+- 刪除啟動命令的 `--custom-vision`、`--vision PATH` 與啟動設定中的 `customVision`、`vision`，包括各工具的覆寫。Go 啟動器會警告並忽略舊 Qwen4 JSON 中未啟用的 `customVision: false` 和舊 `vision` 絕對路徑。明確指定 `customVision: true` 或使用舊 CLI 參數仍會被拒絕。
 - **保留 Strata profile 內的 `vision`**。若使用舊版精簡 profile，從相符的原始 profile 補回 `exe`、`model`、`mmproj` 的絕對路徑與 `gpu: true`，確認 token 範圍涵蓋目標網格。用 `--check` 核對視覺後端。缺少必要資產時啟動失敗。
 - 移除建置流程中的 CMake 編譯步驟及 `QWEN4_TEST_VISION`。現行操作見 [Qwen4 runtime](../../cmd/qwen4-runtime/README.md)。
 

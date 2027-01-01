@@ -24,6 +24,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/journalstore"
 	"github.com/qoli/WindowsAgent/internal/realtime"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
+	"github.com/qoli/WindowsAgent/internal/videocapture"
 )
 
 func main() {
@@ -139,7 +140,8 @@ func run() (retErr error) {
 	runID := flag.String("run-id", "", "existing Evidence run identifier")
 	reuse := flag.Bool("reuse-identical", true, "share identical Stability encodes and reuse the last verified image in the same epoch (local Qwen4 only)")
 	fps := flag.Int("fps", 15, "requested frame rate, 1 to 30")
-	check := flag.Bool("check", false, "validate the task and inference profile without credentials, network or workers")
+	check := flag.Bool("check", false, "validate live inference profiles and optional episode offline")
+	full := flag.Bool("check-all", false, "offline check including declared base, referenced profiles and file settings superseded by flags")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		return realtime.ErrTask
@@ -153,30 +155,47 @@ func run() (retErr error) {
 		})
 		return listConfig(os.Stdout, params, api)
 	}
-	c, err := load(*file, *input)
-	if err != nil {
+	offline := *check || *full
+	out := json.NewEncoder(os.Stdout)
+	var resolved *resolution
+	reject := func(err error) error {
+		if offline {
+			if e := out.Encode(map[string]any{"event": "rejected", "error": err.Error(), "configuration": resolved}); e != nil {
+				return errors.Join(err, e)
+			}
+		}
 		return err
 	}
-	// An explicit request must still fail on an unsupported provider.
+	if !videocapture.ValidFPS(*fps) {
+		return reject(fmt.Errorf("fps must be between 1 and %d", videocapture.MaxFPS))
+	}
+	if *socket != "" && (!filepath.IsAbs(*socket) || *origin != "" || *profile != "" || *runID != "") {
+		return reject(errors.New("--device-socket requires an absolute path and excludes --origin, --pull-config and --run-id"))
+	}
+	var c realtime.Config
+	var err error
+	if !offline || *file != "" {
+		c, err = load(*file, *input)
+		if err != nil {
+			return reject(err)
+		}
+	}
 	explicitReuse := false
 	flag.Visit(func(f *flag.Flag) {
 		if f.Name == "reuse-identical" {
 			explicitReuse = true
 		}
 	})
-	p, err := resolveInference(flag.CommandLine, *config, cfg, explicitReuse && *reuse)
+	resolved, err = resolveInference(flag.CommandLine, *config, params, explicitReuse && *reuse, *full)
 	if err != nil {
-		return err
+		return reject(err)
 	}
+	p := resolved.plan
 	if !explicitReuse {
-		*reuse = localOnly(p.Identity().API, realtime.ToolIdentities(p))
+		*reuse = resolved.localOnly()
 	}
-	if *socket != "" && (!filepath.IsAbs(*socket) || *origin != "" || *profile != "" || *runID != "") {
-		return errors.New("--device-socket requires an absolute path and excludes --origin, --pull-config and --run-id")
-	}
-	out := json.NewEncoder(os.Stdout)
-	if *check {
-		checked := map[string]any{"event": "checked", "maxTokens": realtime.OutputLimit(p), "protocol": realtime.Protocol, "runtime": p.Identity(), "input": *input, "reuseIdentical": *reuse}
+	if offline {
+		checked := map[string]any{"event": "checked", "protocol": realtime.Protocol, "runtime": p.Identity(), "runtimeSource": realtime.Decide, "maxTokens": realtime.OutputLimit(p), "input": *input, "reuseIdentical": *reuse, "fps": *fps, "configuration": resolved, "episodeChecked": *file != ""}
 		if *socket != "" {
 			checked["frameProtocol"] = devicesocket.FrameProtocol
 			if *input {
@@ -185,7 +204,7 @@ func run() (retErr error) {
 		}
 		name, task, err := options.Resolve()
 		if err != nil {
-			return err
+			return reject(err)
 		}
 		checked["taskName"], checked["journalTask"] = name, task
 		if slices.Contains(c.Scope.Operations, realtime.Drag) {
@@ -200,8 +219,8 @@ func run() (retErr error) {
 		}
 		return out.Encode(checked)
 	}
-	if *fps < 1 || *fps > 30 {
-		return realtime.ErrTask
+	for _, warning := range resolved.Warnings {
+		fmt.Fprintln(os.Stderr, "realtime-action:", warning)
 	}
 	var device realtime.Device
 	if *socket != "" {

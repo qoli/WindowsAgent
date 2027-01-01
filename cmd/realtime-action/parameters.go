@@ -18,10 +18,6 @@ import (
 // replace an entire map when overriding a file (never merge token biases).
 type jsonOption struct{ dst any }
 
-type boolOption struct{ jsonOption }
-
-func (boolOption) IsBoolFlag() bool { return true }
-
 func (o jsonOption) String() string {
 	b, _ := json.Marshal(o.dst)
 	if string(b) == "null" {
@@ -52,10 +48,13 @@ func (o jsonOption) Set(raw string) error {
 }
 
 type parameter struct {
-	Field string   `json:"field"`
-	Flag  string   `json:"flag"`
-	APIs  []string `json:"apis"`
-	Usage string   `json:"usage"`
+	Field       string   `json:"field"`
+	Flag        string   `json:"flag"`
+	APIs        []string `json:"apis"`
+	Usage       string   `json:"usage"`
+	Group       string   `json:"group"`
+	Type        string   `json:"type"`
+	destination reflect.Type
 }
 
 // One registration supplies CLI parsing, overrides and the discoverable
@@ -68,17 +67,19 @@ func (c *inferenceConfig) flags(fs *flag.FlagSet) []parameter {
 	sampled := []string{"qwen4", modelapi.Responses, modelapi.ChatCompletions}
 	chat := []string{modelapi.ChatCompletions}
 	localChat := []string{"qwen4", modelapi.ChatCompletions}
+	*c = inferenceDefaults()
 	c.API = "qwen4"
-	c.Width, c.Height, c.MaxOutputTokens = 960, 544, realtime.MaxTokens
 	var params []parameter
 	add := func(apis []string, name string, dst any, usage string) {
 		switch p := dst.(type) {
-		case **bool:
-			fs.Var(boolOption{jsonOption{dst}}, name, usage)
 		case *string:
 			fs.StringVar(p, name, *p, usage)
 		case *int:
 			fs.IntVar(p, name, *p, usage)
+		case *map[realtime.Stage]json.RawMessage:
+			// Parse the whole tool table at the schema boundary. The flag
+			// package would otherwise echo a private JSON value on error.
+			fs.String(name, "", usage)
 		default:
 			fs.Var(jsonOption{dst}, name, usage)
 		}
@@ -86,7 +87,28 @@ func (c *inferenceConfig) flags(fs *flag.FlagSet) []parameter {
 		for i := 1; i < len(parts); i++ {
 			parts[i] = strings.ToUpper(parts[i][:1]) + parts[i][1:]
 		}
-		params = append(params, parameter{strings.Join(parts, ""), "--" + name, apis, usage})
+		field := strings.Join(parts, "")
+		typ := reflect.TypeOf(dst).Elem()
+		group := "language"
+		switch field {
+		case "reasoningEffort", "reasoningMode":
+			group = "reasoning"
+		case "tools":
+			group = "tools"
+		default:
+			for _, f := range reflect.VisibleFields(reflect.TypeOf(c.Sampling)) {
+				if key, _, _ := strings.Cut(f.Tag.Get("json"), ","); key == field {
+					group = "sampling"
+					break
+				}
+			}
+		}
+		value := typ
+		if typ.Kind() == reflect.Pointer {
+			value = typ.Elem()
+		}
+		kind := map[reflect.Kind]string{reflect.Map: "object", reflect.String: "string", reflect.Float64: "number", reflect.Int: "integer", reflect.Uint64: "uint64"}[value.Kind()]
+		params = append(params, parameter{Field: field, Flag: "--" + name, APIs: apis, Usage: usage, Group: group, Type: kind, destination: typ})
 	}
 	add(all, "api", &c.API, "qwen4 (default), openai-realtime, openai-responses, openai-chat-completions")
 	add(all, "model", &c.Model, "required checkpoint directory (Qwen4) or remote model ID")
@@ -125,7 +147,9 @@ func (c *inferenceConfig) flags(fs *flag.FlagSet) []parameter {
 	for _, stage := range realtime.InferenceTools() {
 		names = append(names, string(stage))
 	}
-	add(all, "tools", &c.Tools, "JSON overrides by inference tool ("+strings.Join(names, ", ")+"). Each may select a profile file and override its fields")
+	add(all, "tools", &c.Tools, "JSON field patches by inference tool ("+strings.Join(names, ", ")+"). Each may select a profile file and override its fields")
+	fs.Bool("replace-tools", false, "replace the file tools table instead of merging --tools")
+	fs.String("unset", "", "comma-separated inherited request fields to return to provider defaults")
 	return params
 }
 

@@ -142,7 +142,7 @@ func Inspect(c Config) (*Plan, error) {
 	}
 	w, h := c.Width, c.Height
 	if w < 32 || h < 32 || w%32 != 0 || h%32 != 0 || w > 2048*1024/h {
-		return nil, errors.New("invalid visual grid")
+		return nil, fmt.Errorf("invalid visual grid %dx%d: Qwen4 width and height must be positive multiples of 32 with at most %d pixels", w, h, 2048*1024)
 	}
 	path := func(file string) string { return filepath.Join(c.ModelDir, file) }
 	var cfg struct {

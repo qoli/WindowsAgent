@@ -118,6 +118,7 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 	tools := ToolIdentities(rt.Plan)
 	if tools != nil {
 		manifest["tools"] = tools
+		manifest["runtimeSource"] = Decide
 	}
 	if err = j.document("manifest.json", manifest); err != nil {
 		return err

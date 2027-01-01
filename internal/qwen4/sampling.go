@@ -45,11 +45,34 @@ func nativeNumber(x float64) bool {
 
 const vocabSize = 248320
 
+// WithDefaults returns the effective local sampler. Zero seed denotes
+// fresh randomness and omitted logprobs remain disabled.
+func (s Sampling) WithDefaults() Sampling {
+	s.Temperature = defaulted(s.Temperature, 1)
+	s.TopP = defaulted(s.TopP, 0.95)
+	s.TopK = defaulted(s.TopK, 20)
+	s.MinP = defaulted(s.MinP, 0)
+	s.PresencePenalty = defaulted(s.PresencePenalty, 0)
+	s.FrequencyPenalty = defaulted(s.FrequencyPenalty, 0)
+	s.RepetitionPenalty = defaulted(s.RepetitionPenalty, 1)
+	s.PenaltyLastN = defaulted(s.PenaltyLastN, 0)
+	s.Seed = defaulted(s.Seed, 0)
+	return s
+}
+
+func defaulted[T any](v *T, fallback T) *T {
+	if v == nil {
+		return &fallback
+	}
+	return v
+}
+
 func (s Sampling) parameters() (string, error) {
-	temp, topP := valueOr(s.Temperature, 1), valueOr(s.TopP, .95)
-	topK, minP := valueOr(s.TopK, 20), valueOr(s.MinP, 0)
-	presence, frequency := valueOr(s.PresencePenalty, 0), valueOr(s.FrequencyPenalty, 0)
-	repeat, window := valueOr(s.RepetitionPenalty, 1), valueOr(s.PenaltyLastN, 0)
+	s = s.WithDefaults()
+	temp, topP := *s.Temperature, *s.TopP
+	topK, minP := *s.TopK, *s.MinP
+	presence, frequency := *s.PresencePenalty, *s.FrequencyPenalty
+	repeat, window := *s.RepetitionPenalty, *s.PenaltyLastN
 	switch {
 	case !nativeNumber(temp) || temp < 0:
 		return "", errors.New("temperature must be a finite nonnegative Strata value")
@@ -81,7 +104,7 @@ func (s Sampling) parameters() (string, error) {
 	if window != 0 {
 		fmt.Fprintf(&b, " penalty_last_n=%d", window)
 	}
-	if seed := valueOr(s.Seed, 0); seed != 0 {
+	if seed := *s.Seed; seed != 0 {
 		fmt.Fprintf(&b, " seed=%d", seed)
 	}
 	if s.LogitBias != nil {

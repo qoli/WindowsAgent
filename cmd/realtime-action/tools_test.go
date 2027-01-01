@@ -5,10 +5,10 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/qoli/WindowsAgent/internal/qwen4"
 	"github.com/qoli/WindowsAgent/internal/realtime"
 )
 
@@ -23,13 +23,14 @@ func TestPerToolConfig(t *testing.T) {
 			"locate":{"api":"openai-chat-completions","model":"vendor/ui","endpoint":"https://gateway.example/chat","apiKeyEnv":"TEST_GATEWAY","expectedResponseModel":"ui","maxTokensField":"max_tokens","topP":0.9}
 		}
 	}`
-	plan, err := parseProfile(t, config, "--width", "1024", "--max-output-tokens", "320")
+	r, err := resolveTest(t, config, true, "--width", "1024", "--max-output-tokens", "320")
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := plan.Identity()
+	plan := r.plan
+	base := r.Fields["base"]
 	ids := realtime.ToolIdentities(plan)
-	if len(ids) != 4 || base.Width != 1024 || base.MaxOutputTokens != 320 {
+	if len(ids) != 4 || base["width"].Value != 1024 || base["maxOutputTokens"].Value != 320 || plan.Identity() != ids[realtime.Decide] {
 		t.Fatal("base inheritance", ids)
 	}
 	s := ids[realtime.Stability]
@@ -37,7 +38,7 @@ func TestPerToolConfig(t *testing.T) {
 		t.Fatal(s)
 	}
 	o := ids[realtime.Observe]
-	if o.Model != base.Model || o.Width != 1920 || o.Height != 1080 || o.Sampling != "temperature=0" || o.ReasoningEffort != "low" || o.MaxOutputTokens != 1800 {
+	if o.Model != base["model"].Value || o.Width != 1920 || o.Height != 1080 || o.Sampling != "temperature=0" || o.ReasoningEffort != "low" || o.MaxOutputTokens != 1800 {
 		t.Fatal(o)
 	}
 	d := ids[realtime.Decide]
@@ -72,8 +73,9 @@ func TestToolProfileReferenceAndCLI(t *testing.T) {
 	write(other, `{"api":"openai-chat-completions","model":"alias","expectedResponseModel":"vendor/alias","apiKeyEnv":"TEST_KEY","maxOutputTokens":600,"width":640,"logitBias":{"8":1},"seed":0}`)
 	fs := flag.NewFlagSet("tools", flag.ContinueOnError)
 	var cli inferenceConfig
-	cli.flags(fs)
-	p, err := resolveInference(fs, f, cli, false)
+	params := cli.flags(fs)
+	r, err := resolveInference(fs, f, params, false, false)
+	p := r.plan
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +85,7 @@ func TestToolProfileReferenceAndCLI(t *testing.T) {
 		t.Fatal(a, b)
 	}
 	write(other, `{"api":"openai-responses","model":"other","reasoningEffort":"low","tools":{"decide":{"profile":"default.json"}}}`)
-	if _, err = resolveInference(fs, f, cli, false); err == nil {
+	if _, err = resolveInference(fs, f, params, false, false); err == nil {
 		t.Fatal("recursive reference accepted")
 	}
 	if realtime.ToolIdentities(p)[realtime.Observe] != b {
@@ -95,31 +97,18 @@ func TestToolProfileReferenceAndCLI(t *testing.T) {
 	}
 }
 
-func TestRetiredProfilesRejected(t *testing.T) {
-	for _, name := range []string{"refine", "inspect", "baseline", "zoom", "proof"} {
-		patch := `{"` + name + `":{"timeoutMs":9000}}`
-		const base = `{"api":"openai-chat-completions","model":"test"`
-		if _, err := parseProfile(t, base+`,"tools":`+patch+"}"); err == nil {
-			t.Fatal("accepted retired profile", name)
-		}
-		if _, err := parseProfile(t, base+"}", "--tools", patch); err == nil {
-			t.Fatal("accepted retired CLI override", name)
-		}
-	}
-}
-
 func TestRejectInvalidTools(t *testing.T) {
 	const base = `{"api":"openai-chat-completions","model":"base","apiKeyEnv":"BASE_KEY","tools":`
 	for _, v := range []string{
 		`{}`, `null`, `{"locate":{}}`, `{"Observe":{"width":64}}`, `{"click":{"model":"x"}}`,
-		`{"decide":{"maxOutputTokens":0}}`, `{"decide":{"width":null}}`, `{"decide":{"Width":800}}`,
+		`{"decide":{"maxOutputTokens":0}}`, `{"decide":{"api":null}}`, `{"decide":{"Width":800}}`,
 		`{"observe":{"profile":"missing.json"}}`, `{"stability":{"height":24,"height":30}}`,
 		`{"locate":{"apiKey":"secret-value"}}`, `{"decide":{"tools":{}}}`, `{"observe":null}`,
 		`{"refine":{"topK":4}}`, `{"inspect":{"api":"openai-realtime","reasoningEffort":"low"}}`,
 		`{"baseline":{"endpoint":"https://unrelated.example/v1"}}`,
 		`{"proof":{"model":"x","api":"qwen4","reasoningEffort":"low"}}`,
 	} {
-		if _, err := parseProfile(t, base+v+"}"); err == nil || strings.Contains(err.Error(), "secret-value") {
+		if _, err := resolveTest(t, base+v+"}", true); err == nil || strings.Contains(err.Error(), "secret-value") {
 			t.Errorf("invalid tool settings: %s (%v)", v, err)
 		}
 	}
@@ -155,46 +144,29 @@ func TestPerToolLocalReasoning(t *testing.T) {
 }
 
 func TestLocalStabilityDefaults(t *testing.T) {
-	var base inferenceConfig
-	base.flags(flag.NewFlagSet("local", flag.ContinueOnError))
-	base.Model = "fixture"
 	for _, tc := range []struct {
-		raw  string
-		w, h int
+		patch string
+		w, h  int
 	}{
-		{"", 512, 288},
-		{`{"maxOutputTokens":128}`, 512, 288},
-		{`{"width":640}`, 640, 288},
-		{`{"width":960,"height":544}`, 960, 544},
+		{"", 512, 288}, {`{"maxOutputTokens":128}`, 512, 288}, {`{"width":640}`, 640, 288}, {`{"width":960,"height":544}`, 960, 544},
 	} {
-		var patch json.RawMessage
-		if tc.raw != "" {
-			patch = json.RawMessage(tc.raw)
+		r := resolver{report: &resolution{}}
+		root := layer{"api": {raw: json.RawMessage(`"qwen4"`), source: "default"}}
+		var patch layer
+		if tc.patch != "" {
+			patch = layer{}
+			var raw map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(tc.patch), &raw); err != nil {
+				t.Fatal(err)
+			}
+			for k, v := range raw {
+				patch[k] = setting{raw: v, source: "config.tools.stability." + k}
+			}
 		}
-		c, err := stageConfig(realtime.Stability, base, patch, "", nil)
-		if err != nil || c.Width != tc.w || c.Height != tc.h {
-			t.Fatalf("%s: %d × %d, %v", tc.raw, c.Width, c.Height, err)
+		fields, err := r.stage(realtime.Stability, root, patch, nil)
+		if err != nil || string(fields["width"].raw) != strconv.Itoa(tc.w) || string(fields["height"].raw) != strconv.Itoa(tc.h) {
+			t.Fatal(fields, err)
 		}
-	}
-	for _, stage := range realtime.InferenceTools() {
-		if stage == realtime.Stability {
-			continue
-		}
-		c, err := stageConfig(stage, base, json.RawMessage(`{"maxOutputTokens":128}`), "", nil)
-		if err != nil || c.Width != 960 || c.Height != 544 {
-			t.Fatal(stage, c.Width, c.Height, err)
-		}
-	}
-}
-
-func TestDefaultReuseRequiresOnlyLocalTools(t *testing.T) {
-	tools := map[realtime.Stage]qwen4.Identity{realtime.Stability: {API: "qwen4"}}
-	if !localOnly("qwen4", tools) || localOnly("openai-responses", nil) {
-		t.Fatal("wrong default reuse")
-	}
-	tools[realtime.Locate] = qwen4.Identity{API: "openai-responses"}
-	if localOnly("qwen4", tools) {
-		t.Fatal("mixed plans cannot reuse images")
 	}
 }
 
@@ -203,15 +175,43 @@ func TestReferencedGridDefaultsAreStageLocal(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"api":"qwen4","model":"fixture"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	files := map[string]inferenceConfig{}
+	var cli inferenceConfig
+	r := resolver{path: path, schema: make(schema), files: make(map[string]layer), report: &resolution{}}
+	for _, p := range cli.flags(flag.NewFlagSet("grid", flag.ContinueOnError)) {
+		r.schema[p.Field] = p
+	}
 	for _, stage := range []realtime.Stage{realtime.Stability, realtime.Observe} {
-		c, err := stageConfig(stage, inferenceConfig{}, json.RawMessage(`{"profile":"profile.json"}`), path, files)
+		fields, err := r.stage(stage, nil, layer{"profile": {raw: json.RawMessage(`"profile.json"`), source: "file"}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := fields.decode()
 		w, h := 960, 544
 		if stage == realtime.Stability {
 			w, h = 512, 288
 		}
 		if err != nil || c.Width != w || c.Height != h {
 			t.Fatal(stage, c.Width, c.Height, err)
+		}
+	}
+}
+
+func TestRetiredProfilesRejected(t *testing.T) {
+	for _, name := range []string{"refine", "inspect", "baseline", "zoom", "proof"} {
+		patch := `{"` + name + `":{"timeoutMs":9000}}`
+		for _, full := range []bool{false, true} {
+			for _, cli := range []bool{false, true} {
+				doc := `{"api":"openai-chat-completions","model":"test"`
+				var flags []string
+				if cli {
+					flags = []string{"--tools", patch}
+				} else {
+					doc += `,"tools":` + patch
+				}
+				if _, err := resolveTest(t, doc+"}", full, flags...); err == nil || !strings.Contains(err.Error(), "unknown inference tool") {
+					t.Fatalf("stage=%s full=%t cli=%t: %v", name, full, cli, err)
+				}
+			}
 		}
 	}
 }

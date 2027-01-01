@@ -3,180 +3,277 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 
-	"github.com/qoli/WindowsAgent/internal/qwen4"
 	"github.com/qoli/WindowsAgent/internal/realtime"
+	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
 
-// Tool overrides are applied at field granularity. Keep JSON numbers intact
-// (including uint64 seeds) and replace maps such as logitBias as a unit.
-func resolveTools(base inferenceConfig, path string, reuse bool) (realtime.InferencePlan, error) {
-	tools := base.Tools
-	base.Tools = nil
-	if len(tools) == 0 && base.API != "qwen4" {
-		return base.inspect(reuse, false)
-	}
-	order := realtime.InferenceTools()
-	for name := range tools {
-		if !slices.Contains(order, name) {
-			return nil, errors.New("unknown tool in inference config")
+type resolver struct {
+	schema
+	path   string
+	files  map[string]layer
+	plans  map[string]realtime.InferencePlan
+	report *resolution
+}
+
+// The flag set also contains launcher and device options. Only explicitly
+// visited catalogue fields participate in the inference merge.
+func (s schema) commandLine(fs *flag.FlagSet) (document, error) {
+	raw := make(map[string]json.RawMessage)
+	visited := map[string]*flag.Flag{}
+	fs.Visit(func(f *flag.Flag) { visited["--"+f.Name] = f })
+	for name, p := range s {
+		if f := visited[p.Flag]; f != nil {
+			value := f.Value.String()
+			if name == "tools" && (len(value) > 1<<20 || strictjson.Validate([]byte(value)) != nil) {
+				return document{}, errors.New("cli.tools: expected valid JSON without duplicate keys, at most 1 MiB")
+			}
+			if p.Type == "string" {
+				raw[name], _ = json.Marshal(value)
+			} else {
+				raw[name] = json.RawMessage(value)
+			}
 		}
 	}
-	files := make(map[string]inferenceConfig)
-	plans := make(map[string]realtime.InferencePlan)
-	inspect := func(c inferenceConfig, single bool) (realtime.InferencePlan, error) {
-		b, err := json.Marshal(c)
-		if err != nil {
-			return nil, invalidProfile
+	d, err := s.parse(raw, "cli")
+	if err != nil {
+		return d, err
+	}
+	if f := visited["--unset"]; f != nil {
+		for _, name := range strings.Split(f.Value.String(), ",") {
+			k := strings.TrimSpace(name)
+			if !s[k].resettable() || d.base[k].raw != nil {
+				return d, fmt.Errorf("--unset: unknown, protected or explicitly set field %q", k)
+			}
+			d.base[k] = setting{raw: json.RawMessage("null"), source: "cli.unset"}
 		}
-		// Full private equality is required for sharing, even when a public
-		// fingerprint omits endpoint credential references. Only the native
-		// stability plan needs the larger four-image context reservation.
-		key := string(b)
-		if c.API == "qwen4" && !single {
-			key += ":window"
+	}
+	return d, nil
+}
+
+func (r *resolver) readProfile(ref setting) (layer, error) {
+	var name string
+	_ = json.Unmarshal(ref.raw, &name)
+	if !filepath.IsAbs(name) {
+		if r.path == "" {
+			return nil, fmt.Errorf("%s: relative profile needs --config", ref.source)
 		}
-		if p := plans[key]; p != nil {
-			return p, nil
+		name = filepath.Join(filepath.Dir(r.path), name)
+	}
+	name = filepath.Clean(name)
+	if cached, ok := r.files[name]; ok {
+		return cached, nil
+	}
+	doc, err := r.read(name, "profile", true)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", ref.source, err)
+	}
+	if doc.base.text("api") == "" || doc.base.text("model") == "" {
+		return nil, fmt.Errorf("%s: referenced profile requires api and model", ref.source)
+	}
+	if err := r.migrate(doc.base, doc.base.text("api"), ref.source); err != nil {
+		return nil, err
+	}
+	if r.report.Full {
+		if _, err := r.inspect(doc.base, ""); err != nil {
+			return nil, fmt.Errorf("%s: %w", ref.source, err)
 		}
-		p, err := c.inspect(reuse, single)
+	}
+	r.files[name] = doc.base
+	return doc.base, nil
+}
+
+func (r *resolver) migrate(l layer, api, source string) error {
+	for _, k := range []string{"customVision", "vision"} {
+		if field, ok := l[k]; ok {
+			if api != "qwen4" {
+				return fmt.Errorf("%s: retired field is invalid for a remote model", field.source)
+			}
+			warning := source + "." + k + ": ignored inactive legacy option, remove it from the launcher profile. Vision belongs to the upstream model."
+			if !slices.Contains(r.report.Warnings, warning) {
+				r.report.Warnings = append(r.report.Warnings, warning)
+			}
+			delete(l, k)
+		}
+	}
+	return nil
+}
+
+func (r *resolver) stage(stage realtime.Stage, root layer, file, cli layer) (layer, error) {
+	// Choosing a new profile replaces the whole stage's previous binding.
+	ref := file["profile"]
+	if cli["profile"].raw != nil {
+		file = nil
+		ref = cli["profile"]
+	}
+	base := root
+	if ref.raw != nil {
+		var err error
+		base, err = r.readProfile(ref)
 		if err != nil {
 			return nil, err
 		}
-		plans[key] = p
-		return p, nil
+		base = maps.Clone(base)
+		for k, v := range base {
+			v.source = ref.source + strings.TrimPrefix(v.source, "profile")
+			base[k] = v
+		}
 	}
-	_, customStability := tools[realtime.Stability]
-	root, err := inspect(base, customStability || base.API == "qwen4")
+	// Apply both patches in order, so a CLI endpoint/model switch can
+	// revoke bindings inherited from the file as well as from the root.
+	out := base
+	for _, p := range []layer{file, cli} {
+		if p == nil {
+			continue
+		}
+		out = out.merge(p)
+		delete(out, "profile")
+		if err := r.migrate(out, out.text("api"), "tools."+string(stage)); err != nil {
+			return nil, err
+		}
+	}
+	if stage == realtime.Stability && out.text("api") == "qwen4" {
+		out = maps.Clone(out)
+		for key, value := range map[string]string{"width": "512", "height": "288"} {
+			explicit := file[key].raw != nil || cli[key].raw != nil
+			_, inProfile := base[key]
+			if (!explicit && (ref.raw == nil || !inProfile)) || string(out[key].raw) == "null" {
+				v := setting{raw: json.RawMessage(value), source: "stability.default"}
+				if string(out[key].raw) == "null" {
+					v.resetBy = out[key].source
+				}
+				out[key] = v
+			}
+		}
+	}
+	return out, nil
+}
+
+func (r *resolver) inspect(l layer, stage realtime.Stage) (realtime.InferencePlan, error) {
+	c, err := l.decode()
 	if err != nil {
 		return nil, err
 	}
-	resolved := make(map[realtime.Stage]realtime.InferencePlan)
-	for _, stage := range order {
-		raw, ok := tools[stage]
-		if !ok && (stage != realtime.Stability || base.API != "qwen4") {
+	// Include private endpoint and credential references in the in-memory
+	// equality test. Public fingerprints deliberately omit them.
+	b, err := json.Marshal(c)
+	if err != nil {
+		return nil, errors.New("invalid inference settings")
+	}
+	key := string(b)
+	if stage == realtime.Stability && c.API == "qwen4" {
+		key += ":window"
+	}
+	if plan := r.plans[key]; plan != nil {
+		return plan, nil
+	}
+	p, err := c.inspect(stage != realtime.Stability)
+	if err != nil {
+		if slices.Contains(r.schema["api"].APIs, c.API) {
+			var conflicts []string
+			for k, v := range l {
+				if string(v.raw) != "null" && !slices.Contains(r.schema[k].APIs, c.API) {
+					conflicts = append(conflicts, v.source)
+				}
+			}
+			if len(conflicts) > 0 {
+				slices.Sort(conflicts)
+				return nil, fmt.Errorf("%s unsupported by %s: %w", strings.Join(conflicts, ", "), c.API, err)
+			}
+		}
+		return nil, err
+	}
+	r.plans[key] = p
+	return p, nil
+}
+
+func resolveInference(fs *flag.FlagSet, path string, params []parameter, reuse, full bool) (*resolution, error) {
+	result := &resolution{Active: realtime.InferenceTools(), Fields: make(map[string]map[string]fieldInfo), Full: full}
+	r := resolver{schema: make(schema), path: path, files: make(map[string]layer), plans: make(map[string]realtime.InferencePlan), report: result}
+	for _, p := range params {
+		r.schema[p.Field] = p
+	}
+	file := document{base: layer{"api": {raw: json.RawMessage(`"qwen4"`), source: "default"}}}
+	var err error
+	if path != "" {
+		file, err = r.read(path, "config", false)
+		if err != nil {
+			return result, err
+		}
+		if err = r.migrate(file.base, file.base.text("api"), "config"); err != nil {
+			return result, err
+		}
+	}
+	cli, err := r.commandLine(fs)
+	if err != nil {
+		return result, err
+	}
+	replace := fs.Lookup("replace-tools").Value.String() == "true"
+	root := file.base.merge(cli.base)
+	plans := make(map[realtime.Stage]realtime.InferencePlan)
+	var failures []error
+	reject := func(name string, err error) {
+		if result.Rejected == nil {
+			result.Rejected = make(map[string]string)
+		}
+		result.Rejected[name] = err.Error()
+		failures = append(failures, fmt.Errorf("%s: %w", name, err))
+	}
+	check := func(name string, stage realtime.Stage, fields layer) realtime.InferencePlan {
+		p, err := r.inspect(fields, stage)
+		result.Fields[name] = describe(fields, p)
+		if err != nil {
+			reject(name, err)
+		}
+		return p
+	}
+	if full {
+		if (root["api"].source != "" && root["api"].source != "default") || root["model"].raw != nil {
+			check("base", "", root)
+		}
+		if path != "" && len(cli.base) != 0 && (file.base["api"].raw != nil || file.base["model"].raw != nil) {
+			check("config.base", "", file.base)
+		}
+	}
+	for _, stage := range result.Active {
+		name := "tools." + string(stage)
+		stored, override := file.tools[stage], cli.tools[stage]
+		if full && stored != nil && (replace || len(cli.base) > 0 || override != nil) {
+			fields, err := r.stage(stage, file.base, stored, nil)
+			if err != nil {
+				reject("config."+name, err)
+			} else {
+				check("config."+name, stage, fields)
+			}
+		}
+		if replace {
+			stored = nil
+		} else if stored != nil && stored["profile"].raw == nil && len(cli.base) > 0 {
+			stored = maps.Clone(stored)
+			stored.rebind(file.base.merge(stored), root.merge(stored))
+		}
+		fields, err := r.stage(stage, root, stored, override)
+		if err != nil {
+			reject(name, err)
 			continue
 		}
-		c, err := stageConfig(stage, base, raw, path, files)
-		if err == nil {
-			resolved[stage], err = inspect(c, stage != realtime.Stability)
-		}
-		if err != nil {
-			return nil, fmt.Errorf("tools.%s: %w", stage, err)
-		}
-	}
-	return realtime.WithTools(root, resolved)
-}
-
-func stageConfig(stage realtime.Stage, base inferenceConfig, raw json.RawMessage, path string, files map[string]inferenceConfig) (inferenceConfig, error) {
-	var patch map[string]json.RawMessage
-	if raw != nil && (json.Unmarshal(raw, &patch) != nil || len(patch) == 0 || patch["tools"] != nil) {
-		return inferenceConfig{}, invalidProfile
-	}
-	name, referenced := patch["profile"]
-	if referenced {
-		var file string
-		if json.Unmarshal(name, &file) != nil || file == "" {
-			return inferenceConfig{}, errors.New("invalid tool profile path")
-		}
-		if !filepath.IsAbs(file) {
-			if path == "" {
-				return inferenceConfig{}, errors.New("relative tool profile needs --config")
+		p := check(name, stage, fields)
+		if p != nil {
+			plans[stage] = p
+			if reuse && p.Identity().API != "qwen4" {
+				reject(name, errors.New("--reuse-identical requires local qwen4 for every live tool"))
 			}
-			file = filepath.Join(filepath.Dir(path), file)
-		}
-		file = filepath.Clean(file)
-		selected, seen := files[file]
-		if !seen {
-			var err error
-			selected, err = readInference(file)
-			if err != nil {
-				return inferenceConfig{}, err
-			}
-			if selected.Tools != nil {
-				return inferenceConfig{}, errors.New("a referenced profile cannot contain tools")
-			}
-			files[file] = selected
-		}
-		base = selected
-		delete(patch, "profile")
-	}
-	var change struct{ API, Model, Endpoint string }
-	if raw != nil && json.Unmarshal(raw, &change) != nil {
-		return inferenceConfig{}, invalidProfile
-	}
-	// A referenced profile has its own explicit dimensions. Apply stage
-	// defaults to a copy so the same file can also serve other tools.
-	api := change.API
-	if api == "" {
-		api = base.API
-	}
-	if stage == realtime.Stability && api == "qwen4" {
-		if !referenced || base.Width == 0 {
-			base.Width = 512
-		}
-		if !referenced || base.Height == 0 {
-			base.Height = 288
 		}
 	}
-	if referenced {
-		base.defaults()
+	if err = errors.Join(failures...); err != nil {
+		return result, err
 	}
-	if raw == nil {
-		return base, nil
-	}
-	if change.API != "" && change.API != base.API {
-		// A new protocol must explicitly select its model. Never copy a key,
-		// endpoint, local path, effort or sampler across providers.
-		var clean inferenceConfig
-		clean.Width, clean.Height = base.Width, base.Height
-		clean.MaxOutputTokens, clean.TimeoutMS = base.MaxOutputTokens, base.TimeoutMS
-		base = clean
-	} else if change.Endpoint != "" && change.Endpoint != base.Endpoint {
-		base.APIKeyEnv, base.EnvFile, base.APIKeyFile, base.ExpectedResponseModel = "", "", "", ""
-	}
-	if change.Model != "" && change.Model != base.Model {
-		base.ExpectedResponseModel = ""
-	}
-	if patch["apiKeyFile"] != nil {
-		base.APIKeyEnv, base.EnvFile = "", ""
-	}
-	if patch["apiKeyEnv"] != nil || patch["envFile"] != nil {
-		base.APIKeyFile = ""
-	}
-	doc, err := json.Marshal(base)
-	if err != nil {
-		return inferenceConfig{}, invalidProfile
-	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(doc, &fields) != nil {
-		return inferenceConfig{}, invalidProfile
-	}
-	for k, v := range patch {
-		fields[k] = v
-	}
-	doc, err = json.Marshal(fields)
-	if err != nil {
-		return inferenceConfig{}, invalidProfile
-	}
-	c, err := decodeInference(doc)
-	if err != nil || c.Tools != nil {
-		return inferenceConfig{}, invalidProfile
-	}
-	return c, nil
-}
-
-func localOnly(api string, tools map[realtime.Stage]qwen4.Identity) bool {
-	if api != "qwen4" {
-		return false
-	}
-	for _, tool := range tools {
-		if tool.API != "qwen4" {
-			return false
-		}
-	}
-	return true
+	result.plan, err = realtime.LivePlan(plans)
+	return result, err
 }

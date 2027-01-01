@@ -15,13 +15,22 @@ func InferenceTools() []Stage {
 	return []Stage{Stability, Observe, Decide, Locate}
 }
 
+// LivePlan requires a complete mapping. Decide supplies the summary identity
+// for readers that only understand a single model. No implicit worker is added.
+func LivePlan(resolved map[Stage]InferencePlan) (InferencePlan, error) {
+	if len(resolved) != len(InferenceTools()) {
+		return nil, ErrTask
+	}
+	return WithTools(resolved[Decide], resolved)
+}
+
 type toolPlan struct {
 	InferencePlan
 	plans map[Stage]InferencePlan
 }
 
-// WithTools snapshots the override table. The top-level identity continues
-// to describe the base profile for existing manifest readers.
+// WithTools fills missing stages from base and snapshots the override table.
+// The summary identity describes the effective Decide plan.
 func WithTools(base InferencePlan, overrides map[Stage]InferencePlan) (InferencePlan, error) {
 	if base == nil {
 		return nil, ErrTask
@@ -33,7 +42,7 @@ func WithTools(base InferencePlan, overrides map[Stage]InferencePlan) (Inference
 		return nil, errors.New("nested tool plans are not supported")
 	}
 	keys := InferenceTools()
-	p := &toolPlan{InferencePlan: base, plans: make(map[Stage]InferencePlan, len(keys))}
+	p := &toolPlan{plans: make(map[Stage]InferencePlan, len(keys))}
 	for _, stage := range keys {
 		p.plans[stage] = base
 	}
@@ -43,6 +52,7 @@ func WithTools(base InferencePlan, overrides map[Stage]InferencePlan) (Inference
 		}
 		p.plans[stage] = plan
 	}
+	p.InferencePlan = p.plans[Decide]
 	return p, nil
 }
 

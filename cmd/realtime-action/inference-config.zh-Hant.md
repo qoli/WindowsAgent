@@ -1,13 +1,36 @@
 # Go Realtime Action 推理設定速查
 
-用 `--config` 載入一份 JSON。最外層定義預設值，`tools` 可逐一指定推理工具的設定。省略 `tools` 時，所有工具沿用同一份設定。啟動後修改檔案，要到下次啟動才會生效。
+用 `--config` 載入一份 JSON。最外層定義預設值，`tools` 可逐一指定推理工具的設定。各工具可以繼承共用欄位，也可以各自指定完整的模型設定。啟動後修改檔案，要到下次啟動才會生效。
 
-列出目前編譯版本的欄位、命令列參數、適用後端與用途，無須金鑰或啟動推理。
+列出目前編譯版本的欄位、分組、型別、命令列參數、適用後端與用途，無須金鑰或啟動推理。
 
 ```sh
 .build/qwen4/realtime-action --list-config
-.build/qwen4/realtime-action --list-config --api qwen4 | jq -r '.[] | [.field,.flag,.usage] | @tsv'
+.build/qwen4/realtime-action --list-config --api qwen4 | jq -r '.[] | [.group,.field,.type,.flag,.usage] | @tsv'
 ```
+
+## 設定分組
+
+原有的平面 JSON 仍可使用。主檔、引用檔和工具覆寫都接受相同分組。每一層的同一欄位只能出現一次。以下範例示範讓兩個工具共用低強度推理和較大的輸出上限。
+
+```json
+{
+  "language": {
+    "api": "qwen4", "model": "/private/example/checkpoint",
+    "strataProfile": "/private/example/strata.json",
+    "width": 1312, "height": 768
+  },
+  "sampling": { "temperature": 0.8, "topP": 0.95, "topK": 20 },
+  "reasoning": { "effort": "off" },
+  "tools": {
+    "observe": { "reasoning": { "effort": "low" }, "maxOutputTokens": 5120 },
+    "decide": { "reasoning": { "effort": "low" }, "maxOutputTokens": 5120 },
+    "locate": { "maxOutputTokens": 4096 }
+  }
+}
+```
+
+`language` 包含模型、協定、請求尺寸、額度、端點和其他請求選項。`sampling` 包含採樣、懲罰和 logprobs。`reasoning.effort` 與 `reasoning.mode` 分別對應 `reasoningEffort` 與 `reasoningMode`。Vision 由上游模型處理。Go 啟動設定沒有獨立的 Vision 分組，畫面尺寸仍可逐工具調整。本機 Qwen4 的 Stability 預設為 512 × 288，若需要其他尺寸，在該工具或它引用的檔案明寫寬高。
 
 ## 每個工具獨立設定
 
@@ -59,10 +82,11 @@ Stability 收到按時間排列的四幀。若回覆 `READY`，Observe、Decide 
 }
 ```
 
-1. 最外層同名欄位以命令列優先，其次是設定檔，再採用內建預設值。`--tools` 接受 JSON 物件並整份替換檔案內的 `tools`。
-2. 工具先採用其 `profile` 的完整設定與預設值。沒指定 `profile` 時才繼承最外層設定。工具內明寫的欄位最後生效，`logitBias` 等物件整份替換。
-3. 在工具內切換 `api` 時須同時提供 `model` 和新協定的必填欄位。只繼承寬、高、輸出上限和逾時。變更 `endpoint` 時清除原先的金鑰來源，變更端點或模型時清除原先的 `expectedResponseModel`。如需別名驗證，請在該工具重新指定。
-4. 各工具可用的參數依後端而定，例如 Qwen4 可設 `topK` 和 `reasoningEffort`。工具設定不相容時檢查會失敗。執行中請求失敗也不會改用其他模型。
+1. 解析順序為最外層設定檔、最外層命令列、檔案內的工具設定、命令列 `--tools`。後者逐欄覆寫前者。`--replace-tools` 會先清空檔案內的工具表。
+2. 工具先採用其 `profile` 的完整設定與預設值。沒指定 `profile` 時才繼承最外層設定。用 `--tools` 重選 `profile` 會清除該工具舊有的覆寫。`logitBias` 等物件整份替換。
+3. 切換 `api` 時須同時提供 `model` 和新協定的必填欄位。只繼承寬、高、輸出上限和逾時。變更 `endpoint` 時清除原先的金鑰來源，變更端點或模型時清除原先的 `expectedResponseModel`。如需別名驗證，請在該工具重新指定。
+4. 工具內用 `null` 清除繼承的選項，最外層用 `--unset temperature,topP`。清除後採用該後端的預設行為，必要參數仍須提供。模型、協定、端點、金鑰來源與 Strata 設定檔不能用這種方式清除。明寫 `0` 會保留該數值。
+5. 各工具可用的參數依後端而定，例如 Qwen4 可設 `topK` 和 `reasoningEffort`。工具設定不相容時檢查會失敗。執行中請求失敗也不會改用其他模型。
 
 本機 Qwen4 預設關閉推理。若要只在 Observe 與 Decide 開啟低強度推理，可以在本機設定檔的 `tools` 中加入以下兩項。每次請求各有 5120 個 token，包含推理與最終答案。紀錄中的 `reasoningTokens` 已計入 `generatedTokens`，不會記錄推理文字。
 
@@ -87,10 +111,10 @@ Stability 收到按時間排列的四幀。若回覆 `READY`，Observe、Decide 
 
 | JSON 欄位 | 用途與預設值 |
 | --- | --- |
-| `api` | 檔案必填。`qwen4`、`openai-realtime`、`openai-responses` 或 `openai-chat-completions`。舊式 CLI 預設為本機 Qwen4。 |
-| `model` | 檔案必填。本機填模型目錄絕對路徑，遠端填模型 ID。 |
+| `api` | 每個工具解析後必須有協定。`qwen4`、`openai-realtime`、`openai-responses` 或 `openai-chat-completions`。舊式 CLI 預設為本機 Qwen4。 |
+| `model` | 每個工具解析後必須有模型。本機填模型目錄絕對路徑，遠端填模型 ID。 |
 | `reasoningEffort` | 本機可選 `off`（預設）或 `low`。Realtime 和 Responses 必填。Chat Completions 省略時由服務決定。Realtime 推理模型可選 `minimal/low/medium/high/xhigh`，無推理模型用 `off`。Responses 按模型選 `none/minimal/low/medium/high/xhigh/max`。 |
-| `width`、`height` | 模型接收的整幅影像尺寸，預設 960 × 544。本機長寬都須為 32 的倍數。 |
+| `width`、`height` | 模型接收的整幅影像尺寸，預設 960 × 544。本機長寬都須為 32 的正整數倍，總像素上限 2,097,152。 |
 | `maxOutputTokens` | 每次請求預設 1500，包含推理用量。Realtime 數字範圍為 1–4096。本機須為圖片和提示詞留出上下文。 |
 | `timeoutMs` | 單次請求逾時，正整數毫秒。省略時遠端 90000，本機沿用整輪期限。整輪期限始終有效。 |
 
@@ -155,11 +179,19 @@ Responses 專用欄位預設全部省略。詳見 [Responses 官方參數](https
 
 ## 如何確認設定
 
+只調整 Locate 尺寸並查看來源，可先離線執行以下命令。
+
 ```sh
-.build/qwen4/realtime-action --check --episode "$EPISODE" --config "$INFERENCE_CONFIG" \
-  | jq '{runtime, tools: (.tools | if . then map_values({api, model, width, height, reasoningEffort, maxOutputTokens, timeoutMs, sampling}) else null end)}'
+.build/qwen4/realtime-action --check --config "$INFERENCE_CONFIG" \
+  --tools '{"locate":{"width":1024,"height":576}}' \
+  | jq '{event, error, warnings: .configuration.warnings, locate: .configuration.fields["tools.locate"], tools}'
+
+.build/qwen4/realtime-action --check-all --config "$INFERENCE_CONFIG"
 ```
 
-`--check` 只驗證本機能判斷的條件，不讀 API 金鑰、不送圖，也無法驗證帳號權限。`runtime` 和 `maxTokens` 表示全域設定。啟用分工具設定後，檢查結果與 `manifest.json` 的 `tools` 會列出各工具套用繼承後的值。執行時可從 `inference.start` 事件的 `runtime` 查看當次設定，再和 API 實際回傳的 `answer.resolvedModel` 及選配的 `answer.logprobs.scores` 核對。
+- `--check` 檢查四個實際工具、FPS 和影像重用條件。只要工具各自有完整設定，就不用另外啟動或驗證未使用的全域模型。加上 `--episode` 可一併驗證任務，結果標示為 `episodeChecked`。
+- `--check-all` 額外驗證已宣告的全域模型，以及檔案中被命令列覆蓋的設定與引用檔。兩種檢查都會拒絕拼錯的欄位、重複鍵與未知工具，都不讀取 API 金鑰、不送圖，也無法驗證帳號權限。
+- `configuration.fields` 的 `source` 表示取值來源，`value` 表示有效值，`resetBy` 標記清除來源。路徑、端點和金鑰來源會遮蔽。驗證失敗時程序回傳非零退出碼，`event` 為 `rejected`，`error` 說明原因。若已解析到工具層，可從 `configuration.rejections` 分別查閱各工具的錯誤。
+- 檢查結果和 `manifest.json` 內的 `runtime`、`maxTokens` 以 Decide 為摘要，`runtimeSource` 為 `decide`。請用 `tools` 核對各工具的實際值。執行時可對照 `inference.start` 的 `runtime` 與 API 回傳的 `answer.resolvedModel`。
 
 任務指南、操作授權、串流 FPS、回合限制與推理設定分開。停止詞由現有回覆格式與模型結束符號控制。工具選擇、跨回合記憶、截斷策略、回應儲存和自動切換後端都不開放在設定檔中覆寫。

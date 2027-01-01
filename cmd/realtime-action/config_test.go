@@ -85,9 +85,15 @@ func TestProfileSamplingOverrides(t *testing.T) {
 
 func parseProfile(t *testing.T, doc string, args ...string) (realtime.InferencePlan, error) {
 	t.Helper()
+	r, err := resolveTest(t, doc, false, args...)
+	return r.plan, err
+}
+
+func resolveTest(t *testing.T, doc string, full bool, args ...string) (*resolution, error) {
+	t.Helper()
 	fs := flag.NewFlagSet("test", flag.ContinueOnError)
 	var c inferenceConfig
-	c.flags(fs)
+	params := c.flags(fs)
 	reuse := fs.Bool("reuse-identical", false, "")
 	if err := fs.Parse(args); err != nil {
 		t.Fatal(err)
@@ -99,7 +105,7 @@ func parseProfile(t *testing.T, doc string, args ...string) (realtime.InferenceP
 			t.Fatal(err)
 		}
 	}
-	return resolveInference(fs, path, c, *reuse)
+	return resolveInference(fs, path, params, *reuse, full)
 }
 
 func TestInferenceOverrideAndCredentialIsolation(t *testing.T) {
@@ -135,16 +141,23 @@ func TestRejectAmbiguousProfiles(t *testing.T) {
 			t.Fatal(args)
 		}
 	}
-	if _, err := parseProfile(t, "", "--reasoning-effort", "unknown"); err == nil || !strings.Contains(err.Error(), "off or low") {
+	if _, err := parseProfile(t, "", "--reasoning-effort", "low"); err == nil || !strings.Contains(err.Error(), "model is required") {
+		t.Fatal(err)
+	}
+	if _, err := parseProfile(t, "", "--model", "fixture", "--reasoning-effort", "unknown"); err == nil || !strings.Contains(err.Error(), "off or low") {
 		t.Fatal(err)
 	}
 }
 
-func TestRetiredVisionOptionsRejected(t *testing.T) {
-	for _, field := range []string{`"customVision":false`, `"vision":"/old"`} {
-		if _, err := parseProfile(t, `{"api":"qwen4","model":"/missing",`+field+"}"); err != invalidProfile {
-			t.Fatalf("retired field %s: %v", field, err)
+func TestRetiredVisionOptions(t *testing.T) {
+	for _, field := range []string{`"customVision":true`, `"vision":"relative"`, `"vision":{}`, `"vision":null`} {
+		if _, err := parseProfile(t, `{"api":"qwen4","model":"/missing",`+field+"}"); err == nil || !strings.Contains(err.Error(), "vision") {
+			t.Fatal(field, err)
 		}
+	}
+	r, err := resolveTest(t, `{"api":"qwen4","model":"/missing","customVision":false,"vision":"/old"}`, false)
+	if err == nil || !strings.Contains(err.Error(), "config.json metadata") || len(r.Warnings) != 2 {
+		t.Fatal("migration must retain model validation", err, r.Warnings)
 	}
 	fs := flag.NewFlagSet("test", flag.ContinueOnError)
 	var c inferenceConfig
