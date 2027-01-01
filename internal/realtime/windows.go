@@ -374,7 +374,7 @@ func (w *Windows) Preflight(ctx context.Context, h evidencepull.Header, op Opera
 
 func (w *Windows) Dispatch(ctx context.Context, h evidencepull.Header, c Call, accepted func(Submission) error) (Receipt, error) {
 	if c.Protocol != ToolProtocol || c.ID == "" || !c.Op.input() || h.Source == nil || c.Guard != reference(h) || accepted == nil ||
-		c.Op != Drag && c.To != (Point{}) || c.Op.button() == "" && c.ModifierKeys != "" {
+		c.Op != Drag && (c.To != (Point{}) || c.DurationMS != 0) || c.Op.button() == "" && c.ModifierKeys != "" {
 		return Receipt{}, ErrReceipt
 	}
 	var sub Submission
@@ -414,7 +414,7 @@ func (w *Windows) Dispatch(ctx context.Context, h evidencepull.Header, c Call, a
 			req.Operation = windowsinput.PointerDragOperation
 			req.HoldMS = 0
 			req.ToX, req.ToY = &c.To.X, &c.To.Y
-			req.DurationMS = 275 // Match the original single-gesture experiment.
+			req.DurationMS = c.DurationMS
 		default:
 			return Receipt{}, ErrReceipt
 		}

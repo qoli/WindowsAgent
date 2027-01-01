@@ -78,6 +78,7 @@ func TestWindowsDispatchContract(t *testing.T) {
 			if strings.HasPrefix(mode, "DRAG") {
 				c.Op = Drag
 				c.To = Point{650, 0}
+				c.DurationMS = 1375 // A non-default duration must survive transport.
 				end, hold = c.To, 0
 			}
 			var posts, polls, stops atomic.Int32
@@ -96,7 +97,7 @@ func TestWindowsDispatchContract(t *testing.T) {
 					if c.Op == Move && q.Operation != "move" {
 						t.Error("expected move")
 					}
-					if c.Op == Drag && (q.Operation != "drag" || q.DurationMS != 275 || q.ToX == nil || *q.ToX != end.X || q.ToY == nil || *q.ToY != end.Y) {
+					if c.Op == Drag && (q.Operation != "drag" || q.DurationMS != c.DurationMS || q.ToX == nil || *q.ToX != end.X || q.ToY == nil || *q.ToY != end.Y) {
 						t.Error("bad drag")
 					}
 					if mode == "redirect" {
@@ -121,7 +122,7 @@ func TestWindowsDispatchContract(t *testing.T) {
 					}
 					if c.Op == Drag {
 						v.Diagnostics = json.RawMessage(`{"drag":{"steps":[{"event":"leftUp","ok":true}]}}`)
-						out.Operation, out.Button, out.DurationMS, out.HoldMS = "drag", "LEFT", 275, 0
+						out.Operation, out.Button, out.DurationMS, out.HoldMS = "drag", "LEFT", c.DurationMS, 0
 						out.ScreenX, out.ScreenY = end.X, end.Y
 						out.Observed.X, out.Observed.Y = end.X, end.Y
 					}

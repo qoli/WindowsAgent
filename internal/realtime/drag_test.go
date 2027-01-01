@@ -2,7 +2,10 @@ package realtime
 
 import (
 	"context"
+	"encoding/json"
 	"image"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -25,7 +28,7 @@ func TestDragDetail(t *testing.T) {
 		t.Fatal(m.prompts[0])
 	}
 	call, err := s.Send(ctx, tr.ID, m.sample(tr.Frame.Sequence), successful, recorded)
-	if err != nil || call.Point != tr.Point || call.To != tr.To {
+	if err != nil || call.Point != tr.Point || call.To != tr.To || call.DurationMS != 1000 {
 		t.Fatal(call, err)
 	}
 	if _, err = s.Receive(); err != nil {
@@ -34,6 +37,52 @@ func TestDragDetail(t *testing.T) {
 	next, err := s.Next(ctx, allowBoundary)
 	if err != nil || next.Inspects != tr.ID || next.Frame.Sequence <= call.Guard.Sequence || next.Op != Done || next.Branches[0].Region.Min != image.Pt(0, 0) || next.Branches[1].Region.Min != image.Pt(360, 140) || !strings.Contains(next.Reading, "source now empty") || !strings.Contains(next.Reading, "blue at source") || !strings.Contains(next.Reading, "slot empty") || !strings.Contains(next.Reading, "tile in slot") {
 		t.Fatal(next, err)
+	}
+}
+
+func TestDragPlaybackDuration(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		configured, want uint32
+	}{
+		{"default", 0, 1000},
+		{"custom", 1375, 1375},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, _, _ := episodeFixture(t, "DRAG tile | slot", "300,500", "600,500", "MOVE cursor", "320,500", "DONE")
+			e.config.Scope = DesktopScope()
+			e.config.DragDurationMS = tc.configured
+			if err := e.run(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			f, err := os.Open(filepath.Join(e.log.root, "events.jsonl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			d := json.NewDecoder(f)
+			var receipts []Call
+			for d.More() {
+				var row struct {
+					Event string
+					Data  json.RawMessage
+				}
+				if err := d.Decode(&row); err != nil {
+					t.Fatal(err)
+				}
+				if row.Event == "receipt" {
+					var r Receipt
+					if err := json.Unmarshal(row.Data, &r); err != nil {
+						t.Fatal(err)
+					}
+					receipts = append(receipts, r.Call)
+				}
+			}
+			if len(receipts) != 2 || receipts[0].Op != Drag || receipts[0].DurationMS != tc.want ||
+				receipts[1].Op != Move || receipts[1].DurationMS != 0 {
+				t.Fatal(receipts)
+			}
+		})
 	}
 }
 

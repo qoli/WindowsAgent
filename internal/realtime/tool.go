@@ -20,13 +20,14 @@ var (
 // This is a local, typed protocol with one trusted host. It is not a
 // network endpoint. The host receives a literal operation, never a plan.
 type Call struct {
-	Protocol string    `json:"protocol"`
-	ID       string    `json:"callId"`
-	Frame    FrameRef  `json:"frame"`
-	Guard    FrameRef  `json:"guard"`
-	Op       Operation `json:"op"`
-	Point    Point     `json:"point"`
-	To       Point     `json:"to"`
+	Protocol   string    `json:"protocol"`
+	ID         string    `json:"callId"`
+	Frame      FrameRef  `json:"frame"`
+	Guard      FrameRef  `json:"guard"`
+	Op         Operation `json:"op"`
+	Point      Point     `json:"point"`
+	To         Point     `json:"to"`
+	DurationMS uint32    `json:"durationMs,omitempty"`
 	ModifiedInput
 	KeyInput
 }
@@ -88,7 +89,11 @@ func (s *Session) call(id string, g *evidencereader.Sample) (Call, error) {
 		return Call{}, ErrSuperseded
 	default:
 	}
-	return Call{Protocol: ToolProtocol, ID: t.ID, Frame: t.Frame, Guard: reference(g.Header), Op: t.Op, Point: t.Point, To: t.To, ModifiedInput: t.ModifiedInput, KeyInput: t.KeyInput}, nil
+	c := Call{Protocol: ToolProtocol, ID: t.ID, Frame: t.Frame, Guard: reference(g.Header), Op: t.Op, Point: t.Point, To: t.To, ModifiedInput: t.ModifiedInput, KeyInput: t.KeyInput}
+	if t.Op == Drag {
+		c.DurationMS = s.dragDurationMS
+	}
+	return c, nil
 }
 
 // Send schedules one already guarded operation. The caller supplies only

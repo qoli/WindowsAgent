@@ -442,8 +442,13 @@ are independent examples for that scope.
   `setcursorpos`. Only the next image shows whether a tooltip cleared.
   No automatic pointer movement follows a drag.
 - `DRAG <source> | <destination>` names both targets in one decision.
-  An explicit scope must grant `DRAG` and cover both points. One 275 ms gesture
-  consumes one action. Coincident endpoints keep the same button hold and release. The receipt checks the released buttons and final cursor
+  An explicit scope must grant `DRAG` and cover both points. The host holds
+  the left button and moves progressively over **1000 ms** by default.
+  Set `"dragDurationMs": 1500` next to `task` in the episode JSON to change
+  the travel time for every drag. Use an integer from 32 to 2000 ms.
+  With drag enabled, `--check` reports the effective duration. Each call and
+  receipt carries `durationMs`. A drag consumes one action, including when
+  the endpoints coincide. Windows verifies button release and final cursor
   position. Verify the actual drop on a new frame.
 - `CLICK` (LEFT) and `RIGHT` (RIGHT) accept optional ordered modifier keys
   before the target description. Join 1–8 distinct physical Control, Shift, Alt or Win keys

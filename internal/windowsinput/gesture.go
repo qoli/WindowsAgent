@@ -35,6 +35,11 @@ type PointerGesture struct {
 
 const moveReadbackDelay = 20 * time.Millisecond
 
+// ValidDragDuration is the playback range supported by the pointer driver.
+func ValidDragDuration(d time.Duration) bool {
+	return d >= 32*time.Millisecond && d <= 2*time.Second
+}
+
 // PointerState records native readback, independent of the requested destination.
 // Button bits are physical GetAsyncKeyState high bits, not application state.
 type PointerState struct {
@@ -95,7 +100,7 @@ func runGesture(ctx context.Context, dev pointerDevice, width, height int, g Poi
 		backend = "getcursorpos-getasynckeystate"
 	case PointerMoveOperation:
 	case PointerDragOperation:
-		if !inBounds(g.ToX, g.ToY) || g.Duration < 32*time.Millisecond || g.Duration > 2*time.Second {
+		if !inBounds(g.ToX, g.ToY) || !ValidDragDuration(g.Duration) {
 			return out, errors.New("invalid drag destination or duration")
 		}
 		if g.DragTrace != nil {

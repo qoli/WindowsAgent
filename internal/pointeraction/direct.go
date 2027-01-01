@@ -62,7 +62,7 @@ func (request DirectClickRequest) Validate() error {
 	}
 	if request.Operation == windowsinput.PointerDragOperation {
 		if request.ToX == nil || request.ToY == nil || *request.ToX < 0 || *request.ToY < 0 ||
-			request.DurationMS < 32 || request.DurationMS > 2000 {
+			!windowsinput.ValidDragDuration(time.Duration(request.DurationMS)*time.Millisecond) {
 			return errors.New("drag requires a nonnegative toX and toY destination and durationMs between 32 and 2000")
 		}
 	} else if request.ToX != nil || request.ToY != nil || request.DurationMS != 0 {

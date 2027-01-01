@@ -3,6 +3,7 @@ package realtime
 import (
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/qoli/WindowsAgent/internal/evidencepull"
 	"github.com/qoli/WindowsAgent/internal/foreground"
@@ -56,14 +57,29 @@ type Limits struct {
 }
 
 type Config struct {
-	Task   Task   `json:"task"`
-	Scope  Scope  `json:"scope"`
-	Limits Limits `json:"limits"`
+	Task           Task   `json:"task"`
+	Scope          Scope  `json:"scope"`
+	Limits         Limits `json:"limits"`
+	DragDurationMS uint32 `json:"dragDurationMs,omitempty"`
+}
+
+const defaultDragDurationMS = 1000
+
+// EffectiveDragDurationMS sets the travel time for the entire gesture.
+// It never grants permission to use DRAG.
+func (c Config) EffectiveDragDurationMS() uint32 {
+	if c.DragDurationMS == 0 {
+		return defaultDragDurationMS
+	}
+	return c.DragDurationMS
 }
 
 func (c Config) Validate() error {
 	if err := c.Task.validate(); err != nil {
 		return err
+	}
+	if !windowsinput.ValidDragDuration(time.Duration(c.EffectiveDragDurationMS()) * time.Millisecond) {
+		return errors.New("dragDurationMs must be between 32 and 2000")
 	}
 	s, l := c.Scope, c.Limits
 	if l.Decisions < 0 || l.Actions < 0 ||
