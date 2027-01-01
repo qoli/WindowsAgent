@@ -1,8 +1,9 @@
 # Realtime Action
 
-**Qwen4 Streaming is the only active execution path.** Use the
+**Local Qwen4 Streaming is the default.** Use the
 [Go episode runner](../../cmd/realtime-action/README.md) on the Harness.
-It owns the [native workers](../../runtimes/qwen4-vision/README.md),
+It supports [native workers](../../runtimes/qwen4-vision/README.md) and
+[explicit API profiles](../../cmd/realtime-action/README.md#inference-profiles),
 reads Evidence pull v1 and dispatches authorized input via WindowsAgent.
 The [Python CLI](streaming/README.md) is a separate experiment.
 
@@ -10,16 +11,16 @@ The [Python CLI](streaming/README.md) is a separate experiment.
 
 1. Use the [guide authoring skill](../../.agents/skills/realtime-action-guide-authoring/SKILL.md).
    Astra writes one fixed guide and a separate visible completion condition.
-   Inspect the unmarked full frame at the same size Qwen4 receives.
+   Inspect the unmarked full frame at the same size the model receives.
 2. Go provides tools, streaming and the [inference loop](../../docs/design/realtime-action.md#required-loop-and-acceptance).
    For authorized interaction use `--enable-input` and supply only the task
    by default. Use explicit grants or limits only when the user requires them.
-3. Qwen4 answers the guide’s first-line visual question, then chooses one
+3. The selected model answers the guide’s first-line visual question, then chooses one
    command using that reading and the full guide. Each pointer target gets a
-   separate location request on the same frame. Qwen4 checks the effect
+   separate location request on the same frame. The model checks the effect
    on a new frame after the receipt. The Go runner accepts `CLICK`, `RIGHT`, `MOVE`, `DRAG`,
    `PRESS`, `CHORD`, `HOLD`, `TEXT`, `WAIT`, `DONE` and `HANDOFF`.
-   For a modified click Qwen4 names the physical modifiers. One invocation holds them through a left or right click.
+   For a modified click the model names the physical modifiers. One invocation holds them through a left or right click.
 4. Check `assessment.json` for the exit reason and assess the goal after exit. An input receipt or a
    `DONE` claim alone cannot establish success. See the
    [design and evidence requirements](../../docs/design/realtime-action.md).

@@ -46,14 +46,20 @@ func (n *Native) OpenStream(ctx context.Context, r *evidencereader.Reader, opt S
 	if n == nil || !n.claimed.CompareAndSwap(false, true) || n.plan == nil || n.vision == nil || n.language == nil {
 		return nil, ErrBusy
 	}
-	s, err := newSession(&Source{reader: r}, n)
+	stream, err := openStream(ctx, r, opt, validate, n)
 	if err != nil {
 		n.claimed.Store(false)
+	}
+	return stream, err
+}
+
+func openStream(ctx context.Context, r *evidencereader.Reader, opt StreamOptions, validate evidencereader.ValidateBinding, engine backend) (*Stream, error) {
+	s, err := newSession(&Source{reader: r}, engine)
+	if err != nil {
 		return nil, err
 	}
 	f, err := r.StartFeed(ctx, opt.Pull, validate)
 	if err != nil {
-		n.claimed.Store(false)
 		return nil, err
 	}
 	return &Stream{session: s, feed: f, reuseIdentical: opt.ReuseIdentical}, nil

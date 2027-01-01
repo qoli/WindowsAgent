@@ -2,7 +2,7 @@
 
 ## Status
 
-**Partially landed.** Realtime Action uses local Qwen4 Streaming exclusively.
+**Partially landed.** Realtime Action defaults to local Qwen4 Streaming.
 The [Go episode runner](../../cmd/realtime-action/README.md) combines
 [Evidence pull v1](evidence-pull-transport.md), [native Qwen4 inference](../../runtimes/qwen4-vision/README.md),
 a continuous decision session and foreground-bound input. The
@@ -18,12 +18,12 @@ historical experiments. They are neither dependencies nor fallback options.
   writes one fixed guide plus an independently understandable visible
   completion condition. Follow the [authoring contract](../../.agents/skills/realtime-action-guide-authoring/SKILL.md).
   Guide authoring grants no permission to operate a live surface.
-- **Qwen4** reads the unmarked screen, chooses one operation, and locates
+- **The selected model** reads the unmarked screen, chooses one operation, and locates
   any pointer targets on the same image. It checks effects and decides
   when to stop.
 - **Go Runtime** exposes tools, runs the inference loop, streams the latest
   screen and reports execution facts. It has no task policy. The Guideline
-  goes to Qwen4 intact. The runtime must not infer permissions, quotas,
+  goes to the selected model intact. The runtime must not infer permissions, quotas,
   progress, correctness or recovery steps from it.
 
 ## Required loop and acceptance
@@ -47,12 +47,12 @@ Continuous Evidence pull → four fresh frames on the same binding
                       └─ Fresh post-receipt capture
 ```
 
-Astra supplies one guide. Qwen4 owns every visual judgment. Each turn
+Astra supplies one guide. The selected model owns every visual judgment. Each turn
 starts with four eligible captures on one binding. Stability sees all four.
 Observe, Decide and all Locate requests share only the fourth image. New publications keep
 replacing the latest slot during prefill and decoding. A pixel change
 cannot interrupt inference or veto a valid command. The host records
-the change even if it affects the target. Qwen4 checks the effect using
+the change even if it affects the target. The model checks the effect using
 a frame acquired after the receipt and chooses how to proceed.
 
 Honor authorized commands even if the target seems wrong. Report
@@ -90,6 +90,20 @@ through inference. The episode runner checks the
 active binding and a newer native frame before dispatch.
 The Python experiment still uses its capture helper. Reaction continues to
 use the separate 1 Hz tap.
+
+## Inference selection
+
+The [Go launcher](../../cmd/realtime-action/README.md#inference-profiles)
+resolves a trusted profile once per episode. The profile's `api` selects
+local Qwen4, OpenAI Realtime, Responses or a Chat Completions adapter.
+Each adapter implements one frame and decision contract. With Chat
+Completions the profile can specify the exact model ID returned by a
+gateway and the field used for output limits. A mismatch ends the request. No
+provider is a fallback for another. API mode sends resized unmarked PNGs
+and the stage prompt to the selected endpoint. The API supplies no input
+tools. The existing Go parser, permissions, evidence barriers, cancellation
+and foreground checks apply to every model. The experimental API adapters
+require signed-in Windows acceptance before live deployment.
 
 ## Resident inference
 
@@ -135,7 +149,7 @@ image history.
 The [Go session](../../internal/realtime/session.go) has one owner, one
 immutable goal and guide, and one visible completion condition.
 
-0. **Stability** asks Qwen4 whether the screen is settled enough to use.
+0. **Stability** asks the model whether the screen is settled enough to use.
    One request contains four separate full-screen images in capture order.
    Internal instructions define the comparison and the two valid replies.
    The external layer is the complete, unchanged `task.guide` shared with
@@ -172,7 +186,7 @@ The [local tool protocol](../../internal/realtime/tool.go),
 unique turn ID, source and newer guard references and one literal input.
 Pointer calls carry native screen coordinates. `CLICK` and `RIGHT` select
 the button and optionally carry ordered physical `modifierKeys`. The Harness resolves local
-bindings once when authoring the guide and grants. Qwen4 chooses a literal
+bindings once when authoring the guide and grants. The model chooses a literal
 combination and locates its target separately. The adapter checks the complete
 combination, sends one [modified click](windows-action-runtime.md#modified-clicks)
 and verifies its ordered key receipts and release. It never translates
@@ -193,7 +207,7 @@ Scope and pointer-busy vetoes are recorded as unsent. They spend a decision
 without resetting the previous input or ending the episode on a veto count.
 A pre-write supersession discards the proposal. Missing, duplicated, mismatched or uncertain receipts stop
 the session without retry. An acknowledgement describes the command,
-leaving Qwen4 to check its effect. HANDOFF and DONE end the
+leaving the model to check its effect. HANDOFF and DONE end the
 conversation. See the [native replay scenarios](../../runtimes/qwen4-vision/README.md#conversation-acceptance).
 
 ## Execution and foreground changes
@@ -248,9 +262,9 @@ start, decision and post-exit assessment timings separate.
 The Go CLI supports ordinary and modified left and right clicks, pointer-only moves, single left-button drags, physical key presses, ordered
 chords, time-bounded holds, Unicode text, waiting, completion and handoff.
 See the [operation grammar and grants](../../cmd/realtime-action/README.md#explicit-input-authorization).
-Qwen4 checks progress against the latest full frame and execution history.
+The model checks progress against the latest full frame and execution history.
 Cross-turn key leases and persistent task memory remain open.
-Only a new Qwen4 decision can repeat an input. The guide owns retry strategy.
+Only a new model decision can repeat an input. The guide owns retry strategy.
 The CLI supports optional operation grants and caller budgets. With input
 enabled, an omitted scope covers the visible desktop. Pixel bounds cannot
 guarantee object protection or a once-only semantic operation. Report any

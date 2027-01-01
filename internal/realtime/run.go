@@ -17,11 +17,17 @@ import (
 
 const Protocol = "windowsagent-realtime-episode-v1"
 
+// InferencePlan is resolved once by the trusted launcher, never by an episode.
+type InferencePlan interface {
+	Identity() qwen4.Identity
+	StartEngine(context.Context, io.Writer) (qwen4.Engine, error)
+}
+
 // Runtime identifies one existing recorder run and one private worker plan.
 // The Harness is never given recorder-owner credentials.
 type Runtime struct {
 	EpisodePath    string
-	Plan           *qwen4.Plan
+	Plan           InferencePlan
 	Peer           *evidencereader.Peer
 	ReuseIdentical bool
 	RunID          string
@@ -29,6 +35,13 @@ type Runtime struct {
 	Origin         string
 	Listening      func()
 	Stderr         io.Writer
+}
+
+func OutputLimit(p InferencePlan) int {
+	if n := p.Identity().MaxOutputTokens; n > 0 {
+		return n
+	}
+	return MaxTokens
 }
 
 func fixedScope(s Scope) Scope {
@@ -112,7 +125,8 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 	// Configuration is the immutable snapshot. Never reopen the source on replay.
 	manifest["episodePath"] = rt.EpisodePath
 	manifest["traceVersion"] = 2
-	manifest["maxTokens"] = MaxTokens
+	limit := OutputLimit(rt.Plan)
+	manifest["maxTokens"] = limit
 	if err = j.document("manifest.json", manifest); err != nil {
 		return err
 	}
@@ -120,11 +134,11 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 		return err
 	}
 	begin := time.Now()
-	native, err := rt.Plan.Start(ctx, rt.Stderr)
+	engine, err := rt.Plan.StartEngine(ctx, rt.Stderr)
 	if err != nil {
 		return err
 	}
-	defer native.Close()
+	defer engine.Close()
 	a.StartupMS = milliseconds(begin)
 	if err = j.Record("ready", map[string]any{"startupMs": a.StartupMS}); err != nil {
 		return err
@@ -151,7 +165,7 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 		return j.Record("bound", h)
 	}
 	pull := evidencereader.Options{Fresh: true, WaitMS: 200, MaxAgeMS: cfg.Limits.MaxAgeMS}
-	live, err := native.OpenStream(ctx, r, qwen4.StreamOptions{Pull: pull, ReuseIdentical: rt.ReuseIdentical}, validate)
+	live, err := engine.OpenStream(ctx, r, qwen4.StreamOptions{Pull: pull, ReuseIdentical: rt.ReuseIdentical}, validate)
 	if err != nil {
 		return err
 	}
@@ -165,6 +179,7 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 	if err != nil {
 		return err
 	}
+	session.maxTokens = limit
 	e := episode{config: cfg, session: session, stream: live, host: w, log: j, result: a}
 	return e.run(ctx)
 }

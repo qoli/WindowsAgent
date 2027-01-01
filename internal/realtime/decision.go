@@ -1,5 +1,5 @@
 // Package realtime runs the model-owned Realtime Action protocol. Only
-// Qwen4 can read the screen, select an operation and report completion.
+// the selected model can read the screen, select an operation and report completion.
 // The host can decline a proposal, but cannot edit or replace one.
 package realtime
 
@@ -318,7 +318,7 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool, extra ...stri
 		if model, ok := s.stream.(interface {
 			FitsDecision(qwen4.DecisionPrompt, int) bool
 		}); ok {
-			return model.FitsDecision(p, MaxTokens)
+			return model.FitsDecision(p, s.outputLimit())
 		}
 		return true
 	}

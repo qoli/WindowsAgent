@@ -28,9 +28,10 @@ var (
 
 // Metrics are measured on one host. Windows QPC times never enter them.
 type Metrics struct {
-	Prompt int `json:"promptTokens"`
-	Tokens int `json:"generatedTokens"`
-	Reused int `json:"reusedTokens"`
+	Logprobs *ScoreTrace `json:"logprobs,omitempty"`
+	Prompt   int         `json:"promptTokens"`
+	Tokens   int         `json:"generatedTokens"`
+	Reused   int         `json:"reusedTokens"`
 	// Only Decide pins a variable length of text before the current image.
 	TextPin    int     `json:"textCheckpointTokens,omitempty"`
 	Accepted   int     `json:"draftAccepted"`
@@ -43,8 +44,10 @@ type Metrics struct {
 }
 
 type Answer struct {
-	Partial string `json:"-"`
-	Text    string `json:"text,omitempty"`
+	ServiceTier   string `json:"serviceTier,omitempty"`
+	ResolvedModel string `json:"resolvedModel,omitempty"`
+	Partial       string `json:"-"`
+	Text          string `json:"text,omitempty"`
 	Metrics
 }
 
@@ -160,6 +163,11 @@ func (n *Native) rememberTextPin(prefix []int) {
 }
 
 func (n *Native) ask(ctx context.Context, b branch) (Answer, error) {
+	if ms := n.plan.identity.TimeoutMS; ms > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(ms)*time.Millisecond)
+		defer cancel()
+	}
 	begin := time.Now()
 	t := n.plan.tokenizer
 	var ids []int
@@ -257,7 +265,7 @@ func (n *Native) generate(ctx context.Context, r generation) ([]int, Metrics, er
 	}
 	line := []byte("GENI ")
 	line = strconv.AppendInt(line, int64(r.limit), 10)
-	line = append(line, " "+samplingParameters...)
+	line = append(line, " "+n.plan.identity.Sampling...)
 	if r.pin == 0 {
 		line = append(line, " ckpt=0"...)
 	} else {
@@ -328,7 +336,7 @@ func (n *Native) generate(ctx context.Context, r generation) ([]int, Metrics, er
 			done <- err
 		}()
 		var err error
-		tokens, m, err = readResult(w.out, r.start, len(r.ids), r.limit, r.onToken)
+		tokens, m, err = readResult(w.out, r.start, len(r.ids), r.limit, r.onToken, n.plan.logprobs)
 		cancel()
 		pipeErr := <-done
 		if err != nil {
@@ -346,12 +354,15 @@ func (n *Native) generate(ctx context.Context, r generation) ([]int, Metrics, er
 	return tokens, m, nil
 }
 
-func readResult(r *bufio.Reader, start time.Time, prompt, limit int, onToken func(int)) ([]int, Metrics, error) {
+func readResult(r *bufio.Reader, start time.Time, prompt, limit int, onToken func(int), logprobs int) ([]int, Metrics, error) {
 	var tokens []int
 	var m Metrics
+	if logprobs >= 0 {
+		m.Logprobs = &ScoreTrace{}
+	}
 	resume := -1
 	bad := errors.New("malformed Strata response")
-	for range limit + prompt + 32 {
+	for range 2*limit + prompt + 32 {
 		line, err := r.ReadSlice('\n')
 		if err != nil {
 			return nil, m, err
@@ -359,6 +370,14 @@ func readResult(r *bufio.Reader, start time.Time, prompt, limit int, onToken fun
 		f := strings.Fields(string(line))
 		if len(f) < 2 {
 			return nil, m, bad
+		}
+		if m.Logprobs != nil && len(m.Logprobs.Scores) < len(tokens) {
+			score, ok := parseScore(f, logprobs)
+			if !ok {
+				return nil, m, bad
+			}
+			m.Logprobs.Scores = append(m.Logprobs.Scores, score)
+			continue
 		}
 		switch f[0] {
 		case "RESUME", "REUSED":

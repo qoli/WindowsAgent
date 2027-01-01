@@ -16,9 +16,8 @@ import (
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
 
-// Shared by the standalone and streaming paths. Omit seed for fresh Strata sampling.
+// Shared by the standalone and streaming paths.
 const reasoningEffort = "off"
-const samplingParameters = "temperature=1.0 top_p=0.95 top_k=20 min_p=0 penalty_present=0 penalty_repeat=1"
 
 const (
 	decisionLayout = "text-history-image-v1"
@@ -29,6 +28,8 @@ const (
 // Config is supplied locally at launch. No IPC request can select an
 // executable, model, precision, environment or server.
 type Config struct {
+	Sampling                                  Sampling
+	MaxOutputTokens, TimeoutMS                int
 	ModelDir, VisionExecutable, StrataProfile string
 	Width, Height                             int
 	// ImageOnly is for the standalone JSON API and image-only experiments.
@@ -37,28 +38,42 @@ type Config struct {
 }
 
 type Identity struct {
-	Model           string `json:"model"`
-	Vision          string `json:"vision"`
-	Language        string `json:"language"`
-	Device          string `json:"device"`
-	Width           int    `json:"width"`
-	Height          int    `json:"height"`
-	ImageTokens     int    `json:"imageTokens"`
-	PrefixTokens    int    `json:"prefixTokens"`
-	DecisionLayout  string `json:"decisionLayout,omitempty"`
-	CacheSlots      int    `json:"conversationCacheSlots,omitempty"`
-	CacheMiB        int    `json:"conversationCacheMiB,omitempty"`
-	Spec            int    `json:"spec"`
-	Context         int    `json:"context"`
-	PrefillLayers   int    `json:"prefillLayers,omitempty"`
-	ReasoningEffort string `json:"reasoningEffort"`
-	Sampling        string `json:"sampling"`
+	ExpectedResponseModel   string `json:"expectedResponseModel,omitempty"`
+	MaxTokensField          string `json:"maxTokensField,omitempty"`
+	ReasoningMode           string `json:"reasoningMode,omitempty"`
+	Verbosity               string `json:"verbosity,omitempty"`
+	ServiceTier             string `json:"serviceTier,omitempty"`
+	ImageContextCompression string `json:"imageContextCompression,omitempty"`
+	PromptCacheMode         string `json:"promptCacheMode,omitempty"`
+	PromptCacheTTL          string `json:"promptCacheTtl,omitempty"`
+	PromptCacheRetention    string `json:"promptCacheRetention,omitempty"`
+	API                     string `json:"api"`
+	ImageDetail             string `json:"imageDetail,omitempty"`
+	TimeoutMS               int    `json:"timeoutMs,omitempty"`
+	MaxOutputTokens         int    `json:"maxOutputTokens,omitempty"`
+	Model                   string `json:"model"`
+	Vision                  string `json:"vision"`
+	Language                string `json:"language"`
+	Device                  string `json:"device"`
+	Width                   int    `json:"width"`
+	Height                  int    `json:"height"`
+	ImageTokens             int    `json:"imageTokens"`
+	PrefixTokens            int    `json:"prefixTokens"`
+	DecisionLayout          string `json:"decisionLayout,omitempty"`
+	CacheSlots              int    `json:"conversationCacheSlots,omitempty"`
+	CacheMiB                int    `json:"conversationCacheMiB,omitempty"`
+	Spec                    int    `json:"spec"`
+	Context                 int    `json:"context"`
+	PrefillLayers           int    `json:"prefillLayers,omitempty"`
+	ReasoningEffort         string `json:"reasoningEffort"`
+	Sampling                string `json:"sampling"`
 	// Identifies binaries, configuration and tokenizer. Not a digest of weights.
 	Configuration string `json:"configurationSha256"`
 }
 
 type Plan struct {
 	strataVision     bool
+	logprobs         int // -1 disables per-token scores
 	identity         Identity
 	tokenizer        *tokenizer
 	vision, language command
@@ -107,6 +122,13 @@ func exists(path string, dir bool) bool {
 // Inspect performs a CPU-only preflight. It never opens model tensors or
 // starts either worker, so it is safe while the accelerator is reserved.
 func Inspect(c Config) (*Plan, error) {
+	sampling, err := c.Sampling.parameters()
+	if err != nil {
+		return nil, err
+	}
+	if c.TimeoutMS < 0 || int64(c.TimeoutMS) > (1<<63-1)/1000000 {
+		return nil, errors.New("invalid Qwen4 timeoutMs")
+	}
 	w, h := c.Width, c.Height
 	if w < 32 || h < 32 || w%32 != 0 || h%32 != 0 || w > 2048*1024/h {
 		return nil, errors.New("invalid visual grid")
@@ -272,12 +294,23 @@ func Inspect(c Config) (*Plan, error) {
 		}
 		fmt.Fprintf(hash, "%x\n", sha256.Sum256(b))
 	}
-	fmt.Fprintf(hash, "%d %d %q %s %s", w, h, lm.args, reasoningEffort, samplingParameters)
+	if c.MaxOutputTokens != 0 {
+		minimum, err := tok.stabilityPrompt("?", 1)
+		if err != nil || c.MaxOutputTokens < 1 || c.MaxOutputTokens > ctx-len(minimum)-contextReserve {
+			return nil, errors.New("maxOutputTokens leaves no room for four Qwen4 Stability frames")
+		}
+	}
+	fmt.Fprintf(hash, "%d %d %q %s %s", w, h, lm.args, reasoningEffort, sampling)
+	if c.MaxOutputTokens != 0 || c.TimeoutMS != 0 {
+		fmt.Fprintf(hash, " output=%d timeout=%d", c.MaxOutputTokens, c.TimeoutMS)
+	}
 	if !c.ImageOnly {
 		fmt.Fprintf(hash, " %s", decisionLayout)
 	}
 	id := Identity{
-		ReasoningEffort: reasoningEffort, Sampling: samplingParameters, Model: sp.Model, Vision: provider, Language: "Strata " + strataVersion + " FP16",
+		API:             "qwen4",
+		ReasoningEffort: reasoningEffort, Sampling: sampling, Model: sp.Model, Vision: provider, Language: "Strata " + strataVersion + " FP16",
+		MaxOutputTokens: c.MaxOutputTokens, TimeoutMS: c.TimeoutMS,
 		Device: "Apple M2 Ultra", Width: w, Height: h, ImageTokens: w * h / 1024,
 		PrefillLayers: layers,
 		PrefixTokens:  len(tok.prefix), Spec: sp.Spec, Context: ctx, Configuration: fmt.Sprintf("%x", hash.Sum(nil)),
@@ -285,7 +318,7 @@ func Inspect(c Config) (*Plan, error) {
 	if !c.ImageOnly {
 		id.DecisionLayout, id.CacheSlots, id.CacheMiB = decisionLayout, cacheSlots, cacheMiB
 	}
-	return &Plan{identity: id, tokenizer: tok, vision: vision, strataVision: c.StrataVision, language: lm}, nil
+	return &Plan{identity: id, logprobs: valueOr(c.Sampling.TopLogprobs, -1), tokenizer: tok, vision: vision, strataVision: c.StrataVision, language: lm}, nil
 }
 
 // Only the dedicated Strata build advertises this extension. Ordinary

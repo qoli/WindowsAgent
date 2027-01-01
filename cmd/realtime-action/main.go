@@ -1,4 +1,4 @@
-// realtime-action runs one bounded, locally supervised Qwen4 episode.
+// realtime-action runs one bounded, locally supervised model episode.
 // It attaches to a recording. It has no recorder credentials or start API.
 package main
 
@@ -138,13 +138,13 @@ func run() (retErr error) {
 	if err != nil {
 		return err
 	}
-	p, err := resolveInference(flag.CommandLine, *config, cfg)
+	p, err := resolveInference(flag.CommandLine, *config, cfg, *reuse)
 	if err != nil {
 		return err
 	}
 	out := json.NewEncoder(os.Stdout)
 	if *check {
-		return out.Encode(map[string]any{"event": "checked", "maxTokens": realtime.MaxTokens, "protocol": realtime.Protocol, "runtime": p.Identity(), "input": *input, "reuseIdentical": *reuse})
+		return out.Encode(map[string]any{"event": "checked", "maxTokens": realtime.OutputLimit(p), "protocol": realtime.Protocol, "runtime": p.Identity(), "input": *input, "reuseIdentical": *reuse})
 	}
 	if *runID == "" || (*input && *origin == "") || *fps < 1 || *fps > 30 {
 		return realtime.ErrTask

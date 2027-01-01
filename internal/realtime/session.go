@@ -85,7 +85,7 @@ func (p Proposal) trace(reason string) any {
 	}{p, p.Op.point(p.Point), p.Op.destination(p.To), reason}
 }
 
-// MaxTokens is the generated response limit per inference.
+// MaxTokens is the default per-request output budget.
 const MaxTokens = 1500
 
 // TokenBudget records the request even when no valid answer was returned.
@@ -133,6 +133,7 @@ type Boundary func(context.Context, Stage, *evidencereader.Sample, Proposal) err
 // One owner advances the session. Input execution is asynchronous and
 // there is no queue of decisions or tool requests.
 type Session struct {
+	maxTokens               int
 	gridEnabled             bool // Experimental only. No live entry point enables batch inference.
 	feedback                string
 	progress                Progress
@@ -157,6 +158,13 @@ type Session struct {
 	pending       *Turn
 	flight        *flight
 	terminal      bool
+}
+
+func (s *Session) outputLimit() int {
+	if s.maxTokens > 0 {
+		return s.maxTokens
+	}
+	return MaxTokens
 }
 
 func NewSession(task Task, stream Stream) (*Session, error) {
@@ -280,9 +288,10 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			return "", ctx.Err()
 		}
 		cold := handle == ""
+		limit := s.outputLimit()
 
 		if s.journal != nil {
-			progress := map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "region": region, "prompt": prompt, "limit": MaxTokens, "thinkingTrace": false}
+			progress := map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "region": region, "prompt": prompt, "limit": limit, "thinkingTrace": false}
 			if stage == Stability {
 				progress["stabilityFrames"] = t.StabilityFrames
 			}
@@ -302,13 +311,13 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		var res qwen4.Result
 		var e error
 		if stage == Stability {
-			res, e = s.stream.AskStability(ctx, frames, prompt, MaxTokens)
+			res, e = s.stream.AskStability(ctx, frames, prompt, limit)
 		} else if decision != nil {
-			res, e = s.stream.AskDecision(ctx, *decision, MaxTokens)
+			res, e = s.stream.AskDecision(ctx, *decision, limit)
 		} else if region == nil {
-			res, e = s.stream.Ask(ctx, prompt, MaxTokens)
+			res, e = s.stream.Ask(ctx, prompt, limit)
 		} else {
-			res, e = s.stream.AskRegion(ctx, *region, prompt, MaxTokens)
+			res, e = s.stream.AskRegion(ctx, *region, prompt, limit)
 		}
 		// Keep PNG encoding out of the sample-to-inference interval.
 		if s.journal != nil {
@@ -323,7 +332,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 				return "", err
 			}
 		}
-		budget := TokenBudget{MaxTokens: MaxTokens, Prompt: prompt, Stage: stage, Truncated: e == qwen4.ErrLimit, ElapsedMS: res.ElapsedMS}
+		budget := TokenBudget{MaxTokens: limit, Prompt: prompt, Stage: stage, Truncated: e == qwen4.ErrLimit, ElapsedMS: res.ElapsedMS}
 		if e != nil {
 			budget.Failure = e.Error()
 		}

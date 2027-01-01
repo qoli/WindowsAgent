@@ -1,9 +1,9 @@
-# Run one Qwen4 Streaming episode
+# Run one Realtime Action episode
 
 `realtime-action` is the Go Harness entry point for
 [Realtime Action](../../docs/design/realtime-action.md).
-The Harness keeps the vision and language workers resident for one episode.
-Only Qwen4 reads the unmarked screen, proposes operations, chooses points,
+Local Qwen4 Streaming is the default. A trusted launcher may explicitly
+select a remote API for the whole episode. The selected model reads the unmarked screen, proposes operations, chooses points,
 checks their effects and judges the final condition. The Windows service
 continues to own capture, foreground checks and literal input.
 
@@ -12,10 +12,9 @@ continues to own capture, foreground checks and literal input.
 1. Use the [guide authoring contract](../../.agents/skills/realtime-action-guide-authoring/SKILL.md).
    Keep the original goal separate from the guide. Authorization to write a
    guide does not grant access to a live desktop.
-2. Select the Qwen4 checkpoint and a private Strata profile with GPU vision.
+2. For local inference, select the Qwen4 checkpoint and a private Strata profile with GPU vision.
    Run `go build -o .build/qwen4/realtime-action ./cmd/realtime-action` from
-   the repository root. The Go process uses the native inference library
-   directly. There is no Python, cloud service or shared chat server in the loop.
+   the repository root for either mode. Only custom vision needs the [MLX build](../../runtimes/qwen4-vision/README.md#build).
 3. Save an immutable UTF-8 JSON document outside the checkout. Set
    `EPISODE` to its absolute path. This read-only example uses a test panel.
 
@@ -44,14 +43,50 @@ standalone visual question that can be answered on any turn. Observe
 receives only this first line and the latest full frame.
 Decide receives the same image, the quoted answer, the goal, the full guide,
 the completion condition and available execution history. Live inference
-reserves 1500 output tokens per request. The offline check cannot predict
+reserves 1500 output tokens per request by default. The offline check cannot predict
 the size of a future reading.
 Use exact field names and omit unused optional constraints. Duplicate,
 unknown, null and incomplete fields are errors.
 
-## Local vision selection
+## Inference profiles
 
-Use `--config` with a JSON object containing `api` (`qwen4`), `model` and `strataProfile`. Explicit CLI flags override the file. Custom vision defaults to off.
+Keep inference settings in a separate private JSON file. Pass its path
+with `--config`. Explicit command-line options take precedence over matching
+fields, followed by the file, then built-in defaults. Use exact field names.
+The profile requires `api` and `model`. No profile is needed for the existing
+local flags. Changing the file affects the next launch only. The selected
+`api` determines both request encoding and response parsing. The runner
+never guesses a protocol from the model name, URL or a failed request.
+
+See the [繁體中文參數表](inference-config.zh-Hant.md) for a comparison by
+backend. The binary lists each JSON field, CLI flag, supported APIs and usage
+without opening a profile, reading credentials or running an episode.
+
+```sh
+.build/qwen4/realtime-action --list-config
+.build/qwen4/realtime-action --list-config --api qwen4 | jq -r '.[] | [.field,.flag,.usage] | @tsv'
+```
+
+| Setting | CLI | Meaning |
+| --- | --- | --- |
+| `api` | `--api` | `qwen4` (default), `openai-realtime` (WebSocket), `openai-responses` (HTTPS), or `openai-chat-completions` (Chat Completions) |
+| `model` | `--model` | Absolute local checkpoint directory or remote model ID |
+| `reasoningEffort` | `--reasoning-effort` | Local Qwen4 always uses `off`. Realtime and Responses require a value. Omit for Chat Completions to leave the provider default intact. |
+| `width`, `height` | `--width`, `--height` | Full frame sent to inference, default 960 × 544. Input dispatch still uses native coordinates. |
+| `strataProfile` | `--strata-profile` | Required local Qwen4 profile. Default vision uses its `vision` block. |
+| `customVision` | `--custom-vision` | Qwen4 only. Defaults to false. Use `--custom-vision=false` to override true in JSON. |
+| `vision` | `--vision` | Absolute MLX executable path. Only required and used when custom vision is enabled. |
+| `imageDetail` | `--image-detail` | Remote image detail, `high` by default. All remote APIs allow `low`, `auto` and `high`. Responses also accepts `original` where supported. |
+| `maxOutputTokens` | `--max-output-tokens` | Per-request output budget including reasoning, default 1500. Realtime accepts 1–4096. Qwen4 must fit the prompt and images in context. |
+| `timeoutMs` | `--timeout-ms` | Positive per-request deadline in milliseconds. Defaults to 90000 remotely and the episode deadline locally. The episode deadline always applies. |
+| `apiKeyEnv` | `--api-key-env` | Variable name only. The official endpoints default to `OPENAI_API_KEY`. |
+| `envFile` | `--env-file` | Absolute path to a private env file. When specified, only that file supplies the named key. |
+| `endpoint` | `--endpoint` | Optional full compatible `wss` or `https` URL including path. Omit credentials, query parameters and fragments. Use a dedicated key for custom endpoints. Chat Completions can also use a trusted private HTTP endpoint as described below. |
+| `apiKeyFile` | `--api-key-file` | Chat Completions only. Absolute path to an existing single-line key file. Mutually exclusive with `apiKeyEnv` and `envFile`. |
+| `expectedResponseModel` | `--expected-response-model` | Chat Completions only. Exact model ID the gateway must report when it resolves an alias. |
+| `maxTokensField` | `--max-tokens-field` | Chat Completions only. Send the budget as `max_completion_tokens` (default) or `max_tokens`. |
+
+### Local vision selection
 
 The default GPU reader needs absolute `vision.exe`, `vision.mmproj` and
 `vision.model` paths and `vision.gpu=true` in the Strata profile. Its token
@@ -61,9 +96,148 @@ from the matching base profile. To keep the previous MLX path, pass
 alongside `"vision"` in the launcher JSON. A path alone never starts MLX.
 Check `runtime.vision` with `--check`. Failure never changes providers.
 
+### Sampling and diagnostics
+
+Use these fields at the top level. An omitted Responses setting stays absent
+on the wire. Some models reject explicit defaults or combinations with
+[reasoning](https://developers.openai.com/api/docs/guides/reasoning#reasoning-effort).
+The [Realtime response event](https://developers.openai.com/api/reference/resources/realtime/client-events#response.create)
+accepts none of the fields in this table. Unsupported API fields fail preflight.
+
+| Field | Qwen4 default and range | Responses where supported |
+| --- | --- | --- |
+| `temperature` | 1, nonnegative. Zero selects greedy decoding. | 0–2 |
+| `topP` | 0.95, greater than 0 and at most 1 | 0–1 |
+| `topK` | 20, integer 1–64 | unavailable |
+| `minP` | 0, relative probability threshold 0–1 | unavailable |
+| `seed` | Omitted or 0 gives fresh randomness. A positive uint64 seeds each request independently. | unavailable |
+| `penaltyLastN` | 0 disables penalties. Set 1–4096 to count recent tokens. | unavailable |
+| `presencePenalty`, `frequencyPenalty` | 0, additive penalties per seen token or per occurrence | unavailable |
+| `repetitionPenalty` | 1, positive multiplier | unavailable |
+| `logitBias` | Omitted. Map decimal token IDs to −100…100. −100 excludes a token. | unavailable |
+| `topLogprobs` | Omitted disables logging. 0 records the chosen score, 1–20 adds top scores. | 0–20 |
+
+Chat Completions shares the Responses ranges for `temperature`, `topP` and
+`topLogprobs`. It also accepts `presencePenalty` and `frequencyPenalty`
+from −2 to 2, `logitBias` from −100 to 100 for nonnegative model token IDs,
+and `seed` from 0 to 2⁶³−1. Omitted options stay off the wire. An explicit
+Chat seed of 0 is sent as 0. The provider determines its effect.
+
+The optional `answer.logprobs.scores` array holds numeric log probabilities in
+output order. Strata reports raw scores before sampling and includes the
+stop token. Responses reports scores for output text only. No alternative
+token text or IDs enter this trace. These values describe token selection,
+not the probability of a correct GUI action.
+
+Responses-only controls include `verbosity` (low/medium/high),
+`reasoningMode` (standard/pro), `imageContextCompression` (auto/enabled/disabled)
+and `serviceTier` (auto/default/flex/fast/priority/ultrafast). Setting a
+tier or mode can change costs. `promptCacheMode` selects implicit or explicit
+caching. This runner adds no explicit breakpoints, so explicit mode disables
+implicit caching. `promptCacheTtl` sets the minimum lifetime (30m/12h).
+`promptCacheRetention` is the legacy maximum retention policy (in_memory/24h).
+All are omitted by default. See the [Responses reference](https://developers.openai.com/api/reference/resources/responses/methods/create).
+
+### API examples
+
+This [Realtime API](https://developers.openai.com/api/reference/resources/realtime/client-events#response.create)
+profile uses the default `wss://api.openai.com/v1/realtime` endpoint.
+
+```json
+{
+  "api": "openai-realtime",
+  "model": "gpt-realtime-2.1",
+  "reasoningEffort": "medium",
+  "imageDetail": "high",
+  "width": 960,
+  "height": 544,
+  "maxOutputTokens": 1500,
+  "timeoutMs": 90000
+}
+```
+
+For reasoning-capable Realtime models choose a supported level from
+`minimal`, `low`, `medium`, `high` or `xhigh`. For non-reasoning models
+such as `gpt-realtime-1.5`, use `off` to omit the reasoning parameter.
+The client keeps one WebSocket and sends each request with explicit input,
+`conversation: "none"`, text output and no tools. It waits for a matching
+completed response. Partial text never authorizes an operation.
+
+This [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create)
+profile uses `https://api.openai.com/v1/responses` with `store: false`.
+
+```json
+{
+  "api": "openai-responses",
+  "model": "gpt-5.4",
+  "reasoningEffort": "none",
+  "imageDetail": "original"
+}
+```
+
+Responses accepts a model-specific subset of `none`, `minimal`, `low`,
+`medium`, `high`, `xhigh` and `max`. The server validates availability
+and model-specific parameters. A rejected setting or connection failure
+ends the episode without retrying or switching providers.
+
+### Chat Completions gateways
+
+For an OpenAI-compatible server use a separate local profile. This example
+selects a custom endpoint with a dedicated environment variable. Replace
+the example model IDs with the IDs from the gateway.
+
+```json
+{
+  "api": "openai-chat-completions",
+  "endpoint": "https://gateway.example/v1/chat/completions",
+  "apiKeyEnv": "GATEWAY_API_KEY",
+  "model": "provider/vision",
+  "expectedResponseModel": "vision-release",
+  "maxTokensField": "max_tokens",
+  "maxOutputTokens": 8192
+}
+```
+
+The runner sends one non-streaming user message with ordered text and PNG
+image parts. It accepts one finished assistant text choice with token usage.
+A truncated reply, a refusal, a tool call or a model mismatch cannot reach
+the decision parser. Only the final content is read. If the gateway supports
+`reasoning_effort`, set `reasoningEffort` to `none`, `minimal`, `low`,
+`medium`, `high` or `xhigh`. Omission sends no effort field.
+
+Without `expectedResponseModel`, the returned ID must match the requested
+model or its dated snapshot, pinned at the first reply. An explicit ID
+requires an exact match, even on the first reply. Omit `endpoint` to use
+`https://api.openai.com/v1/chat/completions`. A custom URL must include
+the entire path and a dedicated credential source. Use HTTPS when possible.
+Plain HTTP sends the key and screen contents unencrypted and is restricted
+to literal private or loopback IPs and `localhost`. These HTTP connections
+bypass environment proxies. Redirects are rejected.
+
+Only select remote inference for screens and tasks authorized for that
+provider. Even a read-only episode sends screenshots, instructions and
+decision context outside the Harness and may incur charges. The local
+launcher reads the selected key from the environment, a literal `NAME=value`
+assignment in an env file, or the dedicated Chat key file. It never executes a file. Keep keys out of
+the repository, command arguments, episode JSON and profile JSON.
+
+```sh
+.build/qwen4/realtime-action --check --episode "$EPISODE" --config "$INFERENCE_CONFIG"
+.build/qwen4/realtime-action --check --episode "$EPISODE" --config "$INFERENCE_CONFIG" \
+  --model gpt-realtime-2.1 --reasoning-effort high
+```
+
+Use the same options in place of the three local worker flags when
+attaching. The check reads no API key and performs no provider request.
+The check and manifest report the effective provider, model, effort,
+dimensions and limits. The journal records the returned model ID in
+`answer.resolvedModel` for API calls. Provider credentials and URLs are
+excluded from those records. Keep the profile outside the episode JSON
+so that a supplied task cannot select a network destination.
+
 ## Check and attach
 
-Check the document and local model metadata without opening a network
+Check the document and inference settings without opening a network
 connection, starting a worker or issuing input.
 
 ```sh
@@ -73,7 +247,7 @@ connection, starting a worker or issuing input.
 ```
 
 Each turn starts with **Stability**. Go gathers four fresh captures on the
-same binding with increasing sequence numbers. Qwen4 receives all four
+same binding with increasing sequence numbers. The selected model receives all four
 full-screen images in one request, oldest first. It decides whether the
 layout is settled enough to act on. A binding change discards the window.
 
@@ -121,12 +295,12 @@ owner makes the local connect request. In dial mode the Harness connects.
 The episode owns only its reader lease. Requested rates are 1–30 fps,
 independent of the 1 Hz event tap. Samples can be replaced before use.
 Neither configuration nor requested fps guarantees inference throughput.
-The default vision size is 960×544, with 510 visual tokens. Guards, saved
+The default vision size is 960×544, with 510 visual tokens on local Qwen4. Guards, saved
 evidence and input coordinates use the full native primary display.
 
 ### Repeated frames
 
-The default is to encode every new decision frame. To enable
+The following optimization is local to Qwen4. The default is to encode every new decision frame. To enable
 [exact image reuse](../../runtimes/qwen4-vision/README.md#prefix-reuse-and-interruption),
 add `--reuse-identical` to the check and run commands. Both the check
 result and `manifest.json` report `reuseIdentical`. The Stability request on a
@@ -141,8 +315,8 @@ The full native image must match even inside a decorative motion region.
 Decide describes each target in a short phrase using the exact
 label or object name, color, rough screen position and relation to a nearby
 landmark when visible. Each drag endpoint needs its own description.
-Locate receives only the same image and one description. Qwen4 returns
-`X,Y` from 0 to 999 inclusive, left to right and top to bottom. If Qwen4
+Locate receives only the same image and one description. The model returns
+`X,Y` from 0 to 999 inclusive, left to right and top to bottom. If the model
 adds an explanation, Locate accepts a single coordinate pair at the end
 of the final paragraph, including parenthesized or Markdown-formatted
 answers. Multiple pairs in that paragraph are ambiguous and rejected.
@@ -159,7 +333,7 @@ Explicit region bounds use the same 0–999 scale in the prompt.
 
 The episode follows the visible primary screen across applications. No
 process list is required. A foreground transition revokes the old proposal,
-including on A → B → A. Qwen4 sees the new screen and decides again with
+including on A → B → A. The model sees the new screen and decides again with
 the same guide, delivered input history and remaining budgets. Each input
 is still bound to the foreground observed for that decision.
 
@@ -199,7 +373,7 @@ scope in place of the read-only scope.
 }
 ```
 
-Qwen4 chooses one complete command per decision. The following commands
+The selected model chooses one complete command per decision. The following commands
 are independent examples for that scope.
 
 | Model reply | Authorized effect |
@@ -215,7 +389,7 @@ are independent examples for that scope.
 | `TEXT "Hello 世界"` | Type 1–256 Unicode characters as a JSON string, including escaped tabs and line breaks, excluding NUL |
 | `WAIT`, `DONE`, `HANDOFF` | Take a new observation, claim completion, or hand off |
 
-- Qwen4 receives the actual command history and receipts without repetition or proximity hints.
+- The selected model receives the actual command history and receipts without repetition or proximity hints.
 - In an explicit scope grant each input operation separately. A single key grants no chords or holds.
   Use exact [Windows key names](../../docs/design/windows-action-runtime.md#direct-keyboard-operations).
   A chord contains 2–8 distinct virtual keys. A hold contains 1–8 and has
@@ -244,7 +418,7 @@ are independent examples for that scope.
   key and button release. The pointer bounds apply to each target.
 - Resolve any local bindings once in the Harness before writing the
   guide. Put the same final `Key_*` names in the guide and grant.
-  Qwen4 selects a literal combination. Windows sends those exact keys.
+  The model selects a literal combination. Windows sends those exact keys.
   Keep mapping instructions and logical aliases out of the episode.
   [Panel cases](testdata/keyboard/modified-clicks.json) assume a standard layout.
 - Physical keys follow the PC's layout and remapping. `TEXT` requests
@@ -330,7 +504,7 @@ Both WindowsAgent and the Go Harness need builds that carry diagnostics.
 
 ### Token usage
 
-Decide automatically reuses the task and growing history across frames.
+Local Qwen4 Decide automatically reuses the task and growing history across frames.
 The check result and manifest report `decisionLayout`,
 `conversationCacheSlots` and `conversationCacheMiB` under `runtime`.
 This is independent of `--reuse-identical`.
@@ -341,7 +515,7 @@ separately. Decide also reports `textCheckpointTokens`, the reusable cut
 requested for future turns. A cold call can have a nonzero checkpoint
 and zero tokens reused. A changed prefix or eviction can cause a miss.
 
-Reasoning is fixed to `off`. Each live decision allows up to 1500 generated
+Local Qwen4 reasoning is fixed to `off`. Each local decision defaults to 1500 generated
 tokens for the response. The prompt and image are separate. The check output, manifest
 and turn budgets report this setting. Reaching the limit without a complete
 answer ends the episode with `QWEN4_OUTPUT_LIMIT` without dispatching a

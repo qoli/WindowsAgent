@@ -9,15 +9,14 @@ import (
 	"reflect"
 	"unicode/utf8"
 
+	"github.com/qoli/WindowsAgent/internal/modelapi"
 	"github.com/qoli/WindowsAgent/internal/qwen4"
+	"github.com/qoli/WindowsAgent/internal/realtime"
 	"github.com/qoli/WindowsAgent/internal/strictjson"
 )
 
 type inferenceConfig struct {
-	API           string `json:"api"`
-	Model         string `json:"model"`
-	Width         int    `json:"width,omitempty"`
-	Height        int    `json:"height,omitempty"`
+	modelapi.Config
 	CustomVision  *bool  `json:"customVision,omitempty"`
 	Vision        string `json:"vision,omitempty"`
 	StrataProfile string `json:"strataProfile,omitempty"`
@@ -54,7 +53,7 @@ func readInference(path string) (inferenceConfig, error) {
 	return c, nil
 }
 
-func resolveInference(fs *flag.FlagSet, path string, cli inferenceConfig) (*qwen4.Plan, error) {
+func resolveInference(fs *flag.FlagSet, path string, cli inferenceConfig, reuse bool) (realtime.InferencePlan, error) {
 	c := cli
 	if path != "" {
 		file, err := readInference(path)
@@ -66,6 +65,9 @@ func resolveInference(fs *flag.FlagSet, path string, cli inferenceConfig) (*qwen
 		}
 		if file.Height == 0 {
 			file.Height = 544
+		}
+		if file.MaxOutputTokens == 0 {
+			file.MaxOutputTokens = realtime.MaxTokens
 		}
 		// Reuse the same option definitions for overrides. Non-inference flags
 		// (notably --enable-input) never participate in profile resolution.
@@ -82,15 +84,28 @@ func resolveInference(fs *flag.FlagSet, path string, cli inferenceConfig) (*qwen
 			return nil, errors.New("invalid inference override")
 		}
 	}
-	if c.API != "qwen4" {
-		return nil, errors.New("expected qwen4")
+	if c.MaxOutputTokens < 1 {
+		return nil, errors.New("maxOutputTokens must be positive")
 	}
-	custom := c.CustomVision != nil && *c.CustomVision
-	if custom && c.Vision == "" {
-		return nil, errors.New("customVision requires an absolute --vision executable")
+	if c.API == "qwen4" {
+		if c.ReasoningEffort != "" && c.ReasoningEffort != "off" {
+			return nil, errors.New("local Qwen4 reasoning is always off")
+		}
+		if c.APIKeyEnv != "" || c.EnvFile != "" || c.Endpoint != "" || c.ImageDetail != "" || c.ResponseOptions != (modelapi.ResponseOptions{}) || c.ChatOptions != (modelapi.ChatOptions{}) {
+			return nil, errors.New("remote options cannot be used with qwen4")
+		}
+		custom := c.CustomVision != nil && *c.CustomVision
+		if custom && c.Vision == "" {
+			return nil, errors.New("customVision requires an absolute --vision executable")
+		}
+		return qwen4.Inspect(qwen4.Config{
+			StrataVision: !custom,
+			ModelDir:     c.Model, VisionExecutable: c.Vision, StrataProfile: c.StrataProfile, Width: c.Width, Height: c.Height,
+			Sampling: c.Sampling, MaxOutputTokens: c.MaxOutputTokens, TimeoutMS: c.TimeoutMS,
+		})
 	}
-	return qwen4.Inspect(qwen4.Config{
-		StrataVision: !custom,
-		ModelDir:     c.Model, VisionExecutable: c.Vision, StrataProfile: c.StrataProfile, Width: c.Width, Height: c.Height,
-	})
+	if reuse || c.CustomVision != nil || c.Vision != "" || c.StrataProfile != "" {
+		return nil, errors.New("custom-vision, vision, strata-profile and reuse-identical require qwen4")
+	}
+	return modelapi.Inspect(c.Config)
 }

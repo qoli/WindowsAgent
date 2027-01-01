@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -71,10 +72,15 @@ func TestWorkerHelper(t *testing.T) {
 	s := bufio.NewScanner(os.Stdin)
 	for s.Scan() {
 		f := strings.Fields(s.Text())
-		if len(f) != 12 || f[0] != "GENI" || strings.Join(f[2:8], " ") != "temperature=1.0 top_p=0.95 top_k=20 min_p=0 penalty_present=0 penalty_repeat=1" {
+		want := "temperature=1.0 top_p=0.95 top_k=20 min_p=0 penalty_present=0 penalty_repeat=1"
+		if mode == "sampling" {
+			want = "temperature=0.4 top_p=0.8 top_k=8 min_p=0.02 penalty_present=-0.1 penalty_repeat=1.2 penalty_freq=0.3 penalty_last_n=96 seed=42 logit_bias=1:2,12:-100 logprobs=1"
+		}
+		end := len(f) - 4
+		if end < 3 || f[0] != "GENI" || strings.Join(f[2:end], " ") != want {
 			os.Exit(6)
 		}
-		f = append(f[:2], f[8:]...)
+		f = append(f[:2], f[end:]...)
 		if !strings.HasPrefix(f[3], "img_keys=") {
 			os.Exit(6)
 		}
@@ -141,10 +147,44 @@ func TestWorkerHelper(t *testing.T) {
 			generated += 4096
 		}
 		fmt.Println("T", features[20])
+		if mode == "sampling" {
+			fmt.Println("LP -0.3 0:-0.3")
+		}
 		fmt.Println("T", endMessage)
+		if mode == "sampling" {
+			fmt.Println("LP -0.01 248046:-0.01")
+		}
 		fmt.Printf("DONE %d %d 2.0 1.0 stop 1 2 %d 0 0\n", generated, prompt, reuse)
 	}
 	os.Exit(0)
+}
+
+func TestNativeSamplingOnWire(t *testing.T) {
+	n := simulated(t, "sampling")
+	var s Sampling
+	if err := json.Unmarshal([]byte(`{"temperature":0.4,"topP":0.8,"topK":8,"minP":0.02,"presencePenalty":-0.1,"frequencyPenalty":0.3,"repetitionPenalty":1.2,"penaltyLastN":96,"logitBias":{"12":-100,"1":2},"seed":42,"topLogprobs":1}`), &s); err != nil {
+		t.Fatal(err)
+	}
+	wire, err := s.parameters()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.plan.identity.Sampling, n.plan.logprobs = wire, *s.TopLogprobs
+	ctx := context.Background()
+	if err := n.prepare(ctx, 1, 1, make([]byte, 4)); err != nil {
+		t.Fatal(err)
+	}
+	a, err := n.ask(ctx, branch{key: 1, prompt: "a", limit: 5})
+	if err != nil || a.Text != "yes" || a.Logprobs == nil || len(a.Logprobs.Scores) != 2 ||
+		a.Logprobs.Scores[0].Logprob != -0.3 || !slices.Equal(a.Logprobs.Scores[1].Top, []float64{-0.01}) {
+		t.Fatal(err, a)
+	}
+	for _, line := range []string{"", "LP nan 0:0\n", "LP -0.8 1:nan\n", "LP -0.8\n", "LP -0.8 1:-0.7\nLP -0.8 1:-0.7\n"} {
+		raw := "T 0\n" + line + "DONE 1 1 1 1 stop 0 0 0\n"
+		if _, _, err := readResult(bufio.NewReader(strings.NewReader(raw)), time.Now(), 1, 1, nil, 1); err == nil {
+			t.Fatal("invalid token score", line)
+		}
+	}
 }
 
 func simulatedPlan(t *testing.T, mode string) *Plan {
@@ -156,7 +196,8 @@ func simulatedPlan(t *testing.T, mode string) *Plan {
 	helper := func(m string) command {
 		return command{exe: exe, args: []string{"-test.run=^TestWorkerHelper$"}, env: []string{"QWEN4_TEST_CHILD=" + m}}
 	}
-	return &Plan{identity: Identity{Width: 32, Height: 32, ImageTokens: 1, PrefixTokens: 3, Context: 12288}, tokenizer: &tokenizer{ranks: map[string]int{"\n": 2, "a": 3}, bytes: []string{"yes", "no", "\n", "a"}, prefix: []int{startVision, imagePad, endVision}, suffix: []int{endMessage}}, vision: helper("vision"), language: helper(mode)}
+	sampling, _ := (Sampling{}).parameters()
+	return &Plan{logprobs: -1, identity: Identity{Sampling: sampling, Width: 32, Height: 32, ImageTokens: 1, PrefixTokens: 3, Context: 12288}, tokenizer: &tokenizer{ranks: map[string]int{"\n": 2, "a": 3}, bytes: []string{"yes", "no", "\n", "a"}, prefix: []int{startVision, imagePad, endVision}, suffix: []int{endMessage}}, vision: helper("vision"), language: helper(mode)}
 }
 
 func simulated(t *testing.T, mode string) *Native {
@@ -367,7 +408,7 @@ func TestNativeRejects(t *testing.T) {
 
 func TestBadReplies(t *testing.T) {
 	for _, s := range []string{"", "T 1\n", "T -1\n", "T 0\nT 0\n", "DONE 0 1 NaN 0 stop 0 0 0\n", "DONE 0 2 1 1 stop 0 0 0\n", "DONE 0 1 1 1 nonfinite 0 0 0\n", "RESUME 1\nREUSED 0\n", "DONE 1 1 1 1 stop 0 0 0\n", "ERR no\n", "OTHER 1\n", "DONE 0 1 1 1 stop 3 2 0\n"} {
-		if _, _, err := readResult(bufio.NewReader(strings.NewReader(s)), time.Now(), 1, 1, nil); err == nil {
+		if _, _, err := readResult(bufio.NewReader(strings.NewReader(s)), time.Now(), 1, 1, nil, -1); err == nil {
 			t.Errorf("accepted %q", s)
 		}
 	}
