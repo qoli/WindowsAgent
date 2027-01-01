@@ -80,6 +80,41 @@ an already submitted GPU group or an MLX vision pass. During MLX it must
 receive the full SVE1 record before it can skip prefill. New frames do
 not automatically cancel a decision or enter its token stream.
 
+## Build the UD-Q6_K_XL variant on M2 Ultra
+
+Use both verified shards of the same Qwen4-35B-A3B UD-Q6_K_XL revision.
+Use the matching Strata Control tools to split shard 1 with
+`qwen4_split_gguf.py` and run `iq_pack.py --compat-bf16` on the resulting
+`trunk40-UD-Q6_K_XL.gguf`. The compatibility pack leaves the routed
+experts in the native GGUF. Keep shard 2 for the Q8_0 PLE table.
+
+Set the base profile's `model_name` to `qwen4-35b-a3b-ud-q6_k_xl`.
+Keep the `qwen4exp_q4_lite` architecture and the matching MTP4 sidecar.
+Point both native arguments to the new trunk, `--ple-gguf` to
+`Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf`, and the pack and tokenizer
+to their newly generated directories. Check that the draft vocabulary
+matches. Use the original M2 bundle as the base executable and omit
+`STRATA_METAL_PP_LAYERS` from the base profile.
+
+```sh
+python3 runtimes/qwen4-strata/build.py \
+  --source "$STRATA_SRC" --metal-cpp "$METAL_CPP" --profile "$Q6_BASE" \
+  --metal-aot "$STRATA_SRC/../tools/metal_aot.py" --pp-layers 2 \
+  --work .scratch/realtime-action/q6-xl --output "$Q6_WORKER"
+(cd "$Q6_WORKER" && shasum -a 256 -c SHA256SUMS)
+```
+
+The trusted M2 export must include the Metal 4.1 library builder and
+its `emit_library.cpp`. The [Q6 patch](q6-xl.patch) scales the 128-wide
+Q6_K tiles in float before storing FP16 operands. Resident M2 Ultra
+prefill uses 8-row tiles through 192 tokens and 16-row tiles for longer
+chunks. One- and two-token decode windows use the ungrouped top-eight
+route with the Q6_K FP16 projections. The builder regenerates both
+Metal libraries and verifies their source and library digests. Check
+the two `strata m2: precompiled` messages against `metal/m2/manifest.json`.
+Select `$Q6_WORKER/profile.json` explicitly at launch. The vision
+encoder and the installed service stay unchanged.
+
 ## Compare workers
 
 Set the [native inference variables](../qwen4-vision/README.md#select-artifacts)

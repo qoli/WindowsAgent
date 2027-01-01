@@ -1,0 +1,60 @@
+--- a/metal/kernels/moe_mm.metal
++++ b/metal/kernels/moe_mm.metal
+@@ -280,5 +280,5 @@
+             device const char* sc = (device const char*)(b + 192);
+             const float d = rdh(b + 208);
+-            const half ds1 = half(d * float(sc[8 * n + m + 2 * p])), ds2 = half(d * float(sc[8 * n + m + 2 * p + 4]));
++            const float ds1 = d * float(sc[8 * n + m + 2 * p]), ds2 = d * float(sc[8 * n + m + 2 * p + 4]);
+             const uint sh0 = uint(2 * p), sh1 = uint(2 * p + 4);
+             const int p0 = 32 * p + 16 * m;
+@@ -291,6 +291,6 @@
+                     const ushort a0 = (l & 0x0F0Fu) | (((h >> sh0) & 0x0303u) << 4);
+                     const ushort a1 = ((l >> 4) & 0x0F0Fu) | (((h >> sh1) & 0x0303u) << 4);
+-                    d0[4 * v + k] = half2(short(a0 & 0xFFu) - 32, short(a0 >> 8) - 32) * ds1;
+-                    d1[4 * v + k] = half2(short(a1 & 0xFFu) - 32, short(a1 >> 8) - 32) * ds2;
++                    d0[4 * v + k] = half2(float2(short(a0 & 0xFFu) - 32, short(a0 >> 8) - 32) * ds1);
++                    d1[4 * v + k] = half2(float2(short(a1 & 0xFFu) - 32, short(a1 >> 8) - 32) * ds2);
+                 }
+             }
+@@ -2441,4 +2441,6 @@
+ MMGU6T(T_IQ4_XS, 4, 32, 128, 4)
+ MMGU6T(T_IQ4_XS, 4, 64, 64, 4)
++template [[host_name("mm_gu6_tg8_14_1_16_128_2")]] kernel decltype(mm_gu6_tg<14, 1, 16, 128, 2, 8>) mm_gu6_tg<14, 1, 16, 128, 2, 8>;
++template [[host_name("mm_down6_tg8_14_1_16_128_2")]] kernel decltype(mm_down6_tg<14, 1, 16, 128, 2, 8>) mm_down6_tg<14, 1, 16, 128, 2, 8>;
+ template [[host_name("mm_down6_tg8_12_1_16_128_2")]] kernel decltype(mm_down6_tg<12, 1, 16, 128, 2, 8>) mm_down6_tg<12, 1, 16, 128, 2, 8>;
+ template [[host_name("mm_gu6_tg8_23_1_64_64_4")]] kernel decltype(mm_gu6_tg<23, 1, 64, 64, 4, 8>) mm_gu6_tg<23, 1, 64, 64, 4, 8>;
+--- a/metal/src/engine/prompt_chain.inc
++++ b/metal/src/engine/prompt_chain.inc
+@@ -810,4 +810,13 @@
+             }
+         }
++        // Few rows per expert on short suffixes. Share the existing 8-row plan.
++        if (b.m2_small && b.v6tg && !b.v3e && nT <= 192 &&
++            eg.type == ref::Q6_K && eu.type == ref::Q6_K && ed.type == ref::Q6_K) {
++            tile_ms = 1;
++            gu_tile[0] = dn_tile[0] = 8;
++            gu_tile[1] = dn_tile[1] = 16;
++            gu_tile[2] = dn_tile[2] = 128;
++            gu_tile[3] = dn_tile[3] = 2;
++        }
+         const bool pitch8 = b.m2_small && b.v6tg && gu_tile[0] == 8;
+         PcMmPlanArgs pa{(uint32_t) nent, TOPK, (uint32_t) nexp_, (uint32_t) (b.v6 ? tile_ms + (pitch8 ? 256 : 0) : b.tm), (uint32_t) nblk,
+--- a/metal/src/engine/window.cpp
++++ b/metal/src/engine/window.cpp
+@@ -2655,9 +2655,14 @@
+             return !e ? 0 : std::string(e) == "2" ? 2 : std::string(e) == "1" ? 1 : 0;
+         }();
+-        const bool flat = xs16 && flat_mode != 0;
++        const bool mq6 = f16_enc_ && !stream_ && tg_.type == ref::Q6_K && td.type == ref::Q6_K && !had_gu(l) && !had_dn(l);
++        // Keep the FP16 Q6_K projections. The ungrouped top-8 plan saves an
++        // indirect dispatch at small widths, where expert overlap is limited.
++        const bool flat_q6 = mq6 && tu.type == ref::Q6_K && ntok <= 2 && TOPK == 8 && nexp_ == 256 &&
++                             N == 2048 && NFF == 512 && g_slot_cap == 0 && win_head_ && !rows_ &&
++                             !gu_user_ov && !dn_user_ov && !build_split_moe_ && cx_->device_name() == "Apple M2 Ultra";
++        const bool flat = (xs16 && flat_mode != 0) || flat_q6;
+         const bool direct = flat && flat_mode == 2 && TOPK == 8 && td.type == ref::Q4_K &&
+                             a.gu_row == 1088 && a.d_row == 288 && ((a.gate_off | a.up_off | a.gu_stride | ebase) & 7u) == 0;
+         if (xs16) { dl = 8; dr = 1; ds_ = direct ? 2 : 4; }
+-        const bool mq6 = f16_enc_ && !stream_ && tg_.type == ref::Q6_K && td.type == ref::Q6_K && !had_gu(l) && !had_dn(l);
+         const bool m16 = (f16_enc_ && !stream_ && tg_.type == ref::Q2_0 && dq2 && !had_gu(l) && !had_dn(l)) || mq6 || xs16;
+         const bool kqp_dn_k = td.type == ref::Q2_K || td.type == ref::Q3_K || td.type == ref::Q4_K || td.type == ref::Q5_K || td.type == ref::Q6_K;

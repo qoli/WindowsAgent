@@ -58,6 +58,43 @@ class BuildTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build.worker_profile(profile, worker, 2)
 
+    def test_q6_profile(self):
+        base = dict(self.profile, model_name=build.Q6_XL)
+        base["env"].update(STRATA_METAL_XS16="1", STRATA_METAL_XS_DIRECT="2",
+                           STRATA_METAL_M2_RAGGED="4")
+        result = build.worker_profile(base, self.root / "strata", 2)
+        self.assertEqual(result["env"], {
+            "STRATA_METAL_F16": "1", "STRATA_KQP_METAL": "1",
+            "STRATA_METAL_XS_PREFILL": "2", "STRATA_METAL_M2_AOT": "1",
+            "STRATA_PROMPT_GU_TG": "16,128,2", "STRATA_PROMPT_DN_TG": "16,128,2",
+            "STRATA_METAL_PP_LAYERS": "2",
+        })
+        self.assertIn("STRATA_METAL_XS16", base["env"])
+        self.assertNotIn("STRATA_PROMPT_GU_TG", base["env"])
+
+    def test_q6_metal_libraries(self):
+        staging = self.root / "aot"
+        staging.mkdir()
+        manifest = {}
+        for name in ("prompt", "decode"):
+            source = staging / (name + ".metal")
+            source.write_text(name)
+            key = build.digest(source)
+            library = staging / (key + ".metallib")
+            library.write_text("compiled " + name)
+            manifest[name] = dict(msl=key, library=build.digest(library))
+        (staging / "manifest.json").write_text(json.dumps(manifest))
+        with patch("build.subprocess.run"):
+            out = self.root / "out"
+            (out / "metal").mkdir(parents=True)
+            build.compile_metal("tool", self.root, out)
+            self.assertEqual(len(list((out / "metal/m2").glob("*.metallib"))), 2)
+            bad = self.root / "bad"
+            (bad / "metal").mkdir(parents=True)
+            (staging / "prompt.metal").write_text("stale")
+            with self.assertRaisesRegex(ValueError, "prompt"):
+                build.compile_metal("tool", self.root, bad)
+
     def test_no_overwrite_or_shared_build(self):
         p = self.root / "profiles" / "profile.json"
         p.parent.mkdir()

@@ -357,6 +357,7 @@ func (p strataProfile) command(imageOnly bool) (command, int, error) {
 	bad := errors.New("unsupported Strata Qwen4 Metal profile")
 	trunk := map[string]string{
 		"qwen4-35b-a3b-ud-iq4_xs":      "trunk40-UD-IQ4_XS.gguf",
+		"qwen4-35b-a3b-ud-q6_k_xl":     "trunk40-UD-Q6_K_XL.gguf",
 		"qwen4-35b-a3b-gsq-rco-q4_k_s": "trunk40-GSQ-RCO-Q4_K_S.gguf",
 	}[p.Model]
 	if p.Arch != "qwen4exp_q4_lite" || p.Backend != "metal" || trunk == "" ||
@@ -381,6 +382,9 @@ func (p strataProfile) command(imageOnly bool) (command, int, error) {
 		switch k {
 		case "--native", "--native-dense-gguf", "--ple-gguf", "--expert-profile", "--pack":
 			if !exists(v, k == "--pack") {
+				return command{}, 0, bad
+			}
+			if p.Model == "qwen4-35b-a3b-ud-q6_k_xl" && !q6XLAsset(k, v) {
 				return command{}, 0, bad
 			}
 			if k == "--native" || k == "--native-dense-gguf" {
@@ -431,4 +435,32 @@ func (p strataProfile) command(imageOnly bool) (command, int, error) {
 	}
 	sort.Strings(cmd.env)
 	return cmd, ctx, nil
+}
+
+// The XL worker expects the Q8_0 PLE shard and all 40 routed layers in Q6_K.
+// A pack left over from another quantization contains different byte offsets.
+func q6XLAsset(flag, path string) bool {
+	switch flag {
+	case "--ple-gguf":
+		return filepath.Base(path) == "Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf"
+	case "--pack":
+		data, err := regular(filepath.Join(path, "native_experts.txt"), 1<<20)
+		if err != nil {
+			return false
+		}
+		layers := 0
+		for _, line := range strings.Split(string(data), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) == 0 || strings.HasPrefix(fields[0], "#") {
+				continue
+			}
+			// GGML type 14 is Q6_K for both gate/up and down.
+			if len(fields) < 8 || fields[0] != strconv.Itoa(layers) || fields[1] != "14" || fields[2] != "14" {
+				return false
+			}
+			layers++
+		}
+		return layers == 40
+	}
+	return true
 }

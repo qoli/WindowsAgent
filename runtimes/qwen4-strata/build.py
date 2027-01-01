@@ -7,12 +7,16 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 
 
 VERSION = "0.1.89-metal"
 # The optimized M2 source has local QSA, FP16, and command submission changes.
 # Pin the inputs to the experiment independently of the engine's version string.
 QSA = "metal/kernels/qsa.metal"
+Q6_XL = "qwen4-35b-a3b-ud-q6_k_xl"
+MOE = "metal/kernels/moe_mm.metal"
+MOE_SHA = "8efa211a0eaae9d05d8a51d83b5d62cf81419179e92b510834021087b44d6a81"
 PINS = {
     "src/program/generate.cpp": "3a88836544b7a409139a55a628835fc1553c52cc1146963ef0171fcb9a8d1479",
     "src/prefill/prefill.cpp": "b7485cf713c7a8c00df0be9cfe1f6ca5954d6753ae6d5f7818399ffaf01485f2",
@@ -69,6 +73,12 @@ def worker_profile(base, exe, pp_layers=0):
     # Resolve Metal sources beside the private executable, even when the
     # original profile selected an external kernel directory.
     env.pop("STRATA_METAL_KERNELS", None)
+    if result["model_name"] == Q6_XL:
+        for key in ("STRATA_METAL_XS16", "STRATA_METAL_XS_DIRECT", "STRATA_METAL_M2_RAGGED"):
+            env.pop(key, None)
+        # XS_PREFILL selects the resident M2 tile library, including Q6_K.
+        env.update(STRATA_METAL_XS_PREFILL="2", STRATA_METAL_M2_AOT="1",
+                   STRATA_PROMPT_GU_TG="16,128,2", STRATA_PROMPT_DN_TG="16,128,2")
     if not 0 <= pp_layers <= 40 or "STRATA_METAL_PP_LAYERS" in env:
         raise ValueError("select a base profile and a group size from 0 through 40")
     if pp_layers:
@@ -78,9 +88,12 @@ def worker_profile(base, exe, pp_layers=0):
     return dict(result, exe=str(exe), env=env)
 
 
-def stage_resources(engine, bundle, output):
+def stage_resources(engine, bundle, output, rebuild_metal=False):
+    ignore = shutil.ignore_patterns(".DS_Store", "m2") if rebuild_metal else shutil.ignore_patterns(".DS_Store")
     for name in ("metal", "licenses"):
-        shutil.copytree(bundle / name, output / name, ignore=shutil.ignore_patterns(".DS_Store"))
+        shutil.copytree(bundle / name, output / name, ignore=ignore)
+    if rebuild_metal:
+        shutil.copy2(engine / MOE, output / MOE)
     # Strata #10821: qsa_score_t must read the FP16 keys written by qsa_prep.
     # The installed bundle can have a valid manifest but an older shader.
     shutil.copy2(engine / QSA, output / QSA)
@@ -88,7 +101,25 @@ def stage_resources(engine, bundle, output):
         raise ValueError("unexpected staged QSA kernel")
 
 
-def build(source, metal_cpp, profile, work, output, pp_layers=0):
+def compile_metal(tool, work, output):
+    staging = work / "aot"
+    subprocess.run([sys.executable, tool, output, staging, "--src", work / "engine",
+                    "--build", work / "obj"], check=True)
+    manifest = staging / "manifest.json"
+    entries = json.loads(manifest.read_text())
+    dest = output / "metal" / "m2"
+    dest.mkdir()
+    for name in ("prompt", "decode"):
+        entry = entries[name]
+        key = digest(staging / (name + ".metal"))
+        lib = staging / (key + ".metallib")
+        if key != entry["msl"] or digest(lib) != entry["library"]:
+            raise ValueError(f"wrong Metal library for {name}")
+        shutil.copy2(lib, dest)
+    shutil.copy2(manifest, dest)
+
+
+def build(source, metal_cpp, profile, work, output, pp_layers=0, metal_aot=None):
     base = json.loads(profile.read_text())
     original = Path(base["exe"])
     if not original.is_absolute() or original.name != "strata":
@@ -107,6 +138,9 @@ def build(source, metal_cpp, profile, work, output, pp_layers=0):
 
     exe = output / "strata"
     selected = worker_profile(base, exe, pp_layers)
+    q6 = selected["model_name"] == Q6_XL
+    if q6 != (metal_aot is not None):
+        raise ValueError("supply --metal-aot only and always for UD-Q6_K_XL")
     verify_source(source / "engine")
     original_manifest = verify_tree(bundle)
     work.mkdir(parents=True)
@@ -115,8 +149,13 @@ def build(source, metal_cpp, profile, work, output, pp_layers=0):
     shutil.copytree(source / "terminal" / "ref", work / "terminal" / "ref")
     shutil.copytree(source / "terminal" / "data", work / "terminal" / "data")
     verify_source(engine)
+    here = Path(__file__).resolve().parent
+    if q6:
+        if digest(engine / MOE) != MOE_SHA:
+            raise ValueError("unsupported M2 Q6_K kernel")
+        subprocess.run(["patch", "-t", "-F", "0", "-p1", "-i", here / "q6-xl.patch"],
+                       cwd=engine, check=True)
     if pp_layers:
-        here = Path(__file__).resolve().parent
         subprocess.run(["patch", "-t", "-F", "0", "-p1", "-i", here / "prefill.patch"],
                        cwd=engine, check=True)
         shutil.copyfile(here / "wa_prefill.hpp", engine / "include" / "wa_prefill.hpp")
@@ -129,7 +168,9 @@ def build(source, metal_cpp, profile, work, output, pp_layers=0):
 
     output.mkdir(parents=True)
     shutil.copy2(obj / "strata", exe)
-    stage_resources(engine, bundle, output)
+    stage_resources(engine, bundle, output, rebuild_metal=q6)
+    if q6:
+        compile_metal(metal_aot, work, output)
     subprocess.run(["codesign", "--verify", exe], check=True)
     for flag, expected in (("--version", "strata " + VERSION), ("--geometry", "q4_lite")):
         if subprocess.check_output([exe, flag], text=True).strip() != expected:
@@ -138,6 +179,10 @@ def build(source, metal_cpp, profile, work, output, pp_layers=0):
               "baseBundleSha256": original_manifest, "qsaKernelSha256": digest(output / QSA),
               "baseExecutableSha256": digest(original), "baseProfileSha256": digest(profile),
               "executableSha256": digest(exe), "version": VERSION}
+    if q6:
+        report.update(model=Q6_XL, moeKernelSha256=digest(output / MOE),
+                      q6PatchSha256=digest(here / "q6-xl.patch"),
+                      metalManifestSha256=digest(output / "metal/m2/manifest.json"))
     (output / "build.json").write_text(json.dumps(report, indent=2) + "\n")
     (output / "profile.json").write_text(json.dumps(selected, indent=2) + "\n")
     files = sorted(p for p in output.rglob("*") if p.is_file())
@@ -149,6 +194,8 @@ def build(source, metal_cpp, profile, work, output, pp_layers=0):
 if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--metal-aot", type=lambda p: Path(p).resolve(),
+                        help="trusted M2 metal_aot.py for the UD-Q6_K_XL worker")
     parser.add_argument("--pp-layers", type=int, default=0,
                         help="Metal layers per submission (1..40), 0 builds the control")
     for arg in ("source", "metal-cpp", "profile", "work", "output"):

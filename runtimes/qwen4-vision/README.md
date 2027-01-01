@@ -43,7 +43,8 @@ tokenizer, engine, profile or credential is downloaded by these commands.
   Metal profile. The adapter starts a **new stdio child** with that
   profile's executable, directory, pack, native GGUFs, PLE, expert profile,
   context length and Strata environment. Supported candidates are
-  `qwen4-35b-a3b-ud-iq4_xs` and `qwen4-35b-a3b-gsq-rco-q4_k_s`.
+  `qwen4-35b-a3b-ud-iq4_xs`, `qwen4-35b-a3b-gsq-rco-q4_k_s` and
+  [`qwen4-35b-a3b-ud-q6_k_xl`](../qwen4-strata/README.md#build-the-ud-q6_k_xl-variant-on-m2-ultra).
   Use a separate launch for each variant. The profile must specify FP16,
   Metal KQP, MTP on and its explicit `qwen4_mtp_spec` window. This value
   overrides the profile's generic `--spec` argument. The adapter sets
