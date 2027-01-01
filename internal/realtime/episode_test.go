@@ -551,3 +551,22 @@ func TestLiveDecisionOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestFeedbackReportsFactsOnly(t *testing.T) {
+	for _, revoke := range []bool{false, true} {
+		command := "CLICK missing coordinates"
+		if revoke {
+			command = "CLICK AT 500,500"
+		}
+		e, f, h := liveEpisodeFixture(t, command, "HANDOFF")
+		f.revoke = revoke
+		if err := e.run(context.Background()); err != nil || len(f.prompts) != 2 || h.calls != 0 {
+			t.Fatal(err, e.result)
+		}
+		_, tail, ok := strings.Cut(f.prompts[1], "Last attempt: ")
+		line, _, _ := strings.Cut(tail, "\n")
+		if !ok || !strings.HasSuffix(line, "not sent.") && !strings.HasSuffix(line, "No input was sent.") {
+			t.Fatal(line)
+		}
+	}
+}
