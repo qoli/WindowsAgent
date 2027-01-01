@@ -63,7 +63,7 @@ func TestUnmatchedLiteralInputSkipsRuleInventory(t *testing.T) {
 }
 
 func TestWindowsDispatchContract(t *testing.T) {
-	for _, mode := range []string{"CLICK", "RIGHT", "MOVE", "MOVE-button", "MOVE-backend", "MOVE-missing", "MOVE-held", "DRAG", "DRAG-profile", "DRAG-origin", "DRAG-duration", "DRAG-down", "DRAG-missing", "missing-field", "point", "identity", "pressed", "bad-accept", "foreign-id", "wrong-command", "watch-changed", "bad-state", "failure", "cursor", "missing-readback", "malformed", "redirect", "cancel"} {
+	for _, mode := range []string{"CLICK", "RIGHT", "MOVE", "MOVE-profile", "MOVE-button", "MOVE-backend", "MOVE-missing", "MOVE-held", "DRAG", "DRAG-profile", "DRAG-origin", "DRAG-duration", "DRAG-down", "DRAG-missing", "missing-field", "point", "identity", "pressed", "bad-accept", "foreign-id", "wrong-command", "watch-changed", "bad-state", "failure", "cursor", "missing-readback", "malformed", "redirect", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			p := fixtureSample(5, 1, make(chan struct{}))
 			c := Call{Protocol: ToolProtocol, ID: "one", Op: Right, Point: Point{0, 220}, Guard: reference(p.Header)}
@@ -92,7 +92,7 @@ func TestWindowsDispatchContract(t *testing.T) {
 						v.State = "UNKNOWN"
 					}
 					var q pointeraction.DirectClickRequest
-					if json.NewDecoder(r.Body).Decode(&q) != nil || q.Validate() != nil || q.ExpectedForeground != identity(p.Header) || q.HoldMS != hold || q.X == nil || *q.X != 0 || q.Y == nil || *q.Y != 220 || (q.Operation == "right-click") != (c.Op == Right) {
+					if json.NewDecoder(r.Body).Decode(&q) != nil || q.Validate() != nil || q.SpringMove != (c.Op == Click || c.Op == Move || c.Op == Drag) || q.ExpectedForeground != identity(p.Header) || q.HoldMS != hold || q.X == nil || *q.X != 0 || q.Y == nil || *q.Y != 220 || (q.Operation == "right-click") != (c.Op == Right) {
 						t.Error("bad pointer request")
 					}
 					if c.Op == Move && q.Operation != "move" {
@@ -117,7 +117,7 @@ func TestWindowsDispatchContract(t *testing.T) {
 						return
 					}
 					v.State = "COMPLETED"
-					out := pointeraction.DirectClickResult{SchemaVersion: 1, Foreground: identity(p.Header), Operation: "right-click", Button: "RIGHT", Backend: "sendinput-pointer", CoordinateSpace: "native-primary-screen", ScreenX: 0, ScreenY: 220, ScreenWidth: p.Width, ScreenHeight: p.Height, HoldMS: 60, Observed: &windowsinput.PointerState{Y: 220, SampledAt: time.Now()}}
+					out := pointeraction.DirectClickResult{SpringMove: c.Op == Click || c.Op == Move || c.Op == Drag, SchemaVersion: 1, Foreground: identity(p.Header), Operation: "right-click", Button: "RIGHT", Backend: "sendinput-pointer", CoordinateSpace: "native-primary-screen", ScreenX: 0, ScreenY: 220, ScreenWidth: p.Width, ScreenHeight: p.Height, HoldMS: 60, Observed: &windowsinput.PointerState{Y: 220, SampledAt: time.Now()}}
 					if c.Op == Move {
 						out.Operation, out.Backend, out.Button, out.HoldMS = "move", "setcursorpos", "", 0
 					}
@@ -129,6 +129,8 @@ func TestWindowsDispatchContract(t *testing.T) {
 						out.Observed.X, out.Observed.Y = end.X, end.Y
 					}
 					switch mode {
+					case "MOVE-profile":
+						out.SpringMove = false
 					case "MOVE-button":
 						out.Button = "LEFT"
 					case "MOVE-backend":

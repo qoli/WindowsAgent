@@ -56,6 +56,9 @@ func checkClickShape(data []byte, request pointeraction.DirectClickRequest) erro
 		return err
 	}
 	for key := range fields {
+		if strings.EqualFold(key, "springMove") && (key != "springMove" || fields[key] == nil) {
+			return errors.New("springMove requires a boolean")
+		}
 		if strings.EqualFold(key, "springDrag") && (key != "springDrag" || fields[key] == nil || request.Operation != "drag") {
 			return errors.New("springDrag requires a boolean on a drag")
 		}

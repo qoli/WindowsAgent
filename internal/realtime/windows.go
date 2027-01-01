@@ -300,7 +300,7 @@ func decodePointer(b []byte, h evidencepull.Header, req pointeraction.DirectClic
 	var out pointeraction.DirectClickResult
 	if !present(b, "screenX", "screenY") || json.Unmarshal(b, &out) != nil || out.SchemaVersion != 1 || out.Foreground != req.ExpectedForeground || out.Operation != req.Operation ||
 		out.CoordinateSpace != "native-primary-screen" || out.ScreenWidth != h.Width || out.ScreenHeight != h.Height ||
-		out.ScreenX < 0 || out.ScreenX >= h.Width || out.ScreenY < 0 || out.ScreenY >= h.Height || out.HoldMS != int64(req.HoldMS) || out.DurationMS != req.DurationMS || out.SpringDrag != req.SpringDrag {
+		out.ScreenX < 0 || out.ScreenX >= h.Width || out.ScreenY < 0 || out.ScreenY >= h.Height || out.HoldMS != int64(req.HoldMS) || out.DurationMS != req.DurationMS || out.SpringDrag != req.SpringDrag || out.SpringMove != req.SpringMove {
 		return out, ErrReceipt
 	}
 	state := req.Operation == windowsinput.PointerStateOperation
@@ -393,7 +393,7 @@ func (w *Windows) Dispatch(ctx context.Context, h evidencepull.Header, c Call, a
 		if c.KeyInput != (KeyInput{}) {
 			return Receipt{}, ErrReceipt
 		}
-		req := pointeraction.DirectClickRequest{X: &c.Point.X, Y: &c.Point.Y, HoldMS: tapMS}
+		req := pointeraction.DirectClickRequest{SpringMove: c.Op == Click || c.Op == Move || c.Op == Drag, X: &c.Point.X, Y: &c.Point.Y, HoldMS: tapMS}
 		switch c.Op {
 		case Click, Right:
 			if c.ModifierKeys != "" {

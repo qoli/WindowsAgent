@@ -36,6 +36,13 @@ func TestPointerGestureRequestShapes(t *testing.T) {
 		body  string
 		valid bool
 	}{
+		{`"move","x":0,"y":5,"springMove":true`, true},
+		{`"move","x":0,"y":5,"springMove":null`, false},
+		{`"click","x":0,"y":5,"holdMs":60,"springMove":true`, true},
+		{`"modified-click","x":0,"y":5,"holdMs":60,"springMove":true,"chord":{"button":"LEFT","keys":["Key_LeftShift"]}`, true},
+		{`"drag","x":0,"y":5,"toX":1,"toY":2,"durationMs":60,"springMove":true,"springDrag":true`, true},
+		{`"right-click","x":0,"y":5,"holdMs":60,"springMove":true`, false},
+		{`"state","springMove":true`, false},
 		{`"state"`, true}, {`"state","x":0`, false}, {`"move","x":0,"y":0`, true}, {`"move","x":-1,"y":1`, false},
 		{`"drag","x":20,"y":5,"toX":0,"toY":7,"durationMs":50`, true},
 		{`"drag","x":20,"y":5,"toX":0,"toY":7,"durationMs":50,"springDrag":true`, true},

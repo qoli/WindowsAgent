@@ -11,11 +11,12 @@ import (
 )
 
 const DirectSchemaVersion = 1
-const OperationClickScreen = "click"
+const OperationClickScreen = windowsinput.PointerLeftClickOperation
 
 // DirectClickRequest is the direct pointer v1 request (including gestures). Coordinates
 // are native primary-monitor pixels, never Rule reference coordinates.
 type DirectClickRequest struct {
+	SpringMove         bool                     `json:"springMove,omitempty"`
 	SpringDrag         bool                     `json:"springDrag,omitempty"`
 	DragTrace          *windowsinput.DragTrace  `json:"-"` // Host-owned, never supplied over HTTP.
 	SchemaVersion      uint32                   `json:"schemaVersion"`
@@ -41,6 +42,9 @@ func (request DirectClickRequest) Validate() error {
 	if (request.Operation == windowsinput.PointerModifiedClickOperation) != (request.Chord != nil) ||
 		request.Chord != nil && !request.Chord.Valid() {
 		return errors.New("modified-click requires a button and ordered physical modifier keys")
+	}
+	if request.SpringMove && request.Operation != OperationClickScreen && request.Operation != windowsinput.PointerMoveOperation && request.Operation != windowsinput.PointerDragOperation && (request.Chord == nil || request.Chord.Button != "LEFT") {
+		return errors.New("springMove requires move, left click or drag")
 	}
 	switch request.Operation {
 	case OperationClickScreen, OperationClickCurrentPosition, windowsinput.PointerRightClickOperation, windowsinput.PointerModifiedClickOperation:
@@ -80,6 +84,7 @@ func (request DirectClickRequest) Validate() error {
 }
 
 type DirectClickResult struct {
+	SpringMove      bool                           `json:"springMove,omitempty"`
 	SpringDrag      bool                           `json:"springDrag,omitempty"`
 	SchemaVersion   uint32                         `json:"schemaVersion"`
 	Operation       string                         `json:"operation"`
@@ -126,14 +131,14 @@ func (c *Controller) ClickDirect(ctx context.Context, request DirectClickRequest
 	}
 	var evidence windowsinput.PointerEvidence
 	button := "LEFT"
-	switch request.Operation {
-	case OperationClickScreen:
+	switch {
+	case request.Operation == OperationClickScreen && !request.SpringMove:
 		evidence, err = c.driver.ClickScreen(ctx, windowsinput.ScreenPointerClickRequest{X: *request.X, Y: *request.Y, Hold: time.Duration(request.HoldMS) * time.Millisecond,
 			BeforeButtonDown: func() error { return c.validateBeforeButtonDown(request.ExpectedForeground) }})
-	case OperationClickCurrentPosition:
+	case request.Operation == OperationClickCurrentPosition:
 		evidence, err = c.driver.ClickCurrent(ctx, windowsinput.CurrentPointerClickRequest{Hold: time.Duration(request.HoldMS) * time.Millisecond})
 	default:
-		gesture := windowsinput.PointerGesture{Operation: request.Operation, Notches: request.Notches, CheckForeground: func() error {
+		gesture := windowsinput.PointerGesture{SpringMove: request.SpringMove, Operation: request.Operation, Notches: request.Notches, CheckForeground: func() error {
 			info, err := c.foreground()
 			if err != nil {
 				return &windowsinput.Error{Code: "INPUT_FOREGROUND_UNAVAILABLE", Stage: "checking-pointer-foreground", Cause: err}
@@ -152,6 +157,8 @@ func (c *Controller) ClickDirect(ctx context.Context, request DirectClickRequest
 			gesture.DragTrace = request.DragTrace
 			gesture.ToX, gesture.ToY = *request.ToX, *request.ToY
 			gesture.Duration = time.Duration(request.DurationMS) * time.Millisecond
+		case OperationClickScreen:
+			gesture.Duration = time.Duration(request.HoldMS) * time.Millisecond
 		case windowsinput.PointerRightClickOperation:
 			button = "RIGHT"
 			gesture.Duration = time.Duration(request.HoldMS) * time.Millisecond
@@ -183,7 +190,7 @@ func (c *Controller) ClickDirect(ctx context.Context, request DirectClickRequest
 	}
 	return DirectClickResult{SchemaVersion: DirectSchemaVersion, Operation: request.Operation, Foreground: foreground.IdentityOf(current),
 		Button: button, CoordinateSpace: "native-primary-screen", Backend: evidence.Backend, ScreenX: evidence.ScreenX, ScreenY: evidence.ScreenY,
-		ScreenWidth: evidence.ScreenWidth, ScreenHeight: evidence.ScreenHeight, HoldMS: int64(request.HoldMS), DurationMS: request.DurationMS, SpringDrag: request.SpringDrag, Notches: request.Notches, Observed: evidence.Observed, Modified: evidence.Modified}, nil
+		ScreenWidth: evidence.ScreenWidth, ScreenHeight: evidence.ScreenHeight, HoldMS: int64(request.HoldMS), DurationMS: request.DurationMS, SpringDrag: request.SpringDrag, SpringMove: request.SpringMove, Notches: request.Notches, Observed: evidence.Observed, Modified: evidence.Modified}, nil
 }
 
 // The caller holds the pointer lock. This order matches the internal Rule

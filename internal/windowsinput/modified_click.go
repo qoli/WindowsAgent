@@ -89,7 +89,7 @@ func runModifiedClick(ctx context.Context, dev modifiedDevice, width, height int
 		return PointerEvidence{}, &Error{Code: "INPUT_KEY_CONFLICT", Stage: "preflighting-input", Cause: errors.New("modifier already down")}
 	}
 	// One internal move, with the normal in-bounds, button and focus checks.
-	out, err := runGesture(ctx, dev, width, height, PointerGesture{Operation: PointerMoveOperation, X: g.X, Y: g.Y, CheckForeground: g.CheckForeground})
+	out, err := runGesture(ctx, dev, width, height, PointerGesture{Operation: PointerMoveOperation, SpringMove: g.SpringMove, X: g.X, Y: g.Y, CheckForeground: g.CheckForeground})
 	if err != nil {
 		return PointerEvidence{}, err
 	}

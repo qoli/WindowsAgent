@@ -26,6 +26,12 @@ func TestDirectClickUsesNativePixelsWithoutRule(t *testing.T) {
 		result.Foreground != request.ExpectedForeground || result.ScreenWidth != 2560 || result.CoordinateSpace != "native-primary-screen" {
 		t.Fatalf("result=%+v request=%+v err=%v", result, driver.screenRequest, err)
 	}
+	spring := request
+	spring.SpringMove = true
+	result, err = controller.ClickDirect(context.Background(), spring)
+	if err != nil || !result.SpringMove || driver.screenCalls != 1 || driver.gestureCalls != 1 || !driver.gesture.SpringMove || driver.gesture.Operation != OperationClickScreen || driver.gesture.Duration.Milliseconds() != 40 || result.Button != "LEFT" {
+		t.Fatal(result, err, driver)
+	}
 	request.Operation, request.X, request.Y = OperationClickCurrentPosition, nil, nil
 	if _, err := controller.ClickDirect(context.Background(), request); err != nil || driver.currentCalls != 1 {
 		t.Fatalf("current pointer calls=%d err=%v", driver.currentCalls, err)

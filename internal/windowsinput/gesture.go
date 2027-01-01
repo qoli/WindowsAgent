@@ -14,10 +14,12 @@ const (
 	PointerMoveOperation       = "move"
 	PointerDragOperation       = "drag"
 	PointerScrollOperation     = "scroll"
+	PointerLeftClickOperation  = "click"
 	PointerRightClickOperation = "right-click"
 )
 
 type PointerGesture struct {
+	SpringMove      bool
 	SpringDrag      bool
 	DragTrace       *DragTrace
 	Chord           *ClickChord
@@ -108,9 +110,9 @@ func runGesture(ctx context.Context, dev pointerDevice, width, height int, g Poi
 			dev = tracePointer(dev, g.DragTrace, g.Duration)
 		}
 		backend = BackendSendInputPointer
-	case PointerRightClickOperation:
+	case PointerLeftClickOperation, PointerRightClickOperation:
 		if g.Duration < time.Millisecond || g.Duration > 2*time.Second {
-			return out, errors.New("invalid right click hold")
+			return out, errors.New("invalid click hold")
 		}
 		backend = BackendSendInputPointer
 	case PointerScrollOperation:
@@ -144,7 +146,12 @@ func runGesture(ctx context.Context, dev pointerDevice, width, height int, g Poi
 		if err := check(); err != nil {
 			return out, err
 		}
-		if err := dev.move(g.X, g.Y); err != nil {
+		if g.SpringMove {
+			err = approachPointer(ctx, dev, state, g, width, height, check, sample)
+		} else {
+			err = dev.move(g.X, g.Y)
+		}
+		if err != nil {
 			return out, err
 		}
 		x, y = g.X, g.Y
@@ -178,6 +185,11 @@ func runGesture(ctx context.Context, dev pointerDevice, width, height int, g Poi
 			})
 			if err != nil {
 				return out, err
+			}
+			// A left click may legitimately activate another window. Preserve
+			// ClickScreen's pre-down focus boundary and commanded-only receipt.
+			if g.Operation == PointerLeftClickOperation {
+				return PointerEvidence{Backend: backend, ScreenX: x, ScreenY: y, ScreenWidth: width, ScreenHeight: height, HoldMS: g.Duration.Milliseconds()}, nil
 			}
 			if g.Operation == PointerDragOperation {
 				x, y = g.ToX, g.ToY
@@ -238,7 +250,7 @@ func heldGesture(ctx context.Context, dev pointerDevice, g PointerGesture, check
 			err = errors.Join(err, &ReleaseError{Cause: release})
 		}
 	}()
-	if right {
+	if right || g.Operation == PointerLeftClickOperation {
 		return waitPointer(ctx, g.Duration)
 	}
 	steps := int(g.Duration / (16 * time.Millisecond))
@@ -253,7 +265,7 @@ func heldGesture(ctx context.Context, dev pointerDevice, g PointerGesture, check
 		x := g.X + (g.ToX-g.X)*i/steps
 		y := g.Y + (g.ToY-g.Y)*i/steps
 		if g.SpringDrag {
-			x, y = springDragPoint(g, i, steps)
+			x, y = springPoint(g.X, g.Y, g.ToX, g.ToY, float64(i)/float64(steps))
 		}
 		if err = dev.move(x, y); err != nil {
 			return err

@@ -51,6 +51,11 @@ func (p *panelDriver) Gesture(_ context.Context, g windowsinput.PointerGesture) 
 	}
 	var v windowsinput.PointerEvidence
 	switch g.Operation {
+	case windowsinput.PointerLeftClickOperation:
+		if !g.SpringMove || g.Duration != 60*time.Millisecond {
+			return v, errors.New("expected spring approach and 60 ms left click")
+		}
+		return p.event(g.X, g.Y, 0)
 	case windowsinput.PointerStateOperation:
 		v = windowsinput.PointerEvidence{ScreenX: p.x, ScreenY: p.y, ScreenWidth: 2560, ScreenHeight: 1440, Backend: "getcursorpos-getasynckeystate"}
 	case windowsinput.PointerRightClickOperation:

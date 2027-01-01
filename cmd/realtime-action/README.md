@@ -485,6 +485,14 @@ are independent examples for that scope.
   `HOLD 800 Key_LeftShift Key_W`, add
   `{"keys":["Key_LeftShift","Key_W"],"maxMs":800}` to `holds`.
   The model cannot hold a key across decisions. The host owns release.
+- `MOVE`, `CLICK` (including modified left clicks) and travel to a `DRAG`
+  source share a critically damped approach from the current Windows cursor.
+  Short reaches use 6 Hz and long reaches approach 2.85 Hz. At 1920×1080
+  an 80 px reach takes about 178 ms and 600 px about 228 ms. An already
+  aligned cursor skips travel. The approach stays within one invocation.
+  The existing 40 ms pre-press wait and 60 ms click hold are unchanged.
+  This requires a Windows runtime supporting `springMove`. Older agents
+  reject these requests. `RIGHT` retains immediate positioning.
 - `MOVE <target>` requires its own grant in an explicit scope. It costs one
   input. Windows reports the cursor position and released buttons through
   `setcursorpos`. Only the next image shows whether a tooltip cleared.
@@ -628,8 +636,8 @@ jq -c 'select((.event=="input.result" or .event=="input.stopped") and .data.diag
 ```
 
 Read `steps` in order. `startUs` and `endUs` are monotonic microseconds
-from Windows UTC `startedAt`. The first `move` positions the cursor before
-`leftDown`. Later moves are attempted interpolation points. Compare each
+from Windows UTC `startedAt`. Moves before `leftDown` approach the source
+(zero when already there). Moves after `leftDown` trace the held drag. Compare each
 `target` with the subsequent `afterMove.observed`. `ok` describes only
 the individual API call. Check `afterDown`, `beforeRelease`, `leftUp`
 and `afterRelease` separately. Subtract the last successful held move's

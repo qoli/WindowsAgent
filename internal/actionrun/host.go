@@ -111,7 +111,7 @@ func (m *Manager) InvokeDirectPointer(ctx context.Context, request pointeraction
 	digest := sha256.Sum256(encoded)
 	spec := m.inputSpec(DirectPointerInputActionID, rules.WindowsPointerActionRuntimeV1, map[string]any{
 		"operation": request.Operation, "x": request.X, "y": request.Y, "holdMs": request.HoldMS,
-		"toX": request.ToX, "toY": request.ToY, "durationMs": request.DurationMS, "springDrag": request.SpringDrag, "notches": request.Notches,
+		"toX": request.ToX, "toY": request.ToY, "durationMs": request.DurationMS, "springDrag": request.SpringDrag, "springMove": request.SpringMove, "notches": request.Notches,
 		"expectedForeground": request.ExpectedForeground, "requestDigest": hex.EncodeToString(digest[:]),
 	})
 	if cloned.Operation == windowsinput.PointerDragOperation {
