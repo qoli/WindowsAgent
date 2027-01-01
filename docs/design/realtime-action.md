@@ -21,12 +21,34 @@ historical experiments. They are neither dependencies nor fallback options.
 - **Qwen4** chooses one operation directly from the current unmarked screen,
   the goal, the entire guide and available execution history. It supplies all pointer coordinates in that same decision. It checks
   effects and decides when to stop.
-- **The Harness** captures frames, checks authorization and freshness,
-  enforces budgets, dispatches foreground-bound input through WindowsAgent
-  and records evidence. It can reject a proposal but cannot replace the
-  target or decide that a visual goal has been met.
+- **Go Runtime** exposes tools, runs the inference loop, streams the latest
+  screen and reports execution facts. It has no task policy. The Guideline
+  goes to Qwen4 intact. The runtime must not infer permissions, quotas,
+  progress, correctness or recovery steps from it.
 
 ## Required loop and acceptance
+
+```text
+Windows ── continuous stream ──► Latest Frame
+                                     │
+                                     ▼
+Guideline + history ──────────► Qwen4 ◄─────────┐
+                                  │  │          │
+                                  │  └──────────┼──► DONE / HANDOFF → Astra
+                                  │             │
+                      ┌───────────┼────────┐    │
+                visual query   action    wait   │
+                      └───────────┼────────┘    │
+                                  ▼             │
+                      latest frame + result ────┘
+```
+
+Visual queries belong to Qwen4. Today it reads the image directly in
+DECIDE. There is no separate live query command or compulsory READ.
+When an authorized command is well formed, execute it as supplied even
+if its target seems wrong. Let Qwen4 observe and correct mistakes.
+Frame freshness, the foreground binding, explicit user constraints and
+tool protocol errors are transport facts. Report them without advice.
 
 Astra supplies one guide. Qwen4 owns the loop. At every inference boundary
 sample the latest verified frame. A frame

@@ -5,6 +5,8 @@ description: "Write or review a fixed Qwen4 Streaming guide before a Realtime Ac
 
 # Realtime Action 指南編寫規範
 
+**Go Runtime 只提供工具、推理迴圈與持續串流。** [行為契約](../../../docs/design/realtime-action.md#required-loop-and-acceptance)由 Qwen4 掌握畫面判讀、視覺查詢、操作、等待、糾錯與結束。Guideline 直接交給 Qwen4。允許模型犯錯，讓它從最新畫面和真實回執自行修正。執行器不評斷動作是否符合策略，也不替模型決定下一步。
+
 **Harness 先弄清楚現在在哪裡，再寫到目標的路徑。**
 
 | 時機 | 責任 |

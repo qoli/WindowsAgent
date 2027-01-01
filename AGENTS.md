@@ -19,6 +19,13 @@ Realtime Action uses [Qwen4 Streaming](tools/realtime_action/README.md)
 exclusively. The original GPT-Realtime prototype is retired. Never use it
 as a fallback for missing capabilities.
 
+Follow the [Realtime Action loop contract](docs/design/realtime-action.md#required-loop-and-acceptance).
+Go provides tools, streaming and the inference loop. Qwen4 owns every GUI
+decision, including mistakes, correction, waiting and completion. Keep the
+Guideline as model input. Never compile its strategy into runtime limits,
+inject advice into receipts, or reject a valid authorized action because
+it appears wrong. Preserve latest-frame replacement and interruptible prefill.
+
 When writing, revising, reviewing or testing a Realtime Action execution
 guide, including before a live episode, use
 [realtime-action-guide-authoring](.agents/skills/realtime-action-guide-authoring/SKILL.md).

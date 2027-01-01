@@ -10,17 +10,15 @@ The [Python CLI](streaming/README.md) is a separate experiment.
 
 1. Use the [guide authoring skill](../../.agents/skills/realtime-action-guide-authoring/SKILL.md).
    Astra writes one fixed guide and a separate visible completion condition.
-   If planning depends on the initial screen, use a read-only Qwen4 report.
-2. The episode follows the visible primary screen across processes.
-   The CLI defaults to zero input. An authorized interactive run requires
-   `--enable-input`, allowed operations, an action budget and the applicable
-   [pointer region or keyboard grants](../../cmd/realtime-action/README.md#explicit-input-authorization).
+   Inspect the unmarked full frame at the same size Qwen4 receives.
+2. Go provides tools, streaming and the [inference loop](../../docs/design/realtime-action.md#required-loop-and-acceptance).
+   For authorized interaction use `--enable-input` and supply only the task
+   by default. Use explicit grants or limits only when the user requires them.
 3. Qwen4 reads the latest frame, returns one command per inference.
    Pointer commands include normalized AT coordinates for all endpoints. It checks the effect
    on a new frame after the receipt. The Go runner accepts `CLICK`, `RIGHT`, `MOVE`, `DRAG`,
    `PRESS`, `CHORD`, `HOLD`, `TEXT`, `WAIT`, `DONE` and `HANDOFF`.
-   For a modified click the guide and grant name the exact physical
-   modifiers. One invocation holds them through a left or right click.
+   For a modified click Qwen4 names the physical modifiers. One invocation holds them through a left or right click.
 4. Check `assessment.json` for the exit reason and assess the goal after exit. An input receipt or a
    `DONE` claim alone cannot establish success. See the
    [design and evidence requirements](../../docs/design/realtime-action.md).
