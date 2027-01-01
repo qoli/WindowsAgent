@@ -24,7 +24,7 @@ func TestSpringMoveReach(t *testing.T) {
 }
 
 func TestSpringMoveBeforeInput(t *testing.T) {
-	for _, op := range []string{PointerMoveOperation, PointerLeftClickOperation, PointerDragOperation, PointerModifiedClickOperation} {
+	for _, op := range []string{PointerMoveOperation, PointerLeftClickOperation, PointerRightClickOperation, PointerDragOperation, PointerModifiedClickOperation} {
 		t.Run(op, func(t *testing.T) {
 			d := &clickDevice{}
 			d.state.X = 600
@@ -33,7 +33,7 @@ func TestSpringMoveBeforeInput(t *testing.T) {
 			d.onDown = func() { downAt = len(d.moves) }
 			var err error
 			switch op {
-			case PointerLeftClickOperation:
+			case PointerLeftClickOperation, PointerRightClickOperation:
 				g.Duration = 60 * time.Millisecond
 			case PointerDragOperation:
 				g.ToX, g.ToY, g.Duration, g.SpringDrag = 400, 300, 64*time.Millisecond, true
@@ -65,7 +65,8 @@ func TestSpringMoveBeforeInput(t *testing.T) {
 						t.Fatal(d.state)
 					}
 				}
-				if downAt != end || len(d.buttons) != 2 || d.buttons[0] != [2]bool{false, true} || d.buttons[1] != [2]bool{} {
+				right := op == PointerRightClickOperation
+				if downAt != end || len(d.buttons) != 2 || d.buttons[0] != [2]bool{right, true} || d.buttons[1] != [2]bool{right, false} {
 					t.Fatal(d.buttons, downAt, end)
 				}
 			}

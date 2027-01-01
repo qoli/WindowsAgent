@@ -92,7 +92,7 @@ func TestWindowsDispatchContract(t *testing.T) {
 						v.State = "UNKNOWN"
 					}
 					var q pointeraction.DirectClickRequest
-					if json.NewDecoder(r.Body).Decode(&q) != nil || q.Validate() != nil || q.SpringMove != (c.Op == Click || c.Op == Move || c.Op == Drag) || q.ExpectedForeground != identity(p.Header) || q.HoldMS != hold || q.X == nil || *q.X != 0 || q.Y == nil || *q.Y != 220 || (q.Operation == "right-click") != (c.Op == Right) {
+					if json.NewDecoder(r.Body).Decode(&q) != nil || q.Validate() != nil || !q.SpringMove || q.ExpectedForeground != identity(p.Header) || q.HoldMS != hold || q.X == nil || *q.X != 0 || q.Y == nil || *q.Y != 220 || (q.Operation == "right-click") != (c.Op == Right) {
 						t.Error("bad pointer request")
 					}
 					if c.Op == Move && q.Operation != "move" {
@@ -117,7 +117,7 @@ func TestWindowsDispatchContract(t *testing.T) {
 						return
 					}
 					v.State = "COMPLETED"
-					out := pointeraction.DirectClickResult{SpringMove: c.Op == Click || c.Op == Move || c.Op == Drag, SchemaVersion: 1, Foreground: identity(p.Header), Operation: "right-click", Button: "RIGHT", Backend: "sendinput-pointer", CoordinateSpace: "native-primary-screen", ScreenX: 0, ScreenY: 220, ScreenWidth: p.Width, ScreenHeight: p.Height, HoldMS: 60, Observed: &windowsinput.PointerState{Y: 220, SampledAt: time.Now()}}
+					out := pointeraction.DirectClickResult{SpringMove: true, SchemaVersion: 1, Foreground: identity(p.Header), Operation: "right-click", Button: "RIGHT", Backend: "sendinput-pointer", CoordinateSpace: "native-primary-screen", ScreenX: 0, ScreenY: 220, ScreenWidth: p.Width, ScreenHeight: p.Height, HoldMS: 60, Observed: &windowsinput.PointerState{Y: 220, SampledAt: time.Now()}}
 					if c.Op == Move {
 						out.Operation, out.Backend, out.Button, out.HoldMS = "move", "setcursorpos", "", 0
 					}

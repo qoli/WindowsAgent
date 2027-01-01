@@ -1140,7 +1140,7 @@ gestures except for read-only `state`. A drag rechecks foreground while moving
 and attempts release even on cancellation or failure. A fresh capture is
 needed to verify any application effect.
 
-Direct move, left click (including modified left click) and drag requests
+Direct move, left and right click (including modified clicks), and drag requests
 accept optional `springMove: true` for a critically damped approach from the
 current native cursor position. The result echoes this flag. Omission keeps
 immediate positioning. For a drag this applies only before button-down.

@@ -393,7 +393,7 @@ func (w *Windows) Dispatch(ctx context.Context, h evidencepull.Header, c Call, a
 		if c.KeyInput != (KeyInput{}) {
 			return Receipt{}, ErrReceipt
 		}
-		req := pointeraction.DirectClickRequest{SpringMove: c.Op == Click || c.Op == Move || c.Op == Drag, X: &c.Point.X, Y: &c.Point.Y, HoldMS: tapMS}
+		req := pointeraction.DirectClickRequest{SpringMove: true, X: &c.Point.X, Y: &c.Point.Y, HoldMS: tapMS}
 		switch c.Op {
 		case Click, Right:
 			if c.ModifierKeys != "" {

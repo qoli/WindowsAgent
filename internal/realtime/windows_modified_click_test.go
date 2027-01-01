@@ -21,9 +21,9 @@ func TestWindowsModifiedClick(t *testing.T) {
 	c := Call{Protocol: ToolProtocol, ID: "m", Guard: reference(h), Op: Right, Point: Point{0, 220},
 		ModifiedInput: ModifiedInput{ModifierKeys: "Key_RightControl Key_LeftShift"}}
 	chord := c.chord(c.Op)
-	req := pointeraction.DirectClickRequest{SchemaVersion: 1, ExpectedForeground: identity(h), Operation: "modified-click", X: &c.Point.X, Y: &c.Point.Y, HoldMS: 60, Chord: &chord}
+	req := pointeraction.DirectClickRequest{SpringMove: true, SchemaVersion: 1, ExpectedForeground: identity(h), Operation: "modified-click", X: &c.Point.X, Y: &c.Point.Y, HoldMS: 60, Chord: &chord}
 	const scan = windowsinput.BackendSendInputScanCode
-	out := pointeraction.DirectClickResult{SchemaVersion: 1, Foreground: identity(h), Operation: "modified-click", Button: "RIGHT", Backend: "sendinput-pointer",
+	out := pointeraction.DirectClickResult{SpringMove: true, SchemaVersion: 1, Foreground: identity(h), Operation: "modified-click", Button: "RIGHT", Backend: "sendinput-pointer",
 		CoordinateSpace: "native-primary-screen", ScreenWidth: h.Width, ScreenHeight: h.Height, ScreenY: 220, HoldMS: 60,
 		Observed: &windowsinput.PointerState{Y: 220, SampledAt: time.Now()},
 		Modified: &windowsinput.ModifierEvidence{Released: true, Keys: []windowsinput.KeyReceipt{
@@ -33,7 +33,7 @@ func TestWindowsModifiedClick(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"success", "cancel", "no-stop", "noninterruptible", "wrong-terminal", "missing-modifiers", "missing-pointer", "wrong-button", "key-stuck", "cursor", "hybrid"} {
+	for _, mode := range []string{"success", "cancel", "no-stop", "noninterruptible", "wrong-terminal", "missing-spring", "missing-modifiers", "missing-pointer", "wrong-button", "key-stuck", "cursor", "hybrid"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
@@ -71,6 +71,8 @@ func TestWindowsModifiedClick(t *testing.T) {
 					switch mode {
 					case "wrong-terminal":
 						v.Execution.Interruptible = false
+					case "missing-spring":
+						got.SpringMove = false
 					case "missing-modifiers":
 						got.Modified = nil
 					case "missing-pointer":

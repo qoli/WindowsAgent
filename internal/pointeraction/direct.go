@@ -43,8 +43,12 @@ func (request DirectClickRequest) Validate() error {
 		request.Chord != nil && !request.Chord.Valid() {
 		return errors.New("modified-click requires a button and ordered physical modifier keys")
 	}
-	if request.SpringMove && request.Operation != OperationClickScreen && request.Operation != windowsinput.PointerMoveOperation && request.Operation != windowsinput.PointerDragOperation && (request.Chord == nil || request.Chord.Button != "LEFT") {
-		return errors.New("springMove requires move, left click or drag")
+	if request.SpringMove {
+		switch request.Operation {
+		case OperationClickScreen, windowsinput.PointerRightClickOperation, windowsinput.PointerModifiedClickOperation, windowsinput.PointerMoveOperation, windowsinput.PointerDragOperation:
+		default:
+			return errors.New("springMove requires move, coordinate click or drag")
+		}
 	}
 	switch request.Operation {
 	case OperationClickScreen, OperationClickCurrentPosition, windowsinput.PointerRightClickOperation, windowsinput.PointerModifiedClickOperation:
