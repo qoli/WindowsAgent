@@ -95,7 +95,7 @@ func TestNativeReadOnlyStillPair(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if a.End != "model_done" || a.Accepted || a.Proof != nil || a.Decisions != 1 || a.Inputs != 0 || len(a.ByStage) != 3 || a.ByStage[realtime.Stability].Requests != 1 || a.ByStage[realtime.Observe].Requests != 1 || a.ByStage[realtime.Decide].Requests != 1 {
+	if a.End != "model_done" || a.Accepted || a.Decisions != 1 || a.Inputs != 0 || len(a.ByStage) != 3 || a.ByStage[realtime.Stability].Requests != 1 || a.ByStage[realtime.Observe].Requests != 1 || a.ByStage[realtime.Decide].Requests != 1 {
 		t.Fatal("expected one observed decision")
 	}
 	turns := replayTurns(t, dir)

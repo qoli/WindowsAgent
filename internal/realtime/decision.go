@@ -39,18 +39,17 @@ type Task struct {
 type Operation string
 
 const (
-	Move      Operation = "MOVE"
-	Click     Operation = "CLICK"
-	Drag      Operation = "DRAG"
-	Right     Operation = "RIGHT"
-	Press     Operation = "PRESS"
-	Chord     Operation = "CHORD"
-	Hold      Operation = "HOLD"
-	Text      Operation = "TEXT"
-	NextStage Operation = "NEXT"
-	Wait      Operation = "WAIT"
-	Done      Operation = "DONE"
-	Handoff   Operation = "HANDOFF"
+	Move    Operation = "MOVE"
+	Click   Operation = "CLICK"
+	Drag    Operation = "DRAG"
+	Right   Operation = "RIGHT"
+	Press   Operation = "PRESS"
+	Chord   Operation = "CHORD"
+	Hold    Operation = "HOLD"
+	Text    Operation = "TEXT"
+	Wait    Operation = "WAIT"
+	Done    Operation = "DONE"
+	Handoff Operation = "HANDOFF"
 )
 
 func (o Operation) Pointer() bool {
@@ -78,15 +77,8 @@ func (o Operation) destination(p Point) *Point {
 	return nil
 }
 
-type Progress struct {
-	Current   string `json:"current"`
-	Completed string `json:"completed"`
-}
-
 type Decision struct {
-	Detail      bool      `json:"detail,omitempty"`
 	Reason      string    `json:"reason,omitempty"`
-	Progress    *Progress `json:"progress,omitempty"`
 	Destination string    `json:"destination,omitempty"`
 	Op          Operation `json:"op"`
 	Target      string    `json:"target,omitempty"`
@@ -95,14 +87,10 @@ type Decision struct {
 }
 
 func parseDecision(text string) (Decision, error) {
-	return parseModelCommand(text, false)
+	return parseCommand(text, false)
 }
 
-func parseModelCommand(text string, experimental bool) (Decision, error) {
-	return parseCommand(text, experimental, false)
-}
-
-func parseCommand(text string, experimental, debugDone bool) (Decision, error) {
+func parseCommand(text string, debugDone bool) (Decision, error) {
 	s := strings.TrimSpace(text)
 	if !utf8.ValidString(s) || strings.ContainsAny(s, "\r\n\x00\u2028\u2029") {
 		return Decision{}, ErrOutput
@@ -113,20 +101,6 @@ func parseCommand(text string, experimental, debugDone bool) (Decision, error) {
 	}
 	op = strings.ToUpper(op)
 	what = strings.TrimLeft(what, " \t")
-	detail := op == "DETAIL"
-	if detail {
-		if !experimental {
-			return Decision{}, ErrOutput
-		}
-		i := strings.IndexAny(what, " \t")
-		if i < 0 {
-			return Decision{}, ErrOutput
-		}
-		op, what = strings.ToUpper(what[:i]), strings.TrimSpace(what[i:])
-		if !Operation(op).Pointer() {
-			return Decision{}, ErrOutput
-		}
-	}
 	if debugDone && Operation(op) == Done {
 		if strings.TrimSpace(what) == "" {
 			return Decision{}, ErrOutput
@@ -142,18 +116,10 @@ func parseCommand(text string, experimental, debugDone bool) (Decision, error) {
 	if Operation(op) == Handoff {
 		return Decision{Op: Handoff, Reason: what}, nil
 	}
-	if experimental && Operation(op) == NextStage {
-		current, completed, found := strings.Cut(what, "|")
-		current, completed = strings.TrimSpace(current), strings.TrimSpace(completed)
-		if !found || current == "" || completed == "" || strings.Contains(completed, "|") {
-			return Decision{}, ErrOutput
-		}
-		return Decision{Op: NextStage, Progress: &Progress{current, completed}}, nil
-	}
 	if ok && Operation(op).Keyboard() {
 		return parseKeyboard(Operation(op), what)
 	}
-	d := Decision{Op: Operation(op), Detail: detail}
+	d := Decision{Op: Operation(op)}
 	if d.Op.button() != "" && strings.HasPrefix(what, "Key_") {
 		if d.ModifiedInput, what, ok = parseClickModifiers(d.Op, what); !ok {
 			return Decision{}, ErrOutput
@@ -173,7 +139,7 @@ func parseCommand(text string, experimental, debugDone bool) (Decision, error) {
 	}
 	// Only Locate supplies coordinates. Validate both descriptions before
 	// starting either request, including on a modified click.
-	if !experimental && (coordinateTarget.MatchString(target) || coordinateTarget.MatchString(d.Destination)) {
+	if coordinateTarget.MatchString(target) || coordinateTarget.MatchString(d.Destination) {
 		return Decision{}, ErrPoint
 	}
 	d.Target = target
@@ -287,8 +253,8 @@ func (t Task) observePrompt() string {
 	return prefix + strings.TrimSpace(question)
 }
 
-func (s *Session) decisionPrompt(read string, extra ...string) (string, error) {
-	return s.renderDecisionPrompt(read, false, extra...)
+func (s *Session) decisionPrompt(read string) (string, error) {
+	return s.renderDecisionPrompt(read, false)
 }
 
 const pointerTargetPolicy = "\nLocate sees only the screenshot and one target description at a time." + targetDescriptionPolicy
@@ -296,22 +262,18 @@ const pointerTargetPolicy = "\nLocate sees only the screenshot and one target de
 const targetDescriptionPolicy = " Describe each pointer target in a short, self-contained phrase. Keep its exact label or object name." +
 	" Include its color, rough screen position and relation to a nearby landmark when visible. No coordinates."
 
-func (s *Session) renderDecisionPrompt(read string, debugDone bool, extra ...string) (string, error) {
-	p, err := s.buildDecisionPrompt(read, debugDone, extra...)
+func (s *Session) renderDecisionPrompt(read string, debugDone bool) (string, error) {
+	p, err := s.buildDecisionPrompt(read, debugDone)
 	return p.String(), err
 }
 
-func (s *Session) buildDecisionPrompt(read string, debugDone bool, extra ...string) (qwen4.DecisionPrompt, error) {
+func (s *Session) buildDecisionPrompt(read string, debugDone bool) (qwen4.DecisionPrompt, error) {
 	scope := s.scope
 	if s.observeOnly {
 		scope = Scope{}
 	}
 	instructions := scope.inputPolicy(debugDone)
 	instructions += "\nHANDOFF may include a brief reason."
-	if s.experimentalTools && s.progress.Current != "" {
-		note, _ := json.Marshal(s.progress)
-		instructions += "\nYour latest progress (unverified, check against screen): " + string(note)
-	}
 	if scope.hasPointer() {
 		if s.task.LocatePrompt == "" {
 			instructions += pointerTargetPolicy
@@ -322,7 +284,7 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool, extra ...stri
 	if r := scope.Region; r != nil {
 		instructions += normalizedBounds(*r, s.frameWidth, s.frameHeight)
 	}
-	prefix := instructions + strings.Join(extra, "") + "\nGoal: " + s.task.Goal
+	prefix := instructions + "\nGoal: " + s.task.Goal
 	guideHeading := "\nGuide:\n"
 	if read != "" && s.task.ObservePrompt == "" && strings.Contains(s.task.Guide, "\n") {
 		guideHeading = "\nGuide (the first line was already answered in LATEST SCREEN NOW, reply with one command):\n"

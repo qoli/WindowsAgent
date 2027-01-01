@@ -53,6 +53,9 @@ func (f *fakeLive) Begin(ctx context.Context, after uint64) (*evidencereader.Sam
 }
 func (f *fakeLive) Latest(ctx context.Context, after uint64) (*evidencereader.Sample, error) {
 	f.latestCalls++
+	if f.identity != nil {
+		f.epoch = uint64(f.barriers + 1)
+	}
 	p, err := f.synthetic.Latest(ctx, after)
 	f.frame(p)
 	if f.nextPixels != nil {
@@ -79,14 +82,6 @@ func (f *fakeLive) Refresh(ctx context.Context, after uint64) (*evidencereader.S
 	}
 	return p, err
 }
-func (f *fakeLive) Verify(_ context.Context, condition string, _ int) (qwen4.Result, error) {
-	f.condition = condition
-	p := f.frame(f.sample(f.seq))
-	v := f.result(f.verdict, p)
-	v.ProofPixels = f.pixels
-	v.Verdict = f.verdict
-	return v, nil
-}
 
 type fixtureHost struct {
 	preflight, calls int
@@ -107,13 +102,14 @@ func (h *fixtureHost) Dispatch(ctx context.Context, _ evidencepull.Header, c Cal
 func episodeFixture(t *testing.T, answers ...string) (*episode, *fakeLive, *fixtureHost) {
 	t.Helper()
 	e, model, host := liveEpisodeFixture(t, answers...)
-	e.session.legacyInference = true
+	model.scriptDecisions = true
 	return e, model, host
 }
 
 func liveEpisodeFixture(t *testing.T, answers ...string) (*episode, *fakeLive, *fixtureHost) {
 	t.Helper()
 	_, model := fixtureSession(t, answers...)
+	model.scriptDecisions = false
 	pixels := make([]byte, 1000*500*4)
 	for i := range pixels {
 		pixels[i] = 255
@@ -144,11 +140,14 @@ func TestEpisodeLifecycleAndPrivateEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := e.result
-	if a.End != "model_done" || a.Inputs != 2 || a.Receipts != 2 || a.Waits != 1 || a.Decisions != 4 || a.Proof == nil || a.Proof.Verdict != "YES" || a.Accepted || h.calls != 2 || f.barriers != 3 {
+	if a.End != "model_done" || a.Inputs != 2 || a.Receipts != 2 || a.Waits != 1 || a.Decisions != 4 || a.Accepted || h.calls != 2 || f.barriers != 3 {
 		t.Fatalf("incorrect lifecycle %+v", a)
 	}
 	dir := e.log.root
-	file, err := os.Open(filepath.Join(dir, "proof.png"))
+	if _, err := os.Stat(filepath.Join(dir, "proof.png")); !os.IsNotExist(err) {
+		t.Fatal("unexpected proof artifact", err)
+	}
+	file, err := os.Open(filepath.Join(dir, "pixels", f.digest+".png"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +158,7 @@ func TestEpisodeLifecycleAndPrivateEvidence(t *testing.T) {
 	}
 	r, _, b, _ := img.At(0, 499).RGBA()
 	if b>>8 != 33 || r>>8 != 255 {
-		t.Fatal("incorrect proof orientation or channel order")
+		t.Fatal("incorrect frame orientation or channel order")
 	}
 	rows, err := os.Open(filepath.Join(dir, "events.jsonl"))
 	if err != nil {
@@ -183,7 +182,7 @@ func TestEpisodeLifecycleAndPrivateEvidence(t *testing.T) {
 }
 
 func TestEpisodeBudgetsVetoAndReplan(t *testing.T) {
-	for _, mode := range []string{"expired", "repeat", "veto", "turn", "action", "superseded", "preflight", "handoff", "verdict"} {
+	for _, mode := range []string{"expired", "repeat", "veto", "turn", "action", "superseded", "preflight", "handoff"} {
 		t.Run(mode, func(t *testing.T) {
 			e, f, h := episodeFixture(t, "CLICK target", "500,500", "CLICK target", "500,500")
 			var want error
@@ -214,10 +213,6 @@ func TestEpisodeBudgetsVetoAndReplan(t *testing.T) {
 				f.answers = []string{"CLICK target", "500,500", "HANDOFF"}
 			case "handoff":
 				f.answers = []string{"HANDOFF"}
-			case "verdict":
-				f.answers = []string{"DONE"}
-				f.verdict = "NO"
-				e.config.Limits.Decisions = 1
 			}
 			if err := e.run(context.Background()); !errors.Is(err, want) || h.calls != calls || e.result.Accepted {
 				t.Fatalf("got %v, calls %d, %+v", err, h.calls, e.result)
@@ -227,9 +222,6 @@ func TestEpisodeBudgetsVetoAndReplan(t *testing.T) {
 			}
 			if mode == "preflight" && (e.result.Vetoes != 1 || e.result.End != "handoff") {
 				t.Fatal(e.result)
-			}
-			if mode == "verdict" && e.result.Proof.Verdict != "NO" {
-				t.Fatal("overrode negative proof")
 			}
 		})
 	}
@@ -288,7 +280,7 @@ func TestEpisodeAnimatedBackground(t *testing.T) {
 }
 
 func TestDiscardBeforeDecisionDoesNotSpendBudget(t *testing.T) {
-	e, f, h := episodeFixture(t, "WAIT", "HANDOFF")
+	e, f, h := episodeFixture(t, "HANDOFF")
 	e.config.Limits.Decisions = 1
 	f.corrupt = func(r *qwen4.Result) {
 		f.corrupt = nil
@@ -316,7 +308,7 @@ func TestEpisodeRecoversAfterUnsentProposals(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := e.result
-	if a.End != "model_done" || a.Proof == nil || a.Proof.Verdict != "YES" ||
+	if a.End != "model_done" ||
 		a.Decisions != 7 || a.Inputs != 4 || a.Receipts != 4 || a.Vetoes != 2 ||
 		h.calls != 4 || h.preflight != 4 || f.barriers != 6 {
 		t.Fatalf("unexpected recovery %+v", a)
@@ -396,7 +388,7 @@ func (f *contextFullLive) Ask(_ context.Context, _ string, limit int) (qwen4.Res
 func TestOutputLimitStopsWithoutRetry(t *testing.T) {
 	e, f, h := episodeFixture(t)
 	e.session.stream = &contextFullLive{f}
-	if err := e.run(context.Background()); !errors.Is(err, qwen4.ErrLimit) || h.calls != 0 || e.result.TokenBudget != (BudgetCounts{Requests: 1, Truncations: 1}) {
+	if err := e.run(context.Background()); !errors.Is(err, qwen4.ErrLimit) || h.calls != 0 || e.result.TokenBudget != (BudgetCounts{Requests: 2, Truncations: 1}) {
 		t.Fatal(err, e.result)
 	}
 }
@@ -410,7 +402,7 @@ func TestRejectedAnswerReplansOnNewFrame(t *testing.T) {
 
 func TestNoExtraFrameWaitBeforePreflight(t *testing.T) {
 	e, f, h := episodeFixture(t, "CLICK button", "500,500", "DONE")
-	if err := e.run(context.Background()); err != nil || h.calls != 1 || f.latestCalls != 1 {
+	if err := e.run(context.Background()); err != nil || h.calls != 1 || f.latestCalls != 2*3+1 {
 		t.Fatal(err, f.latestCalls)
 	}
 }
@@ -447,42 +439,6 @@ func TestRevokedForegroundStillCancelsDispatch(t *testing.T) {
 	}
 }
 
-func TestProofDistinguishesMissingEvidenceFromContradiction(t *testing.T) {
-	for verdict, end := range map[string]string{"UNKNOWN": "proof_unknown", "NO": "proof_contradicted", "YES": "model_done"} {
-		e, f, h := episodeFixture(t, "DONE")
-		f.verdict = verdict
-		e.config.Limits.Decisions = 1
-		if err := e.run(context.Background()); err != nil || e.result.End != end || h.calls != 0 {
-			t.Fatal(err, e.result)
-		}
-	}
-}
-
-type malformedProof struct{ *fakeLive }
-
-func (m malformedProof) Verify(context.Context, string, int) (qwen4.Result, error) {
-	return qwen4.Result{}, qwen4.ErrVerdict
-}
-func TestBadProofReplyReobservesWithoutAccepting(t *testing.T) {
-	e, f, h := episodeFixture(t, "DONE", "HANDOFF")
-	e.session.stream = malformedProof{f}
-	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.End != "handoff" || e.result.Proof != nil || e.result.Discarded != 1 {
-		t.Fatal(err, e.result)
-	}
-}
-
-func TestProofFeedbackResumesModel(t *testing.T) {
-	for _, v := range []string{"NO", "UNKNOWN"} {
-		e, f, h := episodeFixture(t, "DONE", "CLICK fix", "500,500", "HANDOFF")
-		f.verdict = v
-		if err := e.run(context.Background()); err != nil || h.calls != 1 || e.result.End != "handoff" || !strings.Contains(f.prompts[1], "Visual verification: "+v) {
-			t.Fatal(err, e.result)
-		}
-	}
-}
-
-// A complete round trip can begin and end on identical pixels. The
-// synthetic answers exercise the loop, not the quality of model inference.
 func TestSingleEpisodeRelaunchWithSameInitialAndFinalScreen(t *testing.T) {
 	e, f, h := episodeFixture(t, "CLICK exit", "500,500", "CHORD Key_LeftAlt Key_Tab", "CLICK launcher window", "500,500", "CLICK launch", "500,500", "PRESS Key_Enter", "WAIT", "DONE")
 	e.config.Scope.Operations = append(e.config.Scope.Operations, Press, Chord)
@@ -505,7 +461,7 @@ func TestSingleEpisodeRelaunchWithSameInitialAndFinalScreen(t *testing.T) {
 		}
 
 	}
-	if err := e.run(context.Background()); err != nil || e.result.End != "model_done" || e.result.Receipts != 5 || h.calls != 5 || e.result.Decisions != 7 || e.result.Proof.Verdict != "YES" {
+	if err := e.run(context.Background()); err != nil || e.result.End != "model_done" || e.result.Receipts != 5 || h.calls != 5 || e.result.Decisions != 7 {
 		t.Fatal(err, e.result)
 	}
 	policy := f.prompts[len(f.prompts)-1]
@@ -513,9 +469,6 @@ func TestSingleEpisodeRelaunchWithSameInitialAndFinalScreen(t *testing.T) {
 		if !strings.Contains(policy, want) {
 			t.Fatal(policy)
 		}
-	}
-	if f.condition != e.config.Task.Condition {
-		t.Fatal(f.condition)
 	}
 }
 
@@ -533,7 +486,7 @@ func TestModelExitNeedsNoFollowUpFrame(t *testing.T) {
 	for reply, end := range map[string]string{"HANDOFF panel obscured": "handoff", "DONE": "model_done"} {
 		e, f, h := liveEpisodeFixture(t, "READY", "screen", reply)
 		f.revoke = true // A redundant Refresh would revoke the binding.
-		if err := e.run(context.Background()); err != nil || e.result.End != end || f.latestCalls != 3 || e.result.Decisions != 1 || h.calls != 0 || e.result.Proof != nil {
+		if err := e.run(context.Background()); err != nil || e.result.End != end || f.latestCalls != 3 || e.result.Decisions != 1 || h.calls != 0 {
 			t.Fatal(reply, err, e.result)
 		}
 	}
@@ -561,7 +514,7 @@ func TestLiveStagedDecisions(t *testing.T) {
 			e.result.Receipts != tc.inputs || e.result.Discarded != 1-tc.inputs || m.barriers != 1 ||
 			e.result.ByStage[Stability].Requests != 2 || e.result.ByStage[Observe].Requests != 2 || e.result.ByStage[Decide].Requests != 2 ||
 			e.result.ByStage[Locate].Requests != len(tc.replies)-1 || len(m.prompts) != 5+len(tc.replies) ||
-			m.condition != "" || e.result.End != "model_done" || e.result.Accepted || e.result.Proof != nil || !e.session.terminal {
+			e.result.End != "model_done" || e.result.Accepted || !e.session.terminal {
 			t.Fatal(tc.replies, err, e.result)
 		}
 		if !strings.Contains(m.prompts[2], e.config.Task.Condition) || !strings.Contains(m.prompts[2], "DRAG <source> | <destination>") ||
@@ -691,7 +644,7 @@ func TestOfflineJournalReplay(t *testing.T) {
 		var header evidencepull.Header
 		header.Width, header.Height, header.Sequence = 1, 1, 1
 		header.SHA256, header.Pixels = fmt.Sprintf("%x", sha256.Sum256(pixels)), pixels
-		if err = j.picture(header, false); err != nil {
+		if err = j.picture(header); err != nil {
 			t.Fatal(err)
 		}
 		frame := FrameRef{Sequence: header.Sequence, Digest: header.SHA256}

@@ -268,47 +268,6 @@ func (s *Stream) Barrier() error {
 	return s.feed.Barrier()
 }
 
-// Verify uses the existing feed's independent freshness barrier. A negative
-// proof consumes its handle, but leaves the worker and reader available.
-func (s *Stream) Verify(ctx context.Context, condition string, limit int) (Result, error) {
-	if s.session.engine == nil {
-		return Result{}, ErrRequest
-	}
-	condition = strings.TrimSpace(condition)
-	if condition == "" || (limit < 1 && limit != RemainingContext) {
-		return Result{}, ErrPrompt
-	}
-	begin := time.Now()
-	p, err := s.Refresh(ctx, s.cursor)
-	s.previous = nil
-	if err != nil {
-		return Result{}, err
-	}
-	defer s.drop()
-	if !sameProofBinding(s.active, p) {
-		return Result{}, ErrChanged
-	}
-	s.cursor = p.Sequence
-	o := evidenceObservation(p.Header)
-	s.session.identify(o)
-	res := Result{Event: "result", Frame: &o.Frame, ObserveMS: elapsed(begin)}
-	err = s.session.prove(ctx, o, condition, &res, limit)
-	res.ElapsedMS = elapsed(begin)
-	if err != nil {
-		return res, err
-	}
-	if err = s.check(); err != nil {
-		return Result{}, err
-	}
-	return res, ctx.Err()
-}
-
-func sameProofBinding(a, b *evidencereader.Sample) bool {
-	return a.Invalid == b.Invalid && a.Source != nil && b.Source != nil && a.Source.Epoch == b.Source.Epoch &&
-		a.Source.Monitor == b.Source.Monitor && a.Source.HDR == b.Source.HDR && a.Width == b.Width && a.Height == b.Height &&
-		a.RunID == b.RunID && a.ReaderID == b.ReaderID && b.Sequence > a.Sequence && b.After > 0
-}
-
 func (s *Stream) Close() error {
 	s.stopped = true
 	s.previous = nil

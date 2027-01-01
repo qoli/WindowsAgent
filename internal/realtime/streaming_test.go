@@ -100,7 +100,7 @@ func TestPinnedImageThroughBothLocations(t *testing.T) {
 		}
 		for i, stage := range []Stage{Stability, Observe, Decide, Locate, Locate} {
 			b := tr.Branches[i]
-			if b.Stage != stage || b.Frame != tr.Frame || b.Region != nil {
+			if b.Stage != stage || b.Frame != tr.Frame {
 				t.Fatal(i, b)
 			}
 		}

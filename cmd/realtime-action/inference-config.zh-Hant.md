@@ -44,7 +44,7 @@
 
 Stability 收到按時間排列的四幀。若回覆 `READY`，Observe、Decide 和 Locate 共用第四幀，分別從原生像素取得指定尺寸。不同解析度不改變定位的 0–999 座標或原生派發範圍。`MOVE`、`CLICK` 等操作由 Decide 選擇，需要座標時再呼叫 Locate。
 
-另可指定 `refine`、`inspect`、`baseline`、`zoom` 和 `proof`。填入這些設定不會開啟實驗功能或改變執行流程。
+`tools` 只接受 `stability`、`observe`、`decide` 和 `locate`。舊檔請移除[已退役的工具](../../docs/design/realtime-action-tools-retired.md)。
 
 ### 沿用現有模型設定檔
 

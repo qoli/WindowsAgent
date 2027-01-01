@@ -71,7 +71,7 @@ func TestIdenticalImageReplacesTheSingleResidentBuffer(t *testing.T) {
 	}
 }
 
-func TestIdenticalImageUsesFreshHandleAndIsolatedProof(t *testing.T) {
+func TestIdenticalImageUsesFreshHandle(t *testing.T) {
 	ctx := context.Background()
 	s, m, e, _ := testStream(t)
 	s.reuseIdentical = true
@@ -90,11 +90,7 @@ func TestIdenticalImageUsesFreshHandleAndIsolatedProof(t *testing.T) {
 	if err != nil || e.encodes != 1 || next.ReusedImage != 1 || next.Frame.Handle == first.Frame.Handle || next.Frame.Evidence.Sequence != 2 || len(e.calls) != 2 || e.calls[0].key != e.calls[1].key || !e.calls[1].warm {
 		t.Fatalf("bad reuse: %+v %v", next, err)
 	}
-	m.publish(3, 1)
-	v, err := s.Verify(ctx, "the test is visible", 256)
-	if err != nil || e.encodes != 2 || v.ReusedImage != 0 || e.calls[2].warm || !e.calls[2].independent || e.calls[2].key == e.calls[0].key || s.previous != nil {
-		t.Fatalf("verification reused a stale image: %+v %v", v, err)
-	}
+
 }
 
 func TestIdenticalImageForgetsAnInterruptedCall(t *testing.T) {

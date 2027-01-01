@@ -121,8 +121,8 @@ decision owner. A native pair accepts either this session or local IPC.
   in-flight pre-receipt frame, requests a new Windows clock threshold
   and keeps it across empty replies and gaps. Never infer action success
   from a receipt or a changed image digest.
-- `Verify` drains the bounded active pull, then obtains a fresh frame on
-  the same reader for one isolated verdict. Negative or inconclusive proof permits a fresh decision.
+- Go Realtime Action ends on `DONE` or `HANDOFF`. The standalone IPC
+  `verify` operation is separate from the [streaming loop](../../docs/design/realtime-action.md#required-loop-and-acceptance).
 
 Reader FPS is requested capture demand. Actual frame publication depends
 on capture and transport. Use the feed counters, frame sequences, local

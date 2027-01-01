@@ -163,8 +163,8 @@ func TestKeyboardOneTurnAndRedactedHistory(t *testing.T) {
 	s, m := fixtureSession(t, `TEXT "hi界"`, "PRESS Key_Backspace", "DONE")
 	s.scope = keysConfig().Scope
 	turn, err := s.Next(ctx, allowBoundary)
-	if err != nil || len(turn.Branches) != 1 || turn.Text != "hi界" || len(m.prompts) != 1 || strings.Contains(m.prompts[0], "CLICK") || !strings.Contains(m.prompts[0], "CHORD Key_LeftControl Key_A") {
-		t.Fatal("not a scoped single-branch decision", err)
+	if err != nil || len(turn.Branches) != 3 || turn.Text != "hi界" || len(m.prompts) != 1 || strings.Contains(m.prompts[0], "CLICK") || !strings.Contains(m.prompts[0], "CHORD Key_LeftControl Key_A") {
+		t.Fatal("unexpected keyboard decision stages", err)
 	}
 	turn.Text = "other"
 	call, err := s.Send(ctx, turn.ID, m.sample(turn.Frame.Sequence), successful, recorded)
@@ -180,7 +180,7 @@ func TestKeyboardOneTurnAndRedactedHistory(t *testing.T) {
 		t.Fatalf("unsafe or missing trace %s, %v", b, err)
 	}
 	next, err := s.Next(ctx, allowBoundary)
-	if err != nil || next.Op != Press || !strings.Contains(m.prompts[1], `"characters":3`) || strings.Contains(m.prompts[1], "hi界") || len(next.Branches) != 1 {
+	if err != nil || next.Op != Press || !strings.Contains(m.prompts[1], `"characters":3`) || strings.Contains(m.prompts[1], "hi界") || len(next.Branches) != 3 {
 		t.Fatal("wrong history", err)
 	}
 	if err = s.Veto(next.ID); err != nil {

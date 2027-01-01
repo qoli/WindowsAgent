@@ -70,7 +70,7 @@ Test the production episode path with these independent oracles:
 | Same pixels at a higher sequence or continuous animation | Make progress and use the newest published image for the next turn |
 | Change pixels after a decision without changing foreground or display | Preserve the command and observe the effect on the next frame |
 | Loading completes while handing off | Honor HANDOFF and let Astra check the fresh screen |
-| Return a disabled command | Discard the answer without extra tool inference or input, then decide on the latest full frame |
+| Return a retired command | Discard the answer without extra tool inference or input, then decide on the latest full frame |
 | Wrong placement, delay or missing effect | Model sees the target descriptions, receipt and new screen, can correct, wait or hand off |
 | Change foreground A to B to A, STOP, uncertain write | Revoke stale work, respect cancellation, never replay uncertain input |
 | Claim success | End without another inference, then Astra assesses the goal |
@@ -209,8 +209,7 @@ per-stage prompts. Optional multiline prompts apply only to their own stage.
    two requests, source first. Keyboard and non-input commands skip this stage.
 
 History omits location answers and literal TEXT arguments. A bad location
-discards the entire proposal. Live sessions use no GRID, CELL, ZOOM, NEXT,
-DETAIL, REFINE, BASELINE, INSPECT or independent PROOF request.
+discards the entire proposal. See [retired tools and profile migration](realtime-action-tools-retired.md).
 
 The [local tool protocol](../../internal/realtime/tool.go),
 `windowsagent-realtime-tool-v1`, has no network listener. Its call binds a

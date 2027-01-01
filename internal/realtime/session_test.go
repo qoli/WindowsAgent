@@ -15,17 +15,17 @@ import (
 var fixtureTask = Task{Goal: "fixture objective", Guide: "Read the display.\nFollow the fixture guide.", Condition: "The visible value is 97."}
 
 type synthetic struct {
-	windows    []qwen4.StabilityWindow
-	answers    []string
-	prompts    []string
-	limits     []int
-	seq, epoch uint64
-	invalid    chan struct{}
-	current    *evidencereader.Sample
-	barriers   int
-	condition  string
-	verdict    string
-	corrupt    func(*qwen4.Result)
+	// Short transcripts script Decide and Locate. Supply fixed Stability and Observe answers.
+	scriptDecisions, observing bool
+	windows                    []qwen4.StabilityWindow
+	answers                    []string
+	prompts                    []string
+	limits                     []int
+	seq, epoch                 uint64
+	invalid                    chan struct{}
+	current                    *evidencereader.Sample
+	barriers                   int
+	corrupt                    func(*qwen4.Result)
 }
 
 var blankFixture = make([]byte, 1000*500*4)
@@ -68,6 +68,10 @@ func (m *synthetic) result(text string, p *evidencereader.Sample) qwen4.Result {
 
 func (m *synthetic) AskStability(ctx context.Context, frames qwen4.StabilityWindow, prompt string, limit int) (qwen4.Result, error) {
 	m.windows = append(m.windows, frames)
+	if m.scriptDecisions {
+		m.observing = true
+		return m.result("READY", m.current), nil
+	}
 	return m.Ask(ctx, prompt, limit)
 }
 
@@ -75,6 +79,10 @@ func (m *synthetic) AskDecision(ctx context.Context, p qwen4.DecisionPrompt, lim
 	return m.Ask(ctx, p.String(), limit)
 }
 func (m *synthetic) Ask(_ context.Context, p string, limit int) (qwen4.Result, error) {
+	if m.observing {
+		m.observing = false
+		return m.result("ready", m.current), nil
+	}
 	m.limits = append(m.limits, limit)
 	m.prompts = append(m.prompts, p)
 	if len(m.answers) == 0 {
@@ -84,23 +92,16 @@ func (m *synthetic) Ask(_ context.Context, p string, limit int) (qwen4.Result, e
 	m.answers = m.answers[1:]
 	return m.result(a, m.current), nil
 }
-func (m *synthetic) Verify(_ context.Context, condition string, _ int) (qwen4.Result, error) {
-	m.condition = condition
-	r := m.result(m.verdict, m.sample(m.seq))
-	r.Verdict = m.verdict
-	return r, nil
-}
 
 func allowBoundary(context.Context, Stage, *evidencereader.Sample, Proposal) error { return nil }
 func recorded(Submission) error                                                    { return nil }
 func fixtureSession(t *testing.T, answers ...string) (*Session, *synthetic) {
 	t.Helper()
-	m := &synthetic{answers: answers, epoch: 1, verdict: "YES"}
+	m := &synthetic{answers: answers, epoch: 1, scriptDecisions: true}
 	s, err := NewSession(fixtureTask, m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.legacyInference = true
 	return s, m
 }
 
@@ -109,24 +110,24 @@ func successful(_ context.Context, c Call, accepted func(Submission) error) (Rec
 	return Receipt{a, "COMPLETED"}, accepted(a)
 }
 
-func TestModelOwnedRecoveryAndIsolatedProof(t *testing.T) {
+func TestModelOwnedRecoveryAndDone(t *testing.T) {
 	// A deterministic transcript tests transport and memory only.
 	// No fixture answer is inferred from pixels by the host.
 	ctx := context.Background()
 	s, m := fixtureSession(t, "CLICK digit six", "[600,0]", "CLICK Backspace", "10,500", "CLICK digit nine", "900,30", "CLICK digit seven", "700,10", "DONE")
 	for i, target := range []string{"digit six", "Backspace", "digit nine", "digit seven"} {
 		turn, err := s.Next(ctx, allowBoundary)
-		if err != nil || turn.Op != Click || turn.Target != target || len(turn.Branches) != 2 {
+		if err != nil || turn.Op != Click || turn.Target != target || len(turn.Branches) != 4 {
 			t.Fatalf("turn %d: %+v %v", i, turn, err)
 		}
 		policy, locate := m.prompts[2*i], m.prompts[2*i+1]
-		if turn.Branches[0].Stage != Decide || !strings.Contains(policy, fixtureTask.Guide) || locate != locatePrompt(target) || !strings.Contains(policy, fixtureTask.Goal) || !strings.Contains(policy, "Follow the fixture guide.") {
+		if turn.Branches[2].Stage != Decide || !strings.Contains(policy, fixtureTask.Guide) || locate != locatePrompt(target) || !strings.Contains(policy, fixtureTask.Goal) || !strings.Contains(policy, "Follow the fixture guide.") {
 			t.Fatal("cross-branch leak")
 		}
 		if i == 0 && strings.Contains(policy, "Backspace") {
 			t.Fatal("injected correction")
 		}
-		if i == 1 && (!strings.Contains(policy, "digit six") || !strings.Contains(policy, "acknowledged, effect unverified") || strings.Contains(policy, `"observed":`)) {
+		if i == 1 && (!strings.Contains(policy, "digit six") || !strings.Contains(policy, "acknowledged, effect unverified") || !strings.Contains(policy, `"observed":"ready"`)) {
 			t.Fatal("lost recovery evidence")
 		}
 		guard := m.sample(turn.Frame.Sequence)
@@ -140,15 +141,11 @@ func TestModelOwnedRecoveryAndIsolatedProof(t *testing.T) {
 		}
 	}
 	done, err := s.Next(ctx, allowBoundary)
-	if err != nil || done.Op != Done || len(done.Branches) != 1 || m.condition != "" {
+	if err != nil || done.Op != Done || len(done.Branches) != 3 {
 		t.Fatal("premature success")
 	}
-	proof, err := s.Verify(ctx, done.ID)
-	if err != nil || proof.Verdict != "YES" || m.condition != fixtureTask.Condition {
-		t.Fatalf("bad independent proof %v", err)
-	}
-	if _, err = s.Verify(ctx, done.ID); err != ErrClosed {
-		t.Fatal("reused verdict")
+	if s.Done(done.ID) != nil || s.Done(done.ID) != ErrClosed {
+		t.Fatal("DONE must be terminal")
 	}
 }
 
@@ -236,7 +233,7 @@ func TestBoundariesAndInvalidAnswers(t *testing.T) {
 
 func TestImageReuseProvenanceAfterReceipt(t *testing.T) {
 	ctx := context.Background()
-	for _, mode := range []string{"same", "guard", "other-epoch", "missing-source", "second-branch", "encoded"} {
+	for _, mode := range []string{"same", "guard", "other-epoch", "missing-source", "second-branch", "wrong-digest"} {
 		t.Run(mode, func(t *testing.T) {
 			s, m := fixtureSession(t, "CLICK blue", "500,500", "WAIT")
 			turn, err := s.Next(ctx, allowBoundary)
@@ -257,9 +254,10 @@ func TestImageReuseProvenanceAfterReceipt(t *testing.T) {
 				m.answers = []string{"CLICK blue", "500,500"}
 			}
 			m.corrupt = func(r *qwen4.Result) {
-				if (r.Answer.Text != "500,500") == (mode == "second-branch") {
+				if mode == "second-branch" && r.Answer.Text != "500,500" {
 					return
 				}
+				m.corrupt = nil
 				r.Answer.Reused = 528
 				r.ReusedImage = turn.Frame.Sequence
 				switch mode {
@@ -267,8 +265,8 @@ func TestImageReuseProvenanceAfterReceipt(t *testing.T) {
 					r.ReusedImage = guard.Sequence
 				case "missing-source":
 					r.ReusedImage = 0
-				case "encoded":
-					r.VisionMS = 200
+				case "wrong-digest":
+					r.Frame.Digest = "different"
 				}
 			}
 			next, err := s.Next(ctx, allowBoundary)
@@ -282,27 +280,6 @@ func TestImageReuseProvenanceAfterReceipt(t *testing.T) {
 				t.Fatalf("lost fresh reading after receipt: %v", err)
 			}
 		})
-	}
-}
-
-func TestRejectContaminatedProof(t *testing.T) {
-	for _, corrupt := range []func(*qwen4.Result){
-		func(r *qwen4.Result) { r.Answer.Reused = 528 },
-		func(r *qwen4.Result) { r.ReusedImage = 1 },
-		func(r *qwen4.Result) { r.Frame.Evidence.Sequence-- },
-		func(r *qwen4.Result) { r.Frame.Evidence.Source.Epoch++ },
-		func(r *qwen4.Result) { r.Frame.Evidence.After = 0 },
-		func(r *qwen4.Result) { r.Answer.Text = "maybe" },
-	} {
-		s, m := fixtureSession(t, "DONE")
-		turn, err := s.Next(context.Background(), allowBoundary)
-		if err != nil {
-			t.Fatal(err)
-		}
-		m.corrupt = corrupt
-		if r, err := s.Verify(context.Background(), turn.ID); err == nil || r.Verdict == "YES" {
-			t.Fatal("accepted contaminated verdict")
-		}
 	}
 }
 
@@ -347,24 +324,6 @@ func TestLongWaitKeepsActionContext(t *testing.T) {
 	}
 }
 
-func TestRevokedDoneBeforeProofAllowsNewObservation(t *testing.T) {
-	ctx := context.Background()
-	s, m := fixtureSession(t, "DONE", "HANDOFF")
-	d, err := s.Next(ctx, allowBoundary)
-	if err != nil {
-		t.Fatal(err)
-	}
-	close(m.invalid)
-	m.invalid = nil
-	m.epoch++
-	if _, err = s.Verify(ctx, d.ID); err != ErrSuperseded || m.condition != "" {
-		t.Fatal(err)
-	}
-	if z, err := s.Next(ctx, allowBoundary); err != nil || z.Op != Handoff {
-		t.Fatal(err, z.Op)
-	}
-}
-
 type testCapacity struct{ *synthetic }
 
 func (testCapacity) FitsDecision(p qwen4.DecisionPrompt, n int) bool { return len(p.String()) <= 8192 }
@@ -397,7 +356,7 @@ func TestRecentReceiptSurvivesLongArchive(t *testing.T) {
 func TestStabilityAndDecideShareEntireGuideWhileObserveUsesFirstLine(t *testing.T) {
 	for _, guide := range []string{"Choose the visible tab.", "First line,\ncontinued here.\n\nConfirm the visible selection."} {
 		s, m := fixtureSession(t, "READY", "first", "WAIT", "READY", "second", "HANDOFF")
-		s.legacyInference = false
+		m.scriptDecisions = false
 		s.task.Guide = guide
 		first, _, _ := strings.Cut(guide, "\n")
 		for i := 0; i < 2; i++ {
@@ -459,7 +418,7 @@ func TestDecideDescribesEachDragEndpointForLocate(t *testing.T) {
 	const source = "blue tile at upper left below the toolbar"
 	const dest = "empty gray slot on the right next to Save"
 	s, m := fixtureSession(t, "READY", "two matching tiles", "DRAG "+source+" | "+dest, "100,200", "900,800")
-	s.legacyInference = false
+	m.scriptDecisions = false
 	s.scope = DesktopScope()
 	turn, err := s.Next(context.Background(), allowBoundary)
 	if err != nil || turn.Target != source || turn.Destination != dest || len(m.prompts) != 5 ||
@@ -502,7 +461,7 @@ func TestExplicitGrantUsesDispatchRounding(t *testing.T) {
 
 func TestIndependentObservePrompt(t *testing.T) {
 	s, m := fixtureSession(t, "READY", "left label", "WAIT", "READY", "right label", "HANDOFF")
-	s.legacyInference = false
+	m.scriptDecisions = false
 	s.task.ObservePrompt = "Read the highlighted label.\n\nKeep its position.\n"
 	want := "Use ONLY this latest screenshot. " + s.task.ObservePrompt
 	preview, err := (DecisionPreview{Stage: Observe}).Prompt(s.task)
@@ -530,7 +489,7 @@ func TestStagePromptsStayLocalAndMatchPreview(t *testing.T) {
 	const from, to = "blue tile", "white slot"
 	s, m := fixtureSession(t, "READY", "two items", "DRAG "+from+" | "+to, "100,200", "900,800")
 	s.scope = DesktopScope()
-	s.legacyInference = false
+	m.scriptDecisions = false
 	s.task.StabilityPrompt = "Watch tiles.\n\nIgnore banners."
 	s.task.ObservePrompt = "Read labels.\nReport color."
 	s.task.DecidePrompt = "Prefer short moves.\nPreserve sorted tiles."

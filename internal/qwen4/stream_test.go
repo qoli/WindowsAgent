@@ -3,7 +3,6 @@ package qwen4
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/qoli/WindowsAgent/internal/evidencepull"
@@ -73,7 +72,7 @@ func testStream(t *testing.T) (*Stream, *manualFeed, *spyEngine, *joinedReader) 
 	return st, m, e, r
 }
 
-func TestStreamBranchesRemainPinnedAndProofCanResume(t *testing.T) {
+func TestStreamBranchesRemainPinnedAcrossTurns(t *testing.T) {
 	s, m, e, r := testStream(t)
 	ctx := context.Background()
 	for i := 0; i < 3; i++ {
@@ -100,23 +99,14 @@ func TestStreamBranchesRemainPinnedAndProofCanResume(t *testing.T) {
 	if _, err = s.Ask(ctx, "next", 12); err != nil || e.encodes != 2 || e.calls[3].warm || e.calls[0].key == e.calls[3].key {
 		t.Fatalf("barrier leaked prefix: %v", err)
 	}
-	m.publish(8, 1)
-	z, err := s.Verify(ctx, "A panel is visible.", 4056)
-	if err != nil || z.Verdict != "YES" || z.Frame.Evidence.Sequence != 8 || e.encodes != 3 || m.stop {
-		t.Fatalf("proof: %+v %v", z, err)
-	}
 	if len(r.opts) != 0 {
-		t.Fatal("proof raced the feed reader")
-	}
-	b := e.calls[4]
-	if b.limit != 4056 || b.warm || !b.independent || strings.Contains(b.prompt, "private") || b.key == e.calls[3].key {
-		t.Fatal("proof leaked decision state")
+		t.Fatal("stream raced the feed reader")
 	}
 	m.publish(9, 1)
 	if p, err := s.Begin(ctx, 0); err != nil || p.Sequence != 9 {
 		t.Fatal(err)
 	}
-	if _, err := s.Ask(ctx, "resume", 12); err != nil || e.calls[5].warm {
+	if _, err := s.Ask(ctx, "resume", 12); err != nil || e.calls[4].warm {
 		t.Fatal(err)
 	}
 }

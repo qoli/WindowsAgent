@@ -98,7 +98,7 @@ A nonzero number must start with 9. If it does not start with 9, or has a wrong 
 	for _, x := range turns {
 		t.Logf("frame %d reading %q proposed %s %s", x.Frame.Sequence, x.Reading, x.Op, x.Keys)
 	}
-	if err != nil || a.End != "model_done" || a.Accepted || a.Proof != nil || a.Inputs != 4 || a.Receipts != 4 ||
+	if err != nil || a.End != "model_done" || a.Accepted || a.Inputs != 4 || a.Receipts != 4 ||
 		a.Feed.Refreshes != 4 || a.Feed.Barriers != 4 || index.Load() != 4 || len(turns) != 5 || control.hub.Stats().LiveReaders != 0 || <-connected != 200 {
 		t.Fatalf("keyboard replay ended %s after %d decisions, %d receipts, accepted=%v: %v", a.End, a.Decisions, a.Receipts, a.Accepted, err)
 	}

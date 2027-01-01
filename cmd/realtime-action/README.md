@@ -152,9 +152,9 @@ options together. Changing endpoints clears inherited credential sources.
 Changing models or endpoints also clears the expected response alias.
 
 Stability uses four ordered frames. The remaining steps resize the same
-newest native frame independently and retain its coordinate basis. Optional
-`refine`, `inspect`, `baseline`, `zoom` and `proof` settings do not enable
-those paths. Input operations such as MOVE and CLICK have no model request.
+newest native frame independently and retain its coordinate basis. Only
+`stability`, `observe`, `decide` and `locate` are valid tool keys. Remove
+[retired settings](../../docs/design/realtime-action-tools-retired.md) before launching. Input operations such as MOVE and CLICK have no model request.
 Check authorization for each remote destination. Workers start on first use.
 Matching local model, grid and worker settings allow sharing when request
 options differ. Distinct local models or grids can consume additional memory

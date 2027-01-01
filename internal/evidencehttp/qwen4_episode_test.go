@@ -211,7 +211,7 @@ func TestNativeQwen4Episode(t *testing.T) {
 			if verdict == "NO" {
 				wantEnd = "handoff"
 			}
-			if a.End != wantEnd || a.Proof != nil || a.Accepted || len(a.ByStage) != 4 || a.ByStage[realtime.Stability].Requests != 3 ||
+			if a.End != wantEnd || a.Accepted || len(a.ByStage) != 4 || a.ByStage[realtime.Stability].Requests != 3 ||
 				a.ByStage[realtime.Observe].Requests != 3 || a.ByStage[realtime.Decide].Requests != 3 || a.ByStage[realtime.Locate].Requests != 2 ||
 				a.Inputs != 2 || a.Receipts != 2 || index.Load() != 2 || a.Feed.Barriers != 2 || a.Feed.Refreshes != 2 {
 				t.Fatalf("unexpected episode: %+v", a)
@@ -228,7 +228,7 @@ func TestNativeQwen4Episode(t *testing.T) {
 
 func expectIdenticalEpisode(t *testing.T, dir string, a realtime.Assessment, prefix int) {
 	t.Helper()
-	if a.End != "model_done" || a.Accepted || a.Proof != nil || a.Waits != 1 || a.Decisions != 2 || a.Receipts != 0 || a.Inputs != 0 || a.Feed.Barriers != 1 {
+	if a.End != "model_done" || a.Accepted || a.Waits != 1 || a.Decisions != 2 || a.Receipts != 0 || a.Inputs != 0 || a.Feed.Barriers != 1 {
 		t.Fatalf("bad repeat read %+v", a)
 	}
 	turns := replayTurns(t, dir)
@@ -263,7 +263,7 @@ func stagedTurn(turn realtime.Turn) bool {
 		return false
 	}
 	for i, stage := range stages {
-		if b := turn.Branches[i]; b.Stage != stage || b.Frame != turn.Frame || b.Region != nil {
+		if b := turn.Branches[i]; b.Stage != stage || b.Frame != turn.Frame {
 			return false
 		}
 	}

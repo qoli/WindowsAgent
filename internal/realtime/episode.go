@@ -8,7 +8,6 @@ import (
 	"github.com/qoli/WindowsAgent/internal/qwen4"
 )
 
-var errProofReply = errors.New("REALTIME_INVALID_PROOF_REPLY")
 var errNoInputs = errors.New("REALTIME_OBSERVE_ONLY")
 
 type BudgetCounts struct {
@@ -24,7 +23,6 @@ func (c *BudgetCounts) add(b TokenBudget) {
 }
 
 type Assessment struct {
-	Progress    *Progress                `json:"progress,omitempty"`
 	TokenBudget BudgetCounts             `json:"tokenBudget"`
 	ByStage     map[Stage]BudgetCounts   `json:"tokenBudgetByStage"`
 	End         string                   `json:"end"`
@@ -38,7 +36,6 @@ type Assessment struct {
 	Discarded   int                      `json:"discarded"`
 	StartupMS   float64                  `json:"startupMs"`
 	ElapsedMS   float64                  `json:"elapsedMs"`
-	Proof       *qwen4.Result            `json:"proof,omitempty"`
 	Feed        evidencereader.FeedStats `json:"feed"`
 }
 
@@ -83,7 +80,7 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 			e.result.Decisions++
 		}
 		return nil
-	case Observe, Inspect, Zoom, Baseline:
+	case Observe:
 		return nil
 	case Decide:
 		e.result.Decisions++
@@ -96,7 +93,7 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 		if a.Op.Pointer() {
 			return nil
 		}
-	case Locate, Refine:
+	case Locate:
 		// Each endpoint belongs to the decision already counted at Decide.
 	default:
 		return ErrOutput
@@ -157,7 +154,7 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	if err = e.log.Record("guard", map[string]any{"proposal": t.ID, "frame": reference(fresh.Header), "ageMs": fresh.Age().Milliseconds(), "changes": changes}); err != nil {
 		return err
 	}
-	if err = e.log.picture(fresh.Header, false); err != nil {
+	if err = e.log.picture(fresh.Header); err != nil {
 		return err
 	}
 	if err = e.check(ctx); err != nil {
@@ -215,41 +212,6 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	return err
 }
 
-func (e *episode) verify(ctx context.Context, t Turn) error {
-
-	var journalErr error
-	ctx = qwen4.WithInputTrace(ctx, func(input qwen4.ModelInput) {
-		journalErr = e.log.appendEvent("inference.input", map[string]any{"id": t.ID, "stage": "proof", "index": 0, "input": input}, false)
-	})
-	v, err := e.session.Verify(ctx, t.ID)
-	if journalErr != nil {
-		return journalErr
-	}
-	if v.ProofPrompt != "" {
-		if logErr := e.log.appendEvent("verification.prompt", map[string]any{"id": t.ID, "prompt": v.ProofPrompt}, false); logErr != nil {
-			return logErr
-		}
-	}
-	if err != nil {
-		return err
-	}
-	h := *v.Frame.Evidence
-	h.Pixels = v.ProofPixels
-	if err = e.log.picture(h, true); err != nil {
-		return err
-	}
-	v.ProofPixels = nil
-	e.result.Proof = &v
-	e.result.End = "model_done"
-	if v.Verdict == "UNKNOWN" {
-		e.result.End = "proof_unknown"
-	}
-	if v.Verdict == "NO" {
-		e.result.End = "proof_contradicted"
-	}
-	return e.log.Record("verification", v)
-}
-
 func (e *episode) run(ctx context.Context) error {
 	e.session.journal = e.log
 	e.session.scope = e.config.Scope
@@ -269,7 +231,7 @@ func (e *episode) run(ctx context.Context) error {
 			e.result.ByStage[b.Stage] = c
 		}
 		if t.Sample != nil {
-			if err2 := e.log.picture(t.Sample.Header, false); err2 != nil {
+			if err2 := e.log.picture(t.Sample.Header); err2 != nil {
 				return err2
 			}
 			if err2 := e.log.Record("turn", map[string]any{"turn": t, "source": t.Sample.Header, "pullStartedAt": t.Sample.PulledAt.UTC(), "pullMs": t.Sample.Transit().Milliseconds()}); err2 != nil {
@@ -285,24 +247,8 @@ func (e *episode) run(ctx context.Context) error {
 				e.result.End = "handoff"
 				return e.session.Handoff(t.ID)
 			case Done:
-				if !e.session.legacyInference {
-					e.result.End = "model_done"
-					return e.session.Done(t.ID)
-				}
-				err = e.verify(ctx, t)
-				if err == nil {
-					if e.result.End == "model_done" || e.config.Limits.Decisions > 0 && e.result.Decisions >= e.config.Limits.Decisions {
-						return nil
-					}
-					e.result.End = ""
-					continue
-				}
-			case NextStage:
-				err = e.session.Advance(t.ID)
-				if err == nil {
-					note := e.session.progress
-					e.result.Progress = &note
-				}
+				e.result.End = "model_done"
+				return e.session.Done(t.ID)
 			case Wait:
 				e.result.Waits++
 				err = e.session.Wait(t.ID)
@@ -312,14 +258,12 @@ func (e *episode) run(ctx context.Context) error {
 				return ErrOutput
 			}
 		}
-		if invalidAnswer(err) || err == errProofReply {
-			if invalidAnswer(err) {
-				stage := Decide
-				if n := len(t.Budgets); n > 0 {
-					stage = t.Budgets[n-1].Stage
-				}
-				e.session.feedback = string(stage) + " returned " + err.Error() + ". No input was sent."
+		if invalidAnswer(err) {
+			stage := Decide
+			if n := len(t.Budgets); n > 0 {
+				stage = t.Budgets[n-1].Stage
 			}
+			e.session.feedback = string(stage) + " returned " + err.Error() + ". No input was sent."
 			e.result.Discarded++
 			if logErr := e.log.Record("discard", map[string]any{"proposal": t.ID, "reason": err.Error()}); logErr != nil {
 				return logErr

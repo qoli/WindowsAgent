@@ -168,8 +168,8 @@ func (j *Journal) document(name string, data any) error {
 
 // Keep unmarked full-screen evidence. The file name identifies the original
 // bottom-up BGRX payload, not the bytes of the PNG.
-func (j *Journal) picture(h evidencepull.Header, proof bool) error {
-	if !proof && j.saved[h.SHA256] {
+func (j *Journal) picture(h evidencepull.Header) error {
+	if j.saved[h.SHA256] {
 		return nil
 	}
 	w, height := h.Width, h.Height
@@ -177,9 +177,6 @@ func (j *Journal) picture(h evidencepull.Header, proof bool) error {
 		return ErrJournal
 	}
 	name := filepath.Join("pixels", h.SHA256+".png")
-	if proof {
-		name = "proof.png"
-	}
 	err := j.write(name, func(f *os.File) error {
 		rgba := image.NewRGBA(image.Rect(0, 0, w, height))
 		for y := range height {
@@ -193,7 +190,7 @@ func (j *Journal) picture(h evidencepull.Header, proof bool) error {
 		enc := png.Encoder{CompressionLevel: png.BestSpeed}
 		return enc.Encode(f, rgba)
 	})
-	if err == nil && !proof {
+	if err == nil {
 		j.saved[h.SHA256] = true
 	}
 	return err

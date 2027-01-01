@@ -39,5 +39,5 @@ func (p DecisionPreview) Prompt(task Task) (string, error) {
 
 // Parse checks command syntax only. A model's reason is not independent proof.
 func (p DecisionPreview) Parse(text string) (Decision, error) {
-	return parseCommand(text, false, p.DebugDone)
+	return parseCommand(text, p.DebugDone)
 }

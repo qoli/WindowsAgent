@@ -28,7 +28,7 @@ func TestMixedEpisodeGuardsDecisionsAndChecksEffect(t *testing.T) {
 	}
 	a := e.result
 	if a.Decisions != 6 || a.Receipts != 5 || a.Inputs != 5 || h.preflight != 5 || h.calls != 5 || f.barriers != 5 ||
-		len(f.prompts) != 7 || f.condition != e.config.Task.Condition || a.Proof == nil || a.Proof.Verdict != "YES" {
+		len(f.prompts) != 7 || a.End != "model_done" || a.Accepted {
 		t.Fatalf("wrong episode lifecycle %+v, %d prompts", a, len(f.prompts))
 	}
 	if !strings.Contains(f.prompts[3], acknowledged) || !strings.Contains(f.prompts[3], `"keys":["Key_9"]`) {

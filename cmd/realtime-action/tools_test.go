@@ -20,8 +20,7 @@ func TestPerToolConfig(t *testing.T) {
 			"stability":{"api":"openai-realtime","model":"gpt-realtime-2.1","reasoningEffort":"minimal","width":480,"height":272,"maxOutputTokens":125},
 			"observe":{"width":1920,"height":1080,"reasoningEffort":"low","temperature":0,"maxOutputTokens":1800},
 			"decide":{"model":"other","reasoningEffort":"high","maxOutputTokens":2048},
-			"locate":{"api":"openai-chat-completions","model":"vendor/ui","endpoint":"https://gateway.example/chat","apiKeyEnv":"TEST_GATEWAY","expectedResponseModel":"ui","maxTokensField":"max_tokens","topP":0.9},
-			"proof":{"timeoutMs":9000}
+			"locate":{"api":"openai-chat-completions","model":"vendor/ui","endpoint":"https://gateway.example/chat","apiKeyEnv":"TEST_GATEWAY","expectedResponseModel":"ui","maxTokensField":"max_tokens","topP":0.9}
 		}
 	}`
 	plan, err := parseProfile(t, config, "--width", "1024", "--max-output-tokens", "320")
@@ -30,7 +29,7 @@ func TestPerToolConfig(t *testing.T) {
 	}
 	base := plan.Identity()
 	ids := realtime.ToolIdentities(plan)
-	if len(ids) != 9 || base.Width != 1024 || base.MaxOutputTokens != 320 || ids[realtime.Zoom] != base || ids[realtime.Inspect] != base || ids[realtime.Baseline] != base || ids[realtime.Refine] != base {
+	if len(ids) != 4 || base.Width != 1024 || base.MaxOutputTokens != 320 {
 		t.Fatal("base inheritance", ids)
 	}
 	s := ids[realtime.Stability]
@@ -46,7 +45,7 @@ func TestPerToolConfig(t *testing.T) {
 		t.Fatal(d)
 	}
 	l := ids[realtime.Locate]
-	if l.ReasoningEffort != "" || l.MaxTokensField != "max_tokens" || l.ExpectedResponseModel != "ui" || l.Sampling != "top_p=0.9" || l.MaxOutputTokens != 320 || ids[realtime.Proof].TimeoutMS != 9000 {
+	if l.ReasoningEffort != "" || l.MaxTokensField != "max_tokens" || l.ExpectedResponseModel != "ui" || l.Sampling != "top_p=0.9" || l.MaxOutputTokens != 320 {
 		t.Fatal(l)
 	}
 	b, _ := json.Marshal(ids)
@@ -93,6 +92,19 @@ func TestToolProfileReferenceAndCLI(t *testing.T) {
 	p, err = parseProfile(t, "", "--api", "openai-responses", "--model", "example", "--reasoning-effort", "low", "--tools", `{"locate":{"height":864,"maxOutputTokens":55}}`)
 	if err != nil || realtime.ToolIdentities(p)[realtime.Locate].Height != 864 {
 		t.Fatal(err)
+	}
+}
+
+func TestRetiredProfilesRejected(t *testing.T) {
+	for _, name := range []string{"refine", "inspect", "baseline", "zoom", "proof"} {
+		patch := `{"` + name + `":{"timeoutMs":9000}}`
+		const base = `{"api":"openai-chat-completions","model":"test"`
+		if _, err := parseProfile(t, base+`,"tools":`+patch+"}"); err == nil {
+			t.Fatal("accepted retired profile", name)
+		}
+		if _, err := parseProfile(t, base+"}", "--tools", patch); err == nil {
+			t.Fatal("accepted retired CLI override", name)
+		}
 	}
 }
 

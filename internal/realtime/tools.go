@@ -9,10 +9,10 @@ import (
 	"github.com/qoli/WindowsAgent/internal/qwen4"
 )
 
-// InferenceTools lists model calls, not input operations. Listing a stage
-// does not enable any experimental or legacy tool.
+// InferenceTools includes all reachable branches, even when a particular
+// frame requires no pointer location.
 func InferenceTools() []Stage {
-	return []Stage{Stability, Observe, Decide, Locate, Refine, Inspect, Baseline, Zoom, Proof}
+	return []Stage{Stability, Observe, Decide, Locate}
 }
 
 type toolPlan struct {

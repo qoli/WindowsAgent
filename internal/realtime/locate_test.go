@@ -40,15 +40,6 @@ func TestLocatePointRejectsInvalidOrAmbiguousAnswers(t *testing.T) {
 	}
 }
 
-func TestLocateExplanationInDetailCrop(t *testing.T) {
-	s, _ := fixtureSession(t, "DETAIL CLICK item", "Center: 999,999", "Local center: (0,0).")
-	s.experimentalTools = true
-	tr, err := s.Next(context.Background(), allowBoundary)
-	if err != nil || tr.Coarse == nil || *tr.Coarse != (Point{999, 499}) || tr.Point != (Point{360, 140}) {
-		t.Fatal(tr, err)
-	}
-}
-
 func TestLocateExplanationThroughSession(t *testing.T) {
 	const source = "The center is (100,200)."
 	const destination = "The center is on the right.\n\n**900,800**"

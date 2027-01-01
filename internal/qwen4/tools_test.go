@@ -5,7 +5,6 @@ package qwen4
 import (
 	"context"
 	"errors"
-	"image"
 	"io"
 	"os"
 	"slices"
@@ -120,7 +119,7 @@ func TestToolSwitchNativeAndRemote(t *testing.T) {
 	next.identity.MaxOutputTokens = 9
 	remote, unused := &fixtureToolPlan{}, &fixtureToolPlan{}
 	selectTool := bindToolFixture(t, s, map[string]EnginePlan{
-		"stability": p, "observe": remote, "locate": &next, "decide": remote, "proof": unused,
+		"stability": p, "observe": remote, "locate": &next, "decide": remote, "unused": unused,
 	})
 	prompt := DecisionPrompt{Prefix: "a\n", Current: "a", AfterImage: "decide"}
 	selectTool("stability")
@@ -158,7 +157,7 @@ func TestToolSwitchNativeAndRemote(t *testing.T) {
 	}
 }
 
-func TestToolCropsRebindAndRevocation(t *testing.T) {
+func TestToolRebindAndRevocation(t *testing.T) {
 	ctx := context.Background()
 	s, m, _, _ := testStream(t)
 	m.publish(2, 1)
@@ -171,26 +170,26 @@ func TestToolCropsRebindAndRevocation(t *testing.T) {
 	if _, err := s.Begin(ctx, 1); err != nil {
 		t.Fatal(err)
 	}
-	full, crop := &fixtureToolPlan{}, &fixtureToolPlan{}
-	selectTool := bindToolFixture(t, s, map[string]EnginePlan{"observe": full, "inspect": crop})
+	full, locator := &fixtureToolPlan{}, &fixtureToolPlan{}
+	selectTool := bindToolFixture(t, s, map[string]EnginePlan{"observe": full, "locate": locator})
 	selectTool("observe")
 	if _, err := s.Ask(ctx, "read", 42); err != nil {
 		t.Fatal(err)
 	}
-	selectTool("inspect")
-	if _, err := s.AskRegion(ctx, image.Rect(1, 0, 3, 2), "crop", 42); err != nil {
+	selectTool("locate")
+	if _, err := s.Ask(ctx, "locate", 42); err != nil {
 		t.Fatal(err)
 	}
 	selectTool("observe")
 	if _, err := s.Ask(ctx, "again", 42); err != nil {
 		t.Fatal(err)
 	}
-	if len(full.inputs) != 2 || full.inputs[0][0] != 0 || full.inputs[1][0] != 0 || len(crop.inputs) != 1 || crop.inputs[0][0] != 16 {
-		t.Fatal("wrong view", full.inputs, crop.inputs)
+	if len(full.inputs) != 2 || full.inputs[0][0] != 0 || full.inputs[1][0] != 0 || len(locator.inputs) != 1 || locator.inputs[0][0] != 0 {
+		t.Fatal("wrong view", full.inputs, locator.inputs)
 	}
 	close(m.invalid)
-	selectTool("inspect")
-	if _, err := s.Ask(ctx, "stale", 42); !errors.Is(err, ErrChanged) || len(crop.inputs) != 1 {
+	selectTool("locate")
+	if _, err := s.Ask(ctx, "stale", 42); !errors.Is(err, ErrChanged) || len(locator.inputs) != 1 {
 		t.Fatal("revoked frame reached another worker", err)
 	}
 }
@@ -205,9 +204,6 @@ func TestToolSelectionAndStartFailClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := s.Ask(ctx, "read", 42); !errors.Is(err, ErrRequest) {
-		t.Fatal(err)
-	}
-	if _, err := s.Verify(ctx, "read", 42); !errors.Is(err, ErrRequest) {
 		t.Fatal(err)
 	}
 	selectTool("locate")
