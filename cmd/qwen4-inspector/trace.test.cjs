@@ -345,6 +345,7 @@ test("independent Observe guidance keeps the full guide and appears in compariso
 
 test("Observe identifies intent and legacy readings from the recorded prompt", () => {
   for (const [prompt, label] of [
+    ["Goal: Open the menu\n\nFind a way to open it.", "行動意圖"],
     ["Suggest what can advance the goal now, using only the current screenshot", "行動意圖"],
     ["Use ONLY this latest screenshot. Read labels.", "讀屏"],
   ]) {

@@ -70,7 +70,9 @@ three fields preserves the existing prompts.
 
 Write a standalone `task.observePrompt` for new episodes. On every READY
 turn Observe receives the pinned fourth frame, the goal and the complete
-multiline guidance. Describe how to discover a useful action and distinguish
+multiline guidance. The runtime sends `Goal: {goal}\n\n{observePrompt}` with
+the prompt verbatim. Put any response format and level of detail in
+`task.observePrompt`. Describe how to discover a useful action and distinguish
 visible targets by label, appearance and relative position. For read-only
 tasks request the relevant visible evidence. Observe has no guide, completion
 condition, history or receipt. Decide checks the quoted suggestion under

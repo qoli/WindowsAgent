@@ -465,12 +465,7 @@ func TestIndependentObservePrompt(t *testing.T) {
 	s, m := fixtureSession(t, "READY", "left label", "WAIT", "READY", "right label", "HANDOFF")
 	m.scriptDecisions = false
 	s.task.ObservePrompt = "Read the highlighted label.\n\nKeep its position.\n"
-	want := s.task.observePrompt()
-	if !strings.HasPrefix(want, "Suggest what can advance the goal now") ||
-		!strings.HasSuffix(want, "Goal: "+s.task.Goal+"\nObservation guidance:\n"+s.task.ObservePrompt) ||
-		strings.Contains(want, s.task.Condition) || strings.Contains(want, s.task.Guide) {
-		t.Fatal(want)
-	}
+	want := "Goal: " + s.task.Goal + "\n\n" + s.task.ObservePrompt
 	preview, err := (DecisionPreview{Stage: Observe}).Prompt(s.task)
 	if err != nil || preview != want {
 		t.Fatal(preview, err)

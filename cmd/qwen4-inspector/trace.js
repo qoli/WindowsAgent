@@ -172,7 +172,9 @@ function stepRow(t, s, i, selected) {
   const name =
     {
       stability: "穩定判斷",
-      observe: s.prompt?.startsWith("Suggest what can advance the goal now") ? "行動意圖" : "讀屏",
+      observe: s.prompt?.startsWith("Goal: ") || s.prompt?.startsWith("Suggest what can advance the goal now")
+        ? "行動意圖"
+        : "讀屏",
       read: "讀屏",
       decide: "決策",
       locate: "定位",

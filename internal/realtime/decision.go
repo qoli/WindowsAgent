@@ -245,12 +245,7 @@ type memory struct {
 
 func (t Task) observePrompt() string {
 	if t.ObservePrompt != "" {
-		return `Suggest what can advance the goal now, using only the current screenshot as visual evidence.
-Keep it brief. Identify visible targets by exact labels, appearance and relative position when useful.
-Mention alternatives if helpful. If no action is needed or apparent, describe the visible state or blocker.
-Do not output commands, tool calls or coordinates.
-
-Goal: ` + t.Goal + "\nObservation guidance:\n" + t.ObservePrompt
+		return "Goal: " + t.Goal + "\n\n" + t.ObservePrompt
 	}
 	// Older episodes embedded the visual question in the guide's first line.
 	question, _, _ := strings.Cut(t.Guide, "\n")
