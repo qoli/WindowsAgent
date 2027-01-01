@@ -15,8 +15,11 @@ exercised from a separate Harness. Automatic archive retention remains deferred.
 `windows-evidence-recorder.exe` is the recording owner. Process start exposes
 the authenticated control and read interface but leaves recording idle. An
 accepted finite run creates one persistent WGC session in the signed-in PC
-user's session. It samples the newest primary-monitor frame with the cursor
-excluded. A D3D11 shader provides native pixels for live readers and
+user's session. WGC captures the visible system cursor in the primary-monitor
+frame before projection. Live readers, recording, history and the 1 Hz tap
+share that image. The legacy schema 3 `recording.includeCursor` field remains
+readable for installed profiles and no longer controls capture.
+A D3D11 shader provides native pixels for live readers and
 1920×1080 for recording and history, with HDR tone mapping where needed.
 Media Foundation writes H.264 MP4. This path makes no screenshot requests.
 

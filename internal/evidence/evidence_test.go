@@ -59,6 +59,21 @@ func TestConfigRequiresExactVideoRecordingContract(t *testing.T) {
 	}
 }
 
+func TestRecordingCursorFieldCompatibility(t *testing.T) {
+	// Installed schema 3 profiles used to require false.
+	for _, include := range []bool{false, true} {
+		config := testConfig()
+		config.Recording.IncludeCursor = include
+		raw, err := json.Marshal(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ParseConfig(raw); err != nil {
+			t.Fatalf("includeCursor=%t: %v", include, err)
+		}
+	}
+}
+
 func TestStoreCommitsMP4SegmentAndRangeArchive(t *testing.T) {
 	store, err := OpenStore(t.TempDir(), testConfig(), fakeEncoderFactory{})
 	if err != nil {

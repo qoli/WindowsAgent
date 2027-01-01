@@ -410,8 +410,9 @@ func (c *Capturer) Run(ctx context.Context, plan videocapture.Schedule, lifecycl
 			return struct{}{}, capture.Failure("capture_session_failed", "failed to create the persistent WGC session", err)
 		}
 		defer closeAndRelease(session)
-		if err = setCursorCapture(session, false); err != nil {
-			return struct{}{}, capture.Failure("capture_session_failed", "failed to disable cursor capture for persistent evidence", err)
+		// Capture the real cursor in the same WGC frame as the desktop.
+		if err = setCursorCapture(session, true); err != nil {
+			return struct{}{}, capture.Failure("capture_session_failed", "failed to enable cursor capture for persistent evidence", err)
 		}
 		if err = requestBorderlessCapture(ctx); err != nil {
 			return struct{}{}, capture.Failure("capture_borderless_access_failed", "failed to obtain borderless persistent evidence capture", err)
@@ -448,7 +449,7 @@ func (c *Capturer) Run(ctx context.Context, plan videocapture.Schedule, lifecycl
 			return struct{}{}, capture.Failure("capture_lifecycle_failed", "failed to publish the persistent evidence recording state", err)
 		}
 		defer lifecycle.Stop()
-		c.logCaptureLifecycle(ctx, "wgc_video_stream_started", "width", size.Width, "height", size.Height, "recording_fps", plan.RecordingFPS, "event_sync_hz", 1, "readback", readback)
+		c.logCaptureLifecycle(ctx, "wgc_video_stream_started", "width", size.Width, "height", size.Height, "recording_fps", plan.RecordingFPS, "event_sync_hz", 1, "readback", readback, "include_cursor", true)
 		defer c.logCaptureLifecycle(ctx, "wgc_video_stream_stopped")
 
 		var lastStamp int64

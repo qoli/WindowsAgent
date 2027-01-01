@@ -604,7 +604,9 @@ shipped profiles record 1080p H.264 at 1 FPS for 20 minutes by default.
 optional `recordingFps` from 1 through 30. A PC-local reader can subscribe to
 `GET /v1/evidence/runs/{runId}/stream?fps=15` for native pixels or request a
 short diagnostic history configured at run start. These requests share one
-WGC session. Visual Log and Reaction Actions retain their 1 Hz event tap.
+WGC session. WGC includes the visible system cursor in the native stream,
+recording, history and 1 Hz event tap. Existing schema 3 profiles with
+`recording.includeCursor: false` remain compatible. This field is retired.
 The recorder uses a [D3D12 COPY queue](docs/design/evidence-recorder-runtime.md#gpu-readback)
 for GPU readback on supported adapters and D3D11 staging on D3D11-only
 adapters. A requested cadence still depends on fresh compositor frames

@@ -1,7 +1,8 @@
 # Evidence pull transport v1
 
-**Landed in WindowsAgent Runtime.** `windows-evidence-pull-v1` reads native,
-cursor-free pixels from one active [Evidence run](evidence-recorder-runtime.md).
+**Landed in WindowsAgent Runtime.** `windows-evidence-pull-v1` reads native
+pixels, including the visible Windows cursor, from one active
+[Evidence run](evidence-recorder-runtime.md).
 A reader chooses the PC sampling rate. It can pull at any lower cadence,
 including once per decision. No request means no hashing, compression or
 pixel transfer for that reader. Subscribing keeps WGC sampling until detach

@@ -43,7 +43,9 @@ type RecordingConfig struct {
 	Codec           string `json:"codec"`
 	Container       string `json:"container"`
 	Bitrate         uint32 `json:"bitrate"`
-	IncludeCursor   bool   `json:"includeCursor"`
+	// Deprecated: accepted for schema 3 compatibility. The shared WGC
+	// session captures the visible system cursor for all projections.
+	IncludeCursor bool `json:"includeCursor"`
 }
 
 func LoadConfig(name string) (Config, error) {
@@ -102,9 +104,6 @@ func (c Config) Validate() error {
 	}
 	if c.Recording.Bitrate < 1_000_000 || c.Recording.Bitrate > 20_000_000 {
 		return errors.New("evidence recording bitrate must be between 1000000 and 20000000")
-	}
-	if c.Recording.IncludeCursor {
-		return errors.New("evidence recording includeCursor must be false")
 	}
 	if err := frametap.ValidateName(c.FrameTap.Name); err != nil {
 		return fmt.Errorf("evidence config frameTap.name: %w", err)
