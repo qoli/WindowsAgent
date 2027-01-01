@@ -1,0 +1,7 @@
+interface:
+  display_name: "Qwen4 Trace Lookup"
+  short_description: "Find Inspector episodes and trace model inputs by ID"
+  default_prompt: "Use $qwen4-trace-lookup to locate this Inspector ID and explain the recorded inference."
+
+policy:
+  allow_implicit_invocation: true
