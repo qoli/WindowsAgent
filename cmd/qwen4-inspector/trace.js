@@ -63,7 +63,19 @@ function thinkingPanel(s) {
   return `<section class="thinking"><h3>Thinking · 思考 <small>${esc(label)}</small></h3><pre>${esc(body)}</pre></section>`;
 }
 
-function inferencePanels(t, i) {
+function stabilityImages(frames, episodeIndex, pending) {
+  if (!Array.isArray(frames) || !frames.length) return "";
+  const images = frames.map(({ sequence, sha256 }) => {
+    const label = "#" + esc(sequence);
+    if (pending || !Number.isInteger(episodeIndex) || !/^[a-f0-9]{64}$/.test(sha256))
+      return `<span>${label}</span>`;
+    const src = `episode/${episodeIndex}/${sha256}`;
+    return `<a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="">${label}</a>`;
+  });
+  return `<div class="stability-frames" aria-label="由舊到新的輸入畫面">${images.join("")}</div>`;
+}
+
+function inferencePanels(t, i, episodeIndex) {
   const s = t.steps[i];
   if (!s) return "";
   const label = esc((s.label || s.stage).toUpperCase());
@@ -92,6 +104,7 @@ function inferencePanels(t, i) {
  <div class="response-body"><pre>${esc(raw || missing)}</pre>${parsed}</div></section>
  <section class="prompt" aria-labelledby="prompt-title">
  <h3 id="prompt-title">Prompt · 提示詞<small>${label}</small></h3>
+ ${s.stage === "stability" ? stabilityImages(t.stabilityFrames, episodeIndex, s.pending) : ""}
  <pre>${esc(prompt)}</pre></section>
  <div class="panels">${thinkingPanel(s)}
  ${details("Inference metrics", json({ ...s, thinking: undefined, prompt: undefined, label: undefined }))}
@@ -102,6 +115,7 @@ function stepRow(t, s, i, selected) {
   const label = s.label || s.stage;
   const name =
     {
+      stability: "穩定判斷",
       observe: "讀屏",
       read: "讀屏",
       decide: "決策",
@@ -116,7 +130,7 @@ function stepRow(t, s, i, selected) {
       ? "截斷"
       : s.error || name;
   const icon =
-    { observe: "▧", read: "▧", decide: "◇", locate: "⌖", proof: "✓", zoom: "⌕" }[s.stage] ||
+    { stability: "◷", observe: "▧", read: "▧", decide: "◇", locate: "⌖", proof: "✓", zoom: "⌕" }[s.stage] ||
     "·";
   return `<button class="step ${s.truncated ? "warn" : ""} ${selected ? "active" : ""}" aria-current="${selected}" data-stage="${i}" aria-controls="step-panels">
  <i>${icon}</i><span><b>${esc(label.toUpperCase())}</b><small>${esc(description)}</small></span>
@@ -134,6 +148,7 @@ function beginInference(turns, row) {
       id: d.id,
       inProgress: true,
       frame: d.frame,
+      stabilityFrames: d.stabilityFrames,
       source: d.source,
       steps: [],
       events: [],

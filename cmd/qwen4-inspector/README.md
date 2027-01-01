@@ -92,6 +92,10 @@ Only matching submissions by callId count. These are dispatch estimates,
 not Windows delivery times or observed effects. The first interval, missing
 timestamps and negative differences are excluded from averages.
 
+Select Stability to inspect the four full-screen inputs in time order.
+Their labels show source sequence numbers. Open a thumbnail to see the
+recorded PNG. Repeated images retain their individual sequence numbers.
+
 Select any inference row to open its Prompt and Response panels immediately
 below it. Select it again to collapse. Repeated stages use their occurrence
 number within the turn, including in copied references. Missing response

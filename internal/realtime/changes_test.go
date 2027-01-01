@@ -42,8 +42,8 @@ func (f *dispatchFrames) Snapshot() (*evidencereader.Sample, <-chan struct{}, er
 	return f.latest, nil, nil
 }
 
-func TestObserveThroughReceiptAndNewFrame(t *testing.T) {
-	e, m, h := liveEpisodeFixture(t, "ready", "DRAG middle | corner", "500,500", "0,0", "moved", "DONE")
+func TestStabilityThroughReceiptAndNewFrame(t *testing.T) {
+	e, m, h := liveEpisodeFixture(t, "READY", "ready", "DRAG middle | corner", "500,500", "0,0", "READY", "moved", "DONE")
 	e.config.Scope = DesktopScope()
 	m.guardChange = true // Only the center has changed on the guard.
 	f := &dispatchFrames{fakeLive: m}
@@ -60,10 +60,11 @@ func TestObserveThroughReceiptAndNewFrame(t *testing.T) {
 		var row struct {
 			Event string
 			Data  struct {
-				Stage   Stage
-				Frame   FrameRef
-				Changes screenChanges
-				Call    Call
+				Stage           Stage
+				StabilityFrames []FrameRef
+				Frame           FrameRef
+				Changes         screenChanges
+				Call            Call
 			}
 		}
 		if err := json.Unmarshal([]byte(line), &row); err != nil {
@@ -72,7 +73,15 @@ func TestObserveThroughReceiptAndNewFrame(t *testing.T) {
 		switch row.Event {
 		case "inference.start":
 			events = append(events, string(row.Data.Stage))
-			if len(events) <= 4 && row.Data.Frame.Sequence != 1 || len(events) > 4 && row.Data.Frame.Sequence <= f.latest.Sequence {
+			if row.Data.Stage == Stability {
+				frames := row.Data.StabilityFrames
+				if len(frames) != 4 || frames[3] != row.Data.Frame || len(events) > 5 && frames[0].Sequence <= f.latest.Sequence {
+					t.Fatal("incorrect stability inputs", frames)
+				}
+			} else if len(row.Data.StabilityFrames) != 0 {
+				t.Fatal("history outside Stability", row.Data.Stage)
+			}
+			if len(events) <= 5 && row.Data.Frame.Sequence != 4 || len(events) > 5 && row.Data.Frame.Sequence <= f.latest.Sequence {
 				t.Fatal("wrong inference frame", row.Data)
 			}
 		case "guard", "input.sending":
@@ -85,16 +94,16 @@ func TestObserveThroughReceiptAndNewFrame(t *testing.T) {
 		case "input.prepared":
 			events = append(events, row.Event)
 			c := row.Data.Call
-			if c.Frame.Sequence != 1 || c.Guard.Sequence != 2 || c.Point != (Point{500, 250}) || c.To != (Point{}) {
+			if c.Frame.Sequence != 4 || c.Guard.Sequence != 5 || c.Point != (Point{500, 250}) || c.To != (Point{}) {
 				t.Fatal("changed input", c)
 			}
 		case "submission", "receipt":
 			events = append(events, row.Event)
 		}
 	}
-	want := []string{"observe", "decide", "locate", "locate", "guard", "input.prepared", "input.sending", "submission", "receipt", "observe", "decide"}
-	if !slices.Equal(events, want) || m.prompts[4] != m.prompts[0] || !strings.Contains(m.prompts[5], acknowledged) ||
-		!strings.Contains(m.prompts[5], `"observed":"ready"`) || strings.Contains(m.prompts[5], "500,500") {
+	want := []string{"stability", "observe", "decide", "locate", "locate", "guard", "input.prepared", "input.sending", "submission", "receipt", "stability", "observe", "decide"}
+	if !slices.Equal(events, want) || m.prompts[6] != m.prompts[1] || !strings.Contains(m.prompts[7], acknowledged) ||
+		!strings.Contains(m.prompts[7], `"observed":"ready"`) || strings.Contains(m.prompts[7], "500,500") {
 		t.Fatal(events, m.prompts)
 	}
 }

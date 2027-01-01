@@ -220,7 +220,7 @@ function trace(t) {
  <div class="steps">${rows.join("")}</div>
  ${proofPrompt && !turns.at(-1)?.proof && t === turns.at(-1) ? details("Proof prompt", proofPrompt.prompt) : ""}
  </section>
- <div id="step-panels">${inferencePanels(t, stage)}</div>
+ <div id="step-panels">${inferencePanels(t, stage, index)}</div>
  <section class="trace-details">${details("Action & events · " + t.events.length, json({ proposal: t.op, target: t.target, point: t.point, to: t.to, events: t.events }))}
  ${details("Frame · 來源", json(t.source))}
  ${result ? details("Assessment", json(result)) : ""}</section>`;
@@ -330,14 +330,14 @@ function wire() {
   const img = $(".screen img");
   if (!img) return;
   img.onerror = () => {
-    if (img !== $("img")) return;
+    if (img !== $(".screen img")) return;
     img.hidden = true;
     $("#missing").textContent = turns[selected].inProgress
       ? "等待 Runner 寫入此幀影像…"
       : "找不到此幀影像";
   };
   img.onload = () => {
-    if (img !== $("img")) return;
+    if (img !== $(".screen img")) return;
     const screen = $(".screen");
     screen.style.aspectRatio = img.naturalWidth + "/" + img.naturalHeight;
     const t = turns[selected];
@@ -433,6 +433,8 @@ function performancePage() {
     .flatMap((t) => t.steps)
     .filter((s) => Number.isFinite(s.elapsedMs));
   return `<div class="stack">${timingReport()}<article><h3>Inference · 已記錄的推理</h3><table><thead><tr>${["Stage", "請求", "生成 tokens", "平均耗時", "截斷", "調高預算", "使用擴容", "影像重用"].map((x) => "<th>" + x + "</th>").join("")}</tr></thead><tbody>${[
+    "stability",
+    "observe",
     "read",
     "decide",
     "locate",
@@ -570,7 +572,7 @@ document.onclick = (e) => {
       const copy = $(".trace .copy");
       copy.dataset.reference = code || "";
       copy.disabled = !code;
-      $("#step-panels").innerHTML = inferencePanels(t, stage);
+      $("#step-panels").innerHTML = inferencePanels(t, stage, index);
     }
     $("#follow").classList.remove("active");
     $("#follow").textContent = "回到最新";

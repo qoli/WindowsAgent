@@ -23,6 +23,7 @@ type Stream interface {
 	Latest(context.Context, uint64) (*evidencereader.Sample, error)
 	AskRegion(context.Context, image.Rectangle, string, int) (qwen4.Result, error)
 	Ask(context.Context, string, int) (qwen4.Result, error)
+	AskStability(context.Context, qwen4.StabilityWindow, string, int) (qwen4.Result, error)
 	AskDecision(context.Context, qwen4.DecisionPrompt, int) (qwen4.Result, error)
 	Barrier() error
 	Verify(context.Context, string, int) (qwen4.Result, error)
@@ -45,13 +46,14 @@ func reference(h evidencepull.Header) FrameRef {
 type Stage string
 
 const (
-	Observe  Stage = "observe"
-	Decide   Stage = "decide"
-	Locate   Stage = "locate"
-	Refine   Stage = "refine"
-	Inspect  Stage = "inspect"
-	Baseline Stage = "baseline"
-	Proof    Stage = "proof"
+	Stability Stage = "stability"
+	Observe   Stage = "observe"
+	Decide    Stage = "decide"
+	Locate    Stage = "locate"
+	Refine    Stage = "refine"
+	Inspect   Stage = "inspect"
+	Baseline  Stage = "baseline"
+	Proof     Stage = "proof"
 )
 
 type Inference struct {
@@ -100,6 +102,7 @@ type TokenBudget struct {
 }
 
 type Turn struct {
+	StabilityFrames   []FrameRef    `json:"stabilityFrames,omitempty"`
 	BeforeDrag        *dragBaseline `json:"beforeDrag,omitempty"`
 	Grid              *gridView     `json:"grid,omitempty"`
 	InspectionSkipped string        `json:"inspectionSkipped,omitempty"`
@@ -198,9 +201,8 @@ func invalidAnswer(err error) bool {
 	return err == qwen4.ErrOutput || err == ErrOutput || err == ErrPoint
 }
 
-// Next takes the latest eligible frame immediately before Observe. All
-// requests in this turn share its image and binding, never a chat transcript.
-// Only a parsed decision reaches the Decide boundary.
+// Next asks Stability about four fresh captures. WAIT ends the turn before
+// Observe. READY pins the newest capture for all remaining stages.
 func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) {
 	if s.terminal {
 		return t, ErrClosed
@@ -216,7 +218,15 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			s.terminal = true
 		}
 	}()
-	p, err := s.stream.Begin(ctx, s.previous.Sequence)
+	after := s.previous.Sequence
+	var frames qwen4.StabilityWindow
+	if !s.legacyInference {
+		after, err = s.startWindow(ctx, &frames, after)
+		if err != nil {
+			return t, err
+		}
+	}
+	p, err := s.stream.Begin(ctx, after)
 	if err != nil {
 		return t, err
 	}
@@ -241,7 +251,24 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if err = s.pin(next); err != nil {
 			return t, err
 		}
+		if !s.legacyInference {
+			copy(frames[:], frames[1:])
+			frames[len(frames)-2] = p
+		}
 		p = next
+	}
+	if !s.legacyInference {
+		prev := frames[len(frames)-2]
+		if err = compareBinding(prev, p); err != nil {
+			return t, err
+		}
+		if p.Sequence <= prev.Sequence {
+			return t, ErrFrame
+		}
+		frames[len(frames)-1] = p
+		for _, frame := range frames {
+			t.StabilityFrames = append(t.StabilityFrames, reference(frame.Header))
+		}
 	}
 	s.turns++
 	t.Sample = p
@@ -256,6 +283,9 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 
 		if s.journal != nil {
 			progress := map[string]any{"id": t.ID, "frame": t.Frame, "stage": stage, "region": region, "prompt": prompt, "limit": MaxTokens, "thinkingTrace": false}
+			if stage == Stability {
+				progress["stabilityFrames"] = t.StabilityFrames
+			}
 			if n := len(t.Branches); n == 0 || t.Branches[n-1].Frame != t.Frame {
 				progress["source"] = p.Header
 			}
@@ -271,7 +301,9 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		// Ask checks STOP and binding loss against the pinned frame.
 		var res qwen4.Result
 		var e error
-		if decision != nil {
+		if stage == Stability {
+			res, e = s.stream.AskStability(ctx, frames, prompt, MaxTokens)
+		} else if decision != nil {
 			res, e = s.stream.AskDecision(ctx, *decision, MaxTokens)
 		} else if region == nil {
 			res, e = s.stream.Ask(ctx, prompt, MaxTokens)
@@ -280,6 +312,13 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		}
 		// Keep PNG encoding out of the sample-to-inference interval.
 		if s.journal != nil {
+			if stage == Stability {
+				for _, frame := range frames[:len(frames)-1] {
+					if err := s.journal.picture(frame.Header, false); err != nil {
+						return "", err
+					}
+				}
+			}
 			if err := s.journal.picture(p.Header, false); err != nil {
 				return "", err
 			}
@@ -304,7 +343,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		if res.ReusedImage != 0 {
 			source := t.Frame
 			source.Sequence = res.ReusedImage
-			if !cold || source != s.lastFullFrame || source.Sequence >= t.Frame.Sequence || res.VisionMS != 0 {
+			if !cold || source != s.lastFullFrame || source.Sequence >= t.Frame.Sequence || (stage != Stability && res.VisionMS != 0) {
 				return "", ErrFrame
 			}
 		}
@@ -376,6 +415,26 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		}
 	}
 	if !s.legacyInference {
+		reply, e := ask(Stability, stabilityPrompt, nil)
+		frames = qwen4.StabilityWindow{}
+		if e != nil {
+			return t, e
+		}
+		switch reply {
+		case "READY":
+		case string(Wait):
+			t.Op = Wait
+		default:
+			return t, ErrOutput
+		}
+		if err = boundary(Stability); err != nil {
+			return t, err
+		}
+		if t.Op == Wait {
+			copy := t
+			s.pending = &copy
+			return t, nil
+		}
 		t.Reading, err = ask(Observe, observePrompt(s.task.Guide), nil)
 		if err != nil {
 			return t, err

@@ -89,7 +89,21 @@ func TestWorkerHelper(t *testing.T) {
 			continue
 		}
 		features, err := os.ReadFile(f[4])
-		if err != nil || len(features) != 20+2048*4 || string(features[:4]) != "SVE1" {
+		const recordSize = 20 + 2048*4
+		if mode == "stability" && f[2] == "ckpt=0" {
+			if len(features) != 4*recordSize || strings.Count(f[3], ",") != 3 ||
+				strings.Count(f[5], strconv.Itoa(imagePad)) != 4 {
+				os.Exit(11)
+			}
+			for i := range 4 {
+				record := features[i*recordSize:][:recordSize]
+				if string(record[:4]) != "SVE1" || record[20] != byte(i) {
+					os.Exit(12)
+				}
+			}
+			features = features[:recordSize]
+		}
+		if err != nil || len(features) != recordSize || string(features[:4]) != "SVE1" {
 			os.Exit(7)
 		}
 		prompt := 1 + strings.Count(f[5], ",")
@@ -194,6 +208,23 @@ func TestNativeDecisionInterleavesWithImageCheckpoints(t *testing.T) {
 	p.Prefix = "a" + p.Prefix
 	if _, err := n.ask(ctx, branch{key: 4, decision: &p, limit: 5}); !errors.Is(err, ErrPrefix) {
 		t.Fatal("accepted unrelated history", err)
+	}
+}
+
+func TestNativeStabilityThenSingleFrame(t *testing.T) {
+	s, _, window := stabilityFixture(t)
+	s.session.engine = simulated(t, "stability")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	// The fixture returns the first byte of the first vision record as a
+	// token. Stability starts with 0, then Observe must see only frame 3.
+	a, err := s.AskStability(ctx, window, "a", 5)
+	if err != nil || a.Answer.Text != "yes" || a.Answer.Reused != 0 || a.VisionMS <= 0 {
+		t.Fatal(err, a.Answer)
+	}
+	b, err := s.Ask(ctx, "a", 5)
+	if err != nil || b.Answer.Text != "a" || b.VisionMS != 0 || b.Frame != a.Frame {
+		t.Fatal(err, b.Answer)
 	}
 }
 

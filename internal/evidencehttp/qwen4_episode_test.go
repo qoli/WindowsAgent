@@ -206,7 +206,7 @@ func TestNativeQwen4Episode(t *testing.T) {
 			if verdict == "NO" {
 				wantEnd = "handoff"
 			}
-			if a.End != wantEnd || a.Proof != nil || a.Accepted || len(a.ByStage) != 3 ||
+			if a.End != wantEnd || a.Proof != nil || a.Accepted || len(a.ByStage) != 4 || a.ByStage[realtime.Stability].Requests != 3 ||
 				a.ByStage[realtime.Observe].Requests != 3 || a.ByStage[realtime.Decide].Requests != 3 || a.ByStage[realtime.Locate].Requests != 2 ||
 				a.Inputs != 2 || a.Receipts != 2 || index.Load() != 2 || a.Feed.Barriers != 2 || a.Feed.Refreshes != 2 {
 				t.Fatalf("unexpected episode: %+v", a)
@@ -229,7 +229,8 @@ func expectIdenticalEpisode(t *testing.T, dir string, a realtime.Assessment, pre
 	turns := replayTurns(t, dir)
 	if len(turns) != 2 || turns[0].Op != realtime.Wait || turns[1].Op != realtime.Done || turns[1].Frame.Sequence <= turns[0].Frame.Sequence ||
 		turns[1].Frame.Digest != turns[0].Frame.Digest || !stagedTurn(turns[0]) || !stagedTurn(turns[1]) ||
-		turns[1].Branches[0].ReusedImage != turns[0].Frame.Sequence || turns[1].Branches[0].Answer.Reused != prefix {
+		turns[1].Branches[0].ReusedImage != turns[0].Frame.Sequence || turns[1].Branches[0].Answer.Reused != 0 ||
+		turns[1].Branches[0].VisionMS <= 0 || turns[1].Branches[1].Answer.Reused != prefix {
 		t.Fatal("did not reuse a verified identical observation across WAIT")
 	}
 }
@@ -237,12 +238,21 @@ func expectIdenticalEpisode(t *testing.T, dir string, a realtime.Assessment, pre
 // The production stream can publish new frames between prompts. Only
 // the first request of the next turn may bind another image.
 func stagedTurn(turn realtime.Turn) bool {
-	stages := []realtime.Stage{realtime.Observe, realtime.Decide}
+	stages := []realtime.Stage{realtime.Stability, realtime.Observe, realtime.Decide}
 	if turn.Op.Pointer() {
 		stages = append(stages, realtime.Locate)
 	}
 	if turn.Op == realtime.Drag {
 		stages = append(stages, realtime.Locate)
+	}
+	if len(turn.StabilityFrames) != 4 || turn.StabilityFrames[3] != turn.Frame {
+		return false
+	}
+	for i, frame := range turn.StabilityFrames {
+		if frame.Epoch != turn.Frame.Epoch || frame.Run != turn.Frame.Run || frame.Reader != turn.Frame.Reader ||
+			frame.Sequence == 0 || i > 0 && frame.Sequence <= turn.StabilityFrames[i-1].Sequence {
+			return false
+		}
 	}
 	if len(turn.Branches) != len(stages) || turn.Reading == "" {
 		return false

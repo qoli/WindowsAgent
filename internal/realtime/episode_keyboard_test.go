@@ -37,7 +37,7 @@ func TestMixedEpisodeGuardsDecisionsAndChecksEffect(t *testing.T) {
 }
 
 func TestDesktopGuideChoosesArguments(t *testing.T) {
-	e, _, h := liveEpisodeFixture(t, "ready", "PRESS Key_Escape", "menu", "CHORD Key_LeftAlt Key_Tab", "window", "CLICK Key_LeftShift corner", "0,0", "result", "DONE")
+	e, _, h := liveEpisodeFixture(t, "READY", "ready", "PRESS Key_Escape", "READY", "menu", "CHORD Key_LeftAlt Key_Tab", "READY", "window", "CLICK Key_LeftShift corner", "0,0", "READY", "result", "DONE")
 	e.config.Scope = DesktopScope()
 	if err := e.config.Validate(); err != nil {
 		t.Fatal(err)

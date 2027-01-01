@@ -219,6 +219,11 @@ presence_penalty 0 and repetition_penalty 1. Strata chooses a fresh seed
 per request. The runtime identity reports the effort and sampling settings.
 Only complete answers can reach the action parser.
 
+Realtime Action starts each turn with a four-image Stability request.
+The Go stream sends four ordered vision blocks and matching SVE1 records
+in a single GENI request with `ckpt=0`. At 960×544 this consumes 2,040
+image tokens. Only the last image stays resident for the later stages.
+
 User text cannot introduce special tokens. At 960×544 the 510 image
 tokens end inside a 528-token shared prefix for Observe and Locate.
 Each observation gets a new handle. JSON-lines requests and default Go
@@ -470,8 +475,8 @@ They exclude the first frame and vision encoding.
 | Recompute the same history | 6/7 | 1,507 ms |
 | Current screen alone | 7/7 | 524 ms |
 
-The live path keeps bounded text history and presents only the current
-image. The seven-frame comparison demonstrates one failure case. It
+After Stability, the live path keeps bounded text history and presents
+only the current image. The seven-frame comparison demonstrates one failure case. It
 cannot estimate general accuracy.
 
 **Interruption on the original worker.** Six trials per point requested `STOP` and drained the

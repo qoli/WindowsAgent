@@ -91,7 +91,7 @@ func TestModifiedClickGrantAndChoice(t *testing.T) {
 
 func TestModifiedClickSessionPreservesLiteralKeys(t *testing.T) {
 	ctx := context.Background()
-	f := &synthetic{epoch: 1, answers: []string{"ready", "RIGHT Key_LeftWin+Key_LeftShift label", "500,500", "result", "DONE"}}
+	f := &synthetic{epoch: 1, answers: []string{"READY", "ready", "RIGHT Key_LeftWin+Key_LeftShift label", "500,500", "READY", "result", "DONE"}}
 	scope := modifiedConfig().Scope
 	s, err := NewSessionWithScope(fixtureTask, f, scope)
 	if err != nil {
@@ -99,7 +99,7 @@ func TestModifiedClickSessionPreservesLiteralKeys(t *testing.T) {
 	}
 	scope.ModifiedClicks[2].Keys[0] = "Key_LeftControl"
 	tr, err := s.Next(ctx, allowBoundary)
-	if err != nil || len(tr.Branches) != 3 || f.prompts[2] != locatePrompt("label") || tr.Op != Right || strings.Contains(f.prompts[1], "MODCLICK") || !strings.Contains(f.prompts[1], "RIGHT Key_LeftWin+Key_LeftShift") || strings.Contains(f.prompts[1], "Key_LeftControl") {
+	if err != nil || len(tr.Branches) != 4 || f.prompts[3] != locatePrompt("label") || tr.Op != Right || strings.Contains(f.prompts[2], "MODCLICK") || !strings.Contains(f.prompts[2], "RIGHT Key_LeftWin+Key_LeftShift") || strings.Contains(f.prompts[2], "Key_LeftControl") {
 		t.Fatalf("turn %+v err %v", tr, err)
 	}
 	original := tr.ModifiedInput
@@ -118,7 +118,7 @@ func TestModifiedClickSessionPreservesLiteralKeys(t *testing.T) {
 		t.Fatalf("receipt did not round trip %s", b)
 	}
 	done, err := s.Next(ctx, allowBoundary)
-	if err != nil || done.Op != Done || !strings.Contains(f.prompts[4], `"modifierKeys":["Key_LeftWin","Key_LeftShift"]`) || strings.Contains(f.prompts[4], "Key_LeftControl") {
+	if err != nil || done.Op != Done || !strings.Contains(f.prompts[6], `"modifierKeys":["Key_LeftWin","Key_LeftShift"]`) || strings.Contains(f.prompts[6], "Key_LeftControl") {
 		t.Fatal("missing history", err)
 	}
 	if err = s.Done(done.ID); err != nil {
@@ -128,11 +128,11 @@ func TestModifiedClickSessionPreservesLiteralKeys(t *testing.T) {
 
 func TestModifiedClicksAndIndependentActionsInOneEpisode(t *testing.T) {
 	e, frames, host := liveEpisodeFixture(t,
-		"ready", "CLICK Key_LeftWin label", "250,500",
-		"ready", "RIGHT Key_LeftWin+Key_LeftShift label", "750,500",
-		"ready", "CLICK label", "500,500",
-		"label", "PRESS Key_9",
-		"updated", "DONE",
+		"READY", "ready", "CLICK Key_LeftWin label", "250,500",
+		"READY", "ready", "RIGHT Key_LeftWin+Key_LeftShift label", "750,500",
+		"READY", "ready", "CLICK label", "500,500",
+		"READY", "label", "PRESS Key_9",
+		"READY", "updated", "DONE",
 	)
 	c := modifiedConfig()
 	c.Scope.Operations = append(c.Scope.Operations, Press)
@@ -159,13 +159,13 @@ func TestModifiedClickBudgetAndDrift(t *testing.T) {
 		want                    error
 		calls, vetoes, discards int
 	}{
-		{"one", []string{"ready", "CLICK Key_LeftWin label", "500,500", "updated", "DONE"}, nil, 1, 0, 0},
-		{"other-combination", []string{"ready", "CLICK Key_LeftWin label", "500,500", "ready", "CLICK Key_LeftShift label", "500,500", "updated", "HANDOFF"}, nil, 2, 0, 0},
-		{"repeat-even-after-wait", []string{"ready", "CLICK Key_LeftWin label", "500,500", "pending", "WAIT", "ready", "CLICK Key_LeftWin label", "500,500", "updated", "HANDOFF"}, nil, 2, 0, 0},
-		{"ungranted", []string{"ready", "CLICK Key_LeftWin+Key_LeftShift label", "500,500", "ready", "RIGHT Key_LeftShift+Key_LeftWin label", "500,500", "updated", "HANDOFF"}, nil, 0, 2, 0},
-		{"plain-and-region", []string{"ready", "CLICK label", "500,500", "ready", "CLICK Key_LeftWin label", "0,0", "updated", "HANDOFF"}, nil, 0, 2, 0},
-		{"animation", []string{"ready", "CLICK Key_LeftWin label", "500,500", "updated", "HANDOFF"}, nil, 1, 0, 0},
-		{"last", []string{"ready", "CLICK Key_LeftWin label", "500,500"}, nil, 1, 0, 0},
+		{"one", []string{"READY", "ready", "CLICK Key_LeftWin label", "500,500", "READY", "updated", "DONE"}, nil, 1, 0, 0},
+		{"other-combination", []string{"READY", "ready", "CLICK Key_LeftWin label", "500,500", "READY", "ready", "CLICK Key_LeftShift label", "500,500", "READY", "updated", "HANDOFF"}, nil, 2, 0, 0},
+		{"repeat-even-after-wait", []string{"READY", "ready", "CLICK Key_LeftWin label", "500,500", "READY", "pending", "WAIT", "READY", "ready", "CLICK Key_LeftWin label", "500,500", "READY", "updated", "HANDOFF"}, nil, 2, 0, 0},
+		{"ungranted", []string{"READY", "ready", "CLICK Key_LeftWin+Key_LeftShift label", "500,500", "READY", "ready", "RIGHT Key_LeftShift+Key_LeftWin label", "500,500", "READY", "updated", "HANDOFF"}, nil, 0, 2, 0},
+		{"plain-and-region", []string{"READY", "ready", "CLICK label", "500,500", "READY", "ready", "CLICK Key_LeftWin label", "0,0", "READY", "updated", "HANDOFF"}, nil, 0, 2, 0},
+		{"animation", []string{"READY", "ready", "CLICK Key_LeftWin label", "500,500", "READY", "updated", "HANDOFF"}, nil, 1, 0, 0},
+		{"last", []string{"READY", "ready", "CLICK Key_LeftWin label", "500,500"}, nil, 1, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, m, h := liveEpisodeFixture(t, tc.answers...)

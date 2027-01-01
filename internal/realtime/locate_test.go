@@ -52,11 +52,11 @@ func TestLocateExplanationInDetailCrop(t *testing.T) {
 func TestLocateExplanationThroughSession(t *testing.T) {
 	const source = "The center is (100,200)."
 	const destination = "The center is on the right.\n\n**900,800**"
-	e, m, _ := liveEpisodeFixture(t, "two items", "DRAG tile | slot", source, destination)
+	e, m, _ := liveEpisodeFixture(t, "READY", "two items", "DRAG tile | slot", source, destination)
 	tr, err := e.session.Next(context.Background(), allowBoundary)
 	if err != nil || tr.Point != (Point{100, 100}) || tr.To != (Point{900, 400}) ||
-		len(m.prompts) != 4 || len(tr.Branches) != 4 ||
-		tr.Branches[2].Answer.Text != source || tr.Branches[3].Answer.Text != destination {
+		len(m.prompts) != 5 || len(tr.Branches) != 5 ||
+		tr.Branches[3].Answer.Text != source || tr.Branches[4].Answer.Text != destination {
 		t.Fatalf("unexpected Locate turn: %+v, %v", tr, err)
 	}
 }

@@ -503,7 +503,10 @@ this before replacing the binary set. A repeated preview should report
 `previouslyEnabled=false` and no binary hash.
 
 [Realtime Action](tools/realtime_action/README.md) uses local Qwen4 Streaming
-on the Harness. Astra writes one fixed guide. Qwen4 reads the latest screen,
+on the Harness. Astra writes one fixed guide. Qwen4 compares four
+fresh frames in time order to check whether the screen is stable enough
+to act on. `WAIT` ends that turn immediately. On `READY`, Qwen4 reads the
+fourth frame,
 chooses one operation and locates each required pointer target on that
 same frame. It checks the result on a fresh capture after the receipt.
 The [Go episode runner](cmd/realtime-action/README.md) keeps pulling

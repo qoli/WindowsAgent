@@ -11,6 +11,9 @@ type DecisionPreview struct {
 }
 
 func (p DecisionPreview) Prompt(task Task) (string, error) {
+	if p.Stage == Stability {
+		return stabilityPrompt, nil
+	}
 	if p.Stage == Locate {
 		target := strings.TrimSpace(p.Target)
 		if target == "" || strings.ContainsAny(target, "\r\n\x00|") || coordinateTarget.MatchString(target) {

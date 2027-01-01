@@ -427,8 +427,8 @@ func TestPostDecisionPixelsDoNotOverrideModel(t *testing.T) {
 		{"DRAG center | left", "500,500", "100,100"}, {"MOVE label", "500,500"}, {"PRESS Key_9"},
 	} {
 		t.Run(replies[0], func(t *testing.T) {
-			answers := append([]string{"label visible"}, replies...)
-			e, f, h := liveEpisodeFixture(t, append(answers, "updated", "HANDOFF")...)
+			answers := append([]string{"READY", "label visible"}, replies...)
+			e, f, h := liveEpisodeFixture(t, append(answers, "READY", "updated", "HANDOFF")...)
 			e.config.Scope = DesktopScope()
 			f.guardChange = true
 			if err := e.run(context.Background()); err != nil || h.calls != 1 || e.result.Discarded != 0 || e.result.Receipts != 1 || e.result.End != "handoff" {
@@ -439,7 +439,7 @@ func TestPostDecisionPixelsDoNotOverrideModel(t *testing.T) {
 }
 
 func TestRevokedForegroundStillCancelsDispatch(t *testing.T) {
-	e, f, h := liveEpisodeFixture(t, "ready", "CLICK label", "500,500", "changed", "HANDOFF")
+	e, f, h := liveEpisodeFixture(t, "READY", "ready", "CLICK label", "500,500", "READY", "changed", "HANDOFF")
 	f.revoke = true
 	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.Discarded != 1 || e.result.End != "handoff" {
 		t.Fatal(err, e.result)
@@ -519,20 +519,20 @@ func TestSingleEpisodeRelaunchWithSameInitialAndFinalScreen(t *testing.T) {
 }
 
 func TestLiveMaxTokens(t *testing.T) {
-	e, f, _ := liveEpisodeFixture(t, "ready", "CLICK label", "500,500", "updated", "DONE")
+	e, f, _ := liveEpisodeFixture(t, "READY", "ready", "CLICK label", "500,500", "READY", "updated", "DONE")
 	if err := e.run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.limits) != 5 || f.limits[0] != 1500 || f.limits[1] != 1500 || f.limits[2] != 1500 {
+	if len(f.limits) != 7 || f.limits[0] != 1500 || f.limits[1] != 1500 || f.limits[2] != 1500 {
 		t.Fatal(f.limits)
 	}
 }
 
 func TestModelExitNeedsNoFollowUpFrame(t *testing.T) {
 	for reply, end := range map[string]string{"HANDOFF panel obscured": "handoff", "DONE": "model_done"} {
-		e, f, h := liveEpisodeFixture(t, "screen", reply)
+		e, f, h := liveEpisodeFixture(t, "READY", "screen", reply)
 		f.revoke = true // A redundant Refresh would revoke the binding.
-		if err := e.run(context.Background()); err != nil || e.result.End != end || f.latestCalls != 0 || e.result.Decisions != 1 || h.calls != 0 || e.result.Proof != nil {
+		if err := e.run(context.Background()); err != nil || e.result.End != end || f.latestCalls != 3 || e.result.Decisions != 1 || h.calls != 0 || e.result.Proof != nil {
 			t.Fatal(reply, err, e.result)
 		}
 	}
@@ -553,17 +553,17 @@ func TestLiveStagedDecisions(t *testing.T) {
 		{[]string{"PRESS Key_9"}, 1},
 		{[]string{`TEXT "redacted"`}, 1},
 	} {
-		answers := append([]string{"ready"}, tc.replies...)
-		e, m, h := liveEpisodeFixture(t, append(answers, "updated", "DONE")...)
+		answers := append([]string{"READY", "ready"}, tc.replies...)
+		e, m, h := liveEpisodeFixture(t, append(answers, "READY", "updated", "DONE")...)
 		e.config.Scope = DesktopScope()
 		if err := e.run(context.Background()); err != nil || h.calls != tc.inputs || h.preflight != tc.inputs ||
 			e.result.Receipts != tc.inputs || e.result.Discarded != 1-tc.inputs || m.barriers != 1 ||
-			e.result.ByStage[Observe].Requests != 2 || e.result.ByStage[Decide].Requests != 2 ||
-			e.result.ByStage[Locate].Requests != len(tc.replies)-1 || len(m.prompts) != 3+len(tc.replies) ||
+			e.result.ByStage[Stability].Requests != 2 || e.result.ByStage[Observe].Requests != 2 || e.result.ByStage[Decide].Requests != 2 ||
+			e.result.ByStage[Locate].Requests != len(tc.replies)-1 || len(m.prompts) != 5+len(tc.replies) ||
 			m.condition != "" || e.result.End != "model_done" || e.result.Accepted || e.result.Proof != nil || !e.session.terminal {
 			t.Fatal(tc.replies, err, e.result)
 		}
-		if !strings.Contains(m.prompts[1], e.config.Task.Condition) || !strings.Contains(m.prompts[1], "DRAG <source> | <destination>") ||
+		if !strings.Contains(m.prompts[2], e.config.Task.Condition) || !strings.Contains(m.prompts[2], "DRAG <source> | <destination>") ||
 			strings.Contains(m.prompts[len(m.prompts)-1], "redacted") {
 			t.Fatal(m.prompts)
 		}
@@ -576,12 +576,12 @@ func TestFeedbackReportsFactsOnly(t *testing.T) {
 		if revoke {
 			location = "500,500"
 		}
-		e, f, h := liveEpisodeFixture(t, "ready", "CLICK label", location, "changed", "HANDOFF")
+		e, f, h := liveEpisodeFixture(t, "READY", "ready", "CLICK label", location, "READY", "changed", "HANDOFF")
 		f.revoke = revoke
-		if err := e.run(context.Background()); err != nil || len(f.prompts) != 5 || h.calls != 0 {
+		if err := e.run(context.Background()); err != nil || len(f.prompts) != 7 || h.calls != 0 {
 			t.Fatal(err, e.result)
 		}
-		_, tail, ok := strings.Cut(f.prompts[4], "Last attempt: ")
+		_, tail, ok := strings.Cut(f.prompts[6], "Last attempt: ")
 		line, _, _ := strings.Cut(tail, "\n")
 		if !ok || !strings.HasSuffix(line, "not sent.") && !strings.HasSuffix(line, "No input was sent.") {
 			t.Fatal(line)
@@ -606,13 +606,13 @@ func TestPromptMatchesToolsWithoutStrategy(t *testing.T) {
 
 func TestUnsentCommandsHaveAccurateHistory(t *testing.T) {
 	for _, readonly := range []bool{true, false} {
-		e, f, h := liveEpisodeFixture(t, "read", "PRESS Key_A", "read again", "HANDOFF")
+		e, f, h := liveEpisodeFixture(t, "READY", "read", "PRESS Key_A", "READY", "read again", "HANDOFF")
 		want := "outside authorization"
 		if readonly {
 			e.config.Limits.Actions = 0
 			want = "observe only"
 		}
-		if err := e.run(context.Background()); err != nil || h.calls != 0 || len(f.prompts) != 4 || !strings.Contains(f.prompts[3], want) || !strings.Contains(f.prompts[3], "Key_A") || e.result.Vetoes != 1 {
+		if err := e.run(context.Background()); err != nil || h.calls != 0 || len(f.prompts) != 6 || !strings.Contains(f.prompts[5], want) || !strings.Contains(f.prompts[5], "Key_A") || e.result.Vetoes != 1 {
 			t.Fatal(err, e.result, f.prompts)
 		}
 	}
@@ -620,8 +620,8 @@ func TestUnsentCommandsHaveAccurateHistory(t *testing.T) {
 
 type interruptedAsk struct{ *fakeLive }
 
-func (m interruptedAsk) Ask(ctx context.Context, prompt string, limit int) (qwen4.Result, error) {
-	if len(m.prompts) == 3 {
+func (m interruptedAsk) AskStability(ctx context.Context, _ qwen4.StabilityWindow, prompt string, limit int) (qwen4.Result, error) {
+	if len(m.prompts) == 4 {
 		m.prompts = append(m.prompts, prompt)
 		return qwen4.Result{}, qwen4.ErrChanged
 	}
@@ -629,10 +629,10 @@ func (m interruptedAsk) Ask(ctx context.Context, prompt string, limit int) (qwen
 }
 
 func TestBindingRetryPreservesActualFeedback(t *testing.T) {
-	e, f, h := liveEpisodeFixture(t, "screen", "CLICK label", "unknown", "screen", "HANDOFF")
+	e, f, h := liveEpisodeFixture(t, "READY", "screen", "CLICK label", "unknown", "READY", "screen", "HANDOFF")
 	e.stream = interruptedAsk{f}
 	e.session.stream = e.stream
-	if err := e.run(context.Background()); err != nil || h.calls != 0 || len(f.prompts) != 6 || f.prompts[3] != f.prompts[4] || !strings.Contains(f.prompts[5], "locate returned REALTIME_INVALID_POINT. No input was sent.") {
+	if err := e.run(context.Background()); err != nil || h.calls != 0 || len(f.prompts) != 8 || f.prompts[4] != f.prompts[5] || !strings.Contains(f.prompts[7], "locate returned REALTIME_INVALID_POINT. No input was sent.") {
 		t.Fatal(err, f.prompts)
 	}
 }

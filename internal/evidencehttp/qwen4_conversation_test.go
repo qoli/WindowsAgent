@@ -263,7 +263,7 @@ func runConversation(t *testing.T, ctx context.Context, srv *Server, index *atom
 		identical := clip.reuse && prior.Digest == turn.Frame.Digest
 		for j, b := range turn.Branches {
 			wantTokens := 0
-			if j > 0 || identical {
+			if b.Stage == realtime.Locate || (b.Stage == realtime.Observe && identical) {
 				wantTokens = id.PrefixTokens
 			}
 			if b.Stage == realtime.Decide {
@@ -279,7 +279,10 @@ func runConversation(t *testing.T, ctx context.Context, srv *Server, index *atom
 			if j == 0 && identical {
 				source = prior.Sequence
 			}
-			if b.Answer.Reused != wantTokens || b.ReusedImage != source || (b.VisionMS > 0) != (j == 0 && !identical) {
+			if b.Stage == realtime.Stability && b.Answer.Prompt < 4*id.ImageTokens {
+				t.Fatal("missing Stability images", b.Answer.Metrics)
+			}
+			if b.Answer.Reused != wantTokens || b.ReusedImage != source || (b.VisionMS > 0) != (j == 0) {
 				t.Fatal("unexpected image or prefix reuse", b)
 			}
 			if j == 0 {

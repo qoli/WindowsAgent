@@ -29,12 +29,14 @@ historical experiments. They are neither dependencies nor fallback options.
 ## Required loop and acceptance
 
 ```text
-Continuous Evidence pull → latest eligible frame
-                                  ↓
-                      ┌─ Observe (pin frame)
+Continuous Evidence pull → four fresh frames on the same binding
+                         ↓
+                      ┌─ Stability (pin fourth frame) ── WAIT → fresh turn
+                      │  ↓ READY
+                      │  Observe
                       │           ↓
                       │  Decide ──┬── DONE / HANDOFF → Astra
-                      │           ├── WAIT → fresh capture → Observe
+                      │           ├── WAIT → fresh turn
                       │           ↓
                       │  Locate each pointer target, if any
                       │           ↓
@@ -46,8 +48,8 @@ Continuous Evidence pull → latest eligible frame
 ```
 
 Astra supplies one guide. Qwen4 owns every visual judgment. Each turn
-starts with the latest eligible frame. Observe, Decide and all Locate
-requests share its immutable image and binding. New publications keep
+starts with four eligible captures on one binding. Stability sees all four.
+Observe, Decide and all Locate requests share only the fourth image. New publications keep
 replacing the latest slot during prefill and decoding. A pixel change
 cannot interrupt inference or veto a valid command. The host records
 the change even if it affects the target. Qwen4 checks the effect using
@@ -62,6 +64,8 @@ Test the production episode path with these independent oracles:
 
 | Stimulus | Required evidence |
 |---|---|
+| Stability replies WAIT | One request, one decision, no reading, preflight, input or receipt. A fresh capture barrier precedes the next turn. |
+| Stability replies READY despite motion | Continue on the fourth frame. Pixel changes cannot suppress a valid proposal. |
 | Replace A by B during prefill in the same foreground | Finish A exactly once, honor its command, use the newest eligible frame on the next turn |
 | Same pixels at a higher sequence or continuous animation | Make progress and use the newest published image for the next turn |
 | Change pixels after a decision without changing foreground or display | Preserve the command and observe the effect on the next frame |
@@ -105,8 +109,8 @@ An answer is evidence for the episode runner. It grants no input authority.
 
 The [Go stream](../../internal/qwen4/stream.go) separates the Evidence
 pull loop from the decision owner. The episode samples the latest slot
-immediately before Observe. Every branch records the same source sequence,
-digest and epoch. Observe and Locate share an image checkpoint for the
+immediately before Stability. Its four references appear in `stabilityFrames`.
+Every branch records the fourth frame's sequence, digest and epoch. Observe and Locate share an image checkpoint for the
 current frame. Decide shares a text checkpoint across turns. Both paths
 use the same current visual features. Checkpoint eviction can increase
 prefill work without changing the history sent to the model.
@@ -128,6 +132,15 @@ image history.
 The [Go session](../../internal/realtime/session.go) has one owner, one
 immutable goal and guide, and one visible completion condition.
 
+0. **Stability** asks Qwen4 whether the screen is settled enough to use.
+   One request contains four separate full-screen images in capture order
+   and a fixed question, without the guide, history or pixel statistics.
+   All four must be fresh after a receipt or wait. Sequence numbers must
+   increase even when pixels are identical. A binding change discards
+   the window. The model decides whether visible motion matters.
+   `WAIT` uses the ordinary wait barrier and ends the turn immediately.
+   `READY` continues on the fourth frame without spending a decision.
+   Any other answer is discarded before Observe.
 1. **Observe** asks only the guide's first line about the pinned full image.
 2. **Decide** starts with the fixed instructions, goal, guide and completion
    condition. Each retained turn appends a JSON line with its observation,
@@ -184,7 +197,7 @@ The [episode loop](../../internal/realtime/episode.go) takes a fresh guard
 after preflight and checks the latest binding again before dispatch. A revoked foreground binding requires a new observation.
 A parsed decision
 spends one decision even if the proposal is later discarded or vetoed.
-A rebind before Decide only spends elapsed time. The episode deadline
+A rebind before a decision only spends elapsed time. The episode deadline
 still includes startup and discarded work.
 
 A pointer proposal needs a location on the decision image and a cursor

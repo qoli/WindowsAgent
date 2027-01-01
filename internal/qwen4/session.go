@@ -122,7 +122,9 @@ func (s *session) infer(ctx context.Context, o *observation, b branch, res *Resu
 	}
 	b.key, b.warm = o.key, o.warm
 	answer, err := s.engine.ask(ctx, b)
-	if b.image != nil {
+	if b.stability != nil {
+		res.VisionMS = b.stability.visionMS
+	} else if b.image != nil {
 		res.VisionMS = b.image.elapsedMS
 	}
 	if err != nil && !errors.Is(err, ErrLimit) && !errors.Is(err, ErrOutput) {

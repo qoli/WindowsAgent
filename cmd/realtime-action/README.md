@@ -59,10 +59,23 @@ connection, starting a worker or issuing input.
   --strata-profile "$QWEN4_TEST_PROFILE"
 ```
 
-The episode pins the latest verified frame before Observe. Decide and
-each Locate use that same image. The producer continues updating the latest
-slot during prefill and decoding. The next turn after delivery requires a
-capture begun after the receipt.
+Each turn starts with **Stability**. Go gathers four fresh captures on the
+same binding with increasing sequence numbers. Qwen4 receives all four
+full-screen images in one request, oldest first. It decides whether the
+layout is settled enough to act on. The question contains no guide, prior
+actions or pixel measurements. A binding change discards the window.
+
+- `WAIT` ends this turn immediately. It spends one decision and no input.
+  There is no Observe, Decide, Locate, preflight, dispatch or receipt.
+  The next turn starts with fresh captures after the wait barrier.
+- `READY` continues to Observe, Decide and any Locate calls with only
+  the fourth image pinned. Only the decision counts toward the decision budget.
+- Any other answer discards the turn without issuing input.
+
+The producer continues updating the latest slot during prefill and decoding.
+After delivery all four captures must begin after the receipt. The journal
+stores the four ordered references in `turn.stabilityFrames` and each
+distinct image under `pixels/`. Identical pixels can have different sequences.
 
 For live operation, identify the foreground from a fresh WindowsAgent
 capture. Use the same signed-in PC for the trusted WindowsAgent origin and
@@ -96,9 +109,10 @@ evidence and input coordinates use the full native primary display.
 The default is to encode every new decision frame. To enable
 [exact image reuse](../../runtimes/qwen4-vision/README.md#prefix-reuse-and-interruption),
 add `--reuse-identical` to the check and run commands. Both the check
-result and `manifest.json` report `reuseIdentical`. The Observe request on a
-matching new frame records `reusedImageSequence` in `events.jsonl` and
-`visionMs=0`. See `answer.reusedTokens` for the actual language prefix.
+result and `manifest.json` report `reuseIdentical`. The Stability request on a
+matching fourth frame records `reusedImageSequence` in `events.jsonl`.
+The first three frames still require vision work. Stability reuses no
+language prefix. Observe uses the fourth frame's resident features.
 This option never reuses a previous answer or bypasses a capture barrier.
 The full native image must match even inside a decorative motion region.
 
@@ -325,13 +339,15 @@ jq -c 'select(.event=="turn") | .data.turn | .id as $id | .tokenBudgets[]? | sel
 
 ## Offline DONE diagnostics
 
-For a single-image experiment, render the first turn from a task JSON
-containing `goal`, `guide` and `condition`. Use the same Qwen4 image handle
-for all requests. Add the Observe answer as `reading` for Decide. To
+Render the first turn from a task JSON containing `goal`, `guide` and
+`condition`. The Stability preview prints the fixed question. The Go stream
+sends it with four images. For subsequent single-image requests, use only
+the newest image. Add the Observe answer as `reading` for Decide. To
 preview a pointer location, provide just the selected description as
 `target`. For a drag, repeat for the destination.
 
 ```sh
+go run ./cmd/realtime-action-preview --stage stability < "$TASK_JSON"
 go run ./cmd/realtime-action-preview --stage observe < "$TASK_JSON"
 go run ./cmd/realtime-action-preview --stage decide < "$TASK_WITH_READING_JSON"
 printf '%s' "$ANSWER" | go run ./cmd/realtime-action-preview --reply
@@ -351,7 +367,7 @@ private folder containing two distinct opaque 2560×1440 PNG or JPEG
 files named `first` and `second` and a `task.json` with just `goal`,
 `guide` and `condition`. Choose an independently visible condition true
 in both pictures. The fixture replaces the first still during inference,
-requires Observe and Decide to use one frame with no independent proof,
+checks the four Stability inputs and the shared final frame for Observe and Decide,
 and provides only a loopback catalog. No Windows host is involved.
 
 ```sh

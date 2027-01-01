@@ -107,6 +107,7 @@ func readFeatures(r io.Reader, id Identity, dst []byte) error {
 
 type branch struct {
 	image       *visionInput
+	stability   *stabilityInput
 	key         uint64
 	prompt      string
 	decision    *DecisionPrompt
@@ -158,7 +159,13 @@ func (n *Native) ask(ctx context.Context, b branch) (Answer, error) {
 	var ids []int
 	var err error
 	pin := len(t.prefix)
-	if b.decision != nil {
+	if b.stability != nil {
+		if b.decision != nil || !b.independent {
+			return Answer{}, ErrPrompt
+		}
+		ids, err = t.stabilityPrompt(b.prompt, b.limit)
+		pin = 0
+	} else if b.decision != nil {
 		if b.independent || n.plan.identity.DecisionLayout != decisionLayout {
 			return Answer{}, ErrPrompt
 		}
@@ -179,6 +186,18 @@ func (n *Native) ask(ctx context.Context, b branch) (Answer, error) {
 	request := generation{
 		start: begin, ids: ids, limit: b.limit, pin: pin, keys: []uint64{b.key},
 		features: n.features, onToken: b.onToken, image: b.image,
+	}
+	if b.stability != nil {
+		if b.image == nil && !b.warm {
+			return Answer{}, ErrStale
+		}
+		request.stability = b.stability
+		request.features = make([]byte, StabilityFrames*len(n.features))
+		request.keys = make([]uint64, StabilityFrames)
+		for i, o := range b.stability.earlier {
+			request.keys[i] = o.key
+		}
+		request.keys[StabilityFrames-1] = b.key
 	}
 	tokens, metrics, err := n.generate(ctx, request)
 	if b.decision != nil {
@@ -211,9 +230,10 @@ func (n *Native) ask(ctx context.Context, b branch) (Answer, error) {
 	return answer, nil
 }
 
-// generation is the internal Strata wire format. Live ask always selects
-// one current image. Multi-image experiments never enter the episode API.
+// generation is the internal Strata wire format. Only Stability uses a
+// multi-image request in live episodes.
 type generation struct {
+	stability  *stabilityInput
 	image      *visionInput
 	start      time.Time
 	ids        []int
@@ -225,7 +245,8 @@ type generation struct {
 
 func (n *Native) generate(ctx context.Context, r generation) ([]int, Metrics, error) {
 	if len(r.ids) == 0 || len(r.keys) == 0 || r.limit < 1 || r.limit > n.plan.identity.Context-len(r.ids)-contextReserve ||
-		r.pin < 0 || r.pin >= len(r.ids) || len(r.features) != len(n.features)*len(r.keys) || r.image != nil && len(r.keys) != 1 {
+		r.pin < 0 || r.pin >= len(r.ids) || len(r.features) != len(n.features)*len(r.keys) ||
+		r.stability != nil && len(r.keys) != StabilityFrames || r.stability == nil && r.image != nil && len(r.keys) != 1 {
 		return nil, Metrics{}, ErrPrompt
 	}
 	line := []byte("GENI ")
@@ -256,7 +277,7 @@ func (n *Native) generate(ctx context.Context, r generation) ([]int, Metrics, er
 	var tokens []int
 	w := n.language
 	var linked *worker
-	if r.image != nil {
+	if r.image != nil || r.stability != nil {
 		linked = n.vision
 	}
 	sent := make(chan struct{})
@@ -268,11 +289,18 @@ func (n *Native) generate(ctx context.Context, r generation) ([]int, Metrics, er
 		// Let Strata wait on this request's FIFO while MLX encodes the
 		// already pinned frame. Otherwise MLX's rising wired memory can
 		// trigger a model release in the idle loop. Even after STOP the
-		// reader needs one complete SVE1 record before it can acknowledge.
-		if im := r.image; im != nil {
+		// reader needs one complete SVE1 record per image to acknowledge.
+		if linked != nil {
 			begin := time.Now()
-			err := n.visionRecord(im.width, im.height, im.pixels, r.features)
-			im.elapsedMS = elapsed(begin)
+			var err error
+			if r.stability != nil {
+				err = n.encodeStability(r)
+				r.stability.visionMS = elapsed(begin)
+			} else {
+				im := r.image
+				err = n.visionRecord(im.width, im.height, im.pixels, r.features)
+				im.elapsedMS = elapsed(begin)
+			}
 			if err != nil {
 				// Strata may be blocked opening the FIFO. Never give it
 				// partial features or leave that request for a successor.

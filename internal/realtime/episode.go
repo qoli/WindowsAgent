@@ -84,6 +84,11 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 	}
 	// Only parsed decisions count toward an explicit decision limit.
 	switch stage {
+	case Stability:
+		if a.Op == Wait {
+			e.result.Decisions++
+		}
+		return nil
 	case Observe, Inspect, Zoom, Baseline:
 		return nil
 	case Decide:

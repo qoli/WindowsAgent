@@ -13,7 +13,7 @@ import (
 )
 
 func main() {
-	stage := flag.String("stage", "decide", "render observe, decide or locate")
+	stage := flag.String("stage", "decide", "render stability, observe, decide or locate")
 	debug := flag.Bool("debug-done", false, "require a brief visible reason on the DONE line")
 	reply := flag.Bool("reply", false, "parse a raw model reply from stdin instead of rendering a task JSON")
 	flag.Parse()

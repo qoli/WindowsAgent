@@ -692,6 +692,19 @@ del {
 .response-body > pre:first-child {
   min-height: 100%;
 }
+.stability-frames {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+  text-align: center;
+  font-size: 12px;
+}
+.stability-frames img {
+  display: block;
+  width: 100%;
+  margin-bottom: 4px;
+}
 .prompt pre {
   height: clamp(180px, 34svh, 420px);
   overflow: auto;

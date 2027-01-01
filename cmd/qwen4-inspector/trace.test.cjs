@@ -225,6 +225,7 @@ test("staged drag shows both native points only after both locations", () => {
     to: { x: 0, y: 0 },
     steps: inferenceSteps({
       branches: [
+        { stage: "stability", answer: { text: "READY" } },
         { stage: "observe", answer: { text: "ready" } },
         { stage: "decide", answer: { text: "DRAG tile | at the top left" } },
         { stage: "locate", answer: { text: "500,500" } },
@@ -232,7 +233,8 @@ test("staged drag shows both native points only after both locations", () => {
       ],
     }),
   };
-  assert.match(stepRow(turn, turn.steps[0], 0, true), /OBSERVE.*讀屏/s);
+  assert.match(stepRow(turn, turn.steps[0], 0, true), /STABILITY.*穩定判斷/s);
+  assert.match(stepRow(turn, turn.steps[1], 1, false), /OBSERVE.*讀屏/s);
   assert.deepEqual(Array.from(pointerTargets(turn, 1000, 500)), [
     turn.point,
     turn.to,
@@ -242,4 +244,21 @@ test("staged drag shows both native points only after both locations", () => {
   turn.events = [];
   turn.steps.pop();
   assert.equal(pointerTargets(turn, 1000, 500).length, 0);
+});
+
+test("Stability displays every input in order, including identical captures", () => {
+  const frames = [3, 4, 6, 7].map((sequence) => ({
+    sequence,
+    sha256: "a".repeat(64),
+  }));
+  const turn = {
+    stabilityFrames: frames,
+    steps: [{ stage: "stability" }, { stage: "observe" }],
+  };
+  const html = inferencePanels(turn, 0, 2);
+  assert.match(html, /#3.*#4.*#6.*#7/s);
+  assert.equal(html.match(/<img src="episode\/2\//g)?.length, 4);
+  assert.doesNotMatch(inferencePanels(turn, 1, 2), /stability-frames/);
+  turn.steps[0].pending = true;
+  assert.doesNotMatch(inferencePanels(turn, 0, 2), /<img/);
 });

@@ -15,6 +15,7 @@ import (
 var fixtureTask = Task{Goal: "fixture objective", Guide: "Read the display.\nFollow the fixture guide.", Condition: "The visible value is 97."}
 
 type synthetic struct {
+	windows    []qwen4.StabilityWindow
 	answers    []string
 	prompts    []string
 	limits     []int
@@ -27,10 +28,13 @@ type synthetic struct {
 	corrupt    func(*qwen4.Result)
 }
 
+var blankFixture = make([]byte, 1000*500*4)
+
 func fixtureSample(seq, epoch uint64, invalid <-chan struct{}) *evidencereader.Sample {
 	p := &evidencereader.Sample{Invalid: invalid}
 	p.Kind, p.RunID, p.ReaderID, p.Sequence, p.SHA256 = "frame", "evr_test", "evp_test", seq, strings.Repeat("a", 64)
 	p.Width, p.Height = 1000, 500
+	p.Pixels = blankFixture
 	p.Source = &videocapture.Source{PID: 77, Epoch: epoch, RuleStatus: "unmatched", Monitor: "primary", SystemRelativeTime: int64(seq)*100 + 2}
 	p.ForegroundExecutable, p.ForegroundPath = "Fixture.exe", `C:\Fixture.exe`
 	p.After, p.CaptureStarted100ns = int64(seq)*100, int64(seq)*100+1
@@ -60,6 +64,11 @@ func (m *synthetic) result(text string, p *evidencereader.Sample) qwen4.Result {
 		m.corrupt(&r)
 	}
 	return r
+}
+
+func (m *synthetic) AskStability(ctx context.Context, frames qwen4.StabilityWindow, prompt string, limit int) (qwen4.Result, error) {
+	m.windows = append(m.windows, frames)
+	return m.Ask(ctx, prompt, limit)
 }
 
 func (m *synthetic) AskDecision(ctx context.Context, p qwen4.DecisionPrompt, limit int) (qwen4.Result, error) {
@@ -387,17 +396,17 @@ func TestRecentReceiptSurvivesLongArchive(t *testing.T) {
 
 func TestObserveIsolatedAndDecisionUsesEntireGuide(t *testing.T) {
 	for _, guide := range []string{"Choose the visible tab.", "First line,\ncontinued here.\n\nConfirm the visible selection."} {
-		s, m := fixtureSession(t, "first", "WAIT", "second", "HANDOFF")
+		s, m := fixtureSession(t, "READY", "first", "WAIT", "READY", "second", "HANDOFF")
 		s.legacyInference = false
 		s.task.Guide = guide
 		first, _, _ := strings.Cut(guide, "\n")
 		for i := 0; i < 2; i++ {
 			tr, err := s.Next(context.Background(), allowBoundary)
-			if err != nil || len(tr.Branches) != 2 || tr.Branches[0].Stage != Observe || tr.Branches[1].Stage != Decide ||
-				tr.Reading != []string{"first", "second"}[i] || len(m.prompts) != 2*i+2 || m.prompts[2*i] != "Use ONLY this latest screenshot. "+first {
+			if err != nil || len(tr.Branches) != 3 || tr.Branches[0].Stage != Stability || tr.Branches[1].Stage != Observe || tr.Branches[2].Stage != Decide ||
+				tr.Reading != []string{"first", "second"}[i] || len(m.prompts) != 3*i+3 || m.prompts[3*i+1] != "Use ONLY this latest screenshot. "+first {
 				t.Fatal(tr, err)
 			}
-			prompt := m.prompts[2*i+1]
+			prompt := m.prompts[3*i+2]
 			if !strings.Contains(prompt, guide) || !strings.Contains(prompt, fixtureTask.Goal) || !strings.Contains(prompt, fixtureTask.Condition) ||
 				!strings.Contains(prompt, "LATEST SCREEN NOW: "+fmt.Sprintf("%q", tr.Reading)) ||
 				strings.Contains(prompt, `"observed":"first"`) != (i == 1) || strings.Contains(prompt, waited) != (i == 1) {
@@ -440,13 +449,13 @@ func TestPointerDescriptionPolicyOnlyInPointerDecisions(t *testing.T) {
 func TestDecideDescribesEachDragEndpointForLocate(t *testing.T) {
 	const source = "blue tile at upper left below the toolbar"
 	const dest = "empty gray slot on the right next to Save"
-	s, m := fixtureSession(t, "two matching tiles", "DRAG "+source+" | "+dest, "100,200", "900,800")
+	s, m := fixtureSession(t, "READY", "two matching tiles", "DRAG "+source+" | "+dest, "100,200", "900,800")
 	s.legacyInference = false
 	s.scope = DesktopScope()
 	turn, err := s.Next(context.Background(), allowBoundary)
-	if err != nil || turn.Target != source || turn.Destination != dest || len(m.prompts) != 4 ||
-		m.prompts[0] != observePrompt(fixtureTask.Guide) || !strings.Contains(m.prompts[1], pointerTargetPolicy) ||
-		m.prompts[2] != locatePrompt(source) || m.prompts[3] != locatePrompt(dest) {
+	if err != nil || turn.Target != source || turn.Destination != dest || len(m.prompts) != 5 ||
+		m.prompts[1] != observePrompt(fixtureTask.Guide) || !strings.Contains(m.prompts[2], pointerTargetPolicy) ||
+		m.prompts[3] != locatePrompt(source) || m.prompts[4] != locatePrompt(dest) {
 		t.Fatal(err, m.prompts)
 	}
 }
