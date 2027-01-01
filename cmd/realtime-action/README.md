@@ -2,20 +2,28 @@
 
 `realtime-action` is the Go Harness entry point for
 [Realtime Action](../../docs/design/realtime-action.md).
-Local Qwen4 Streaming is the default. A trusted launcher may explicitly
-select a remote API for the whole episode. The selected model reads the unmarked screen, proposes operations, selects localization tools,
-checks their effects and judges the final condition. The Windows service
-owns Windows capture and literal input. A [local device](device-protocol.md)
-can provide frames and pointer input over a Unix socket independently of Windows.
+Local Qwen4 Streaming is the default. A trusted launcher can configure
+inference [per tool](#per-tool-inference). The episode document holds the
+task, enabled locators, input grants and limits. WindowsAgent supplies
+Windows frames and literal input. An independent [local device](device-protocol.md)
+can supply frames and pointer input over a Unix socket.
+
+A turn starts with four frames. Stability can wait or let Observe and
+Decide proceed on the fourth frame. For pointer actions, Decide chooses
+a locator for each endpoint and Locate resolves it on that same frame.
+After input, the next turn needs fresh frames. A clean exit can mean
+either **model completion or handoff**. [Check the outcome](#read-the-result)
+against fresh evidence after exit.
 
 ## Prepare
 
 1. Use the [guide authoring contract](../../.agents/skills/realtime-action-guide-authoring/SKILL.md).
    Keep the original goal separate from the guide. Authorization to write a
-   guide does not grant access to a live desktop.
+   guide does not grant access to a live desktop. Show the first guide
+   and wait for explicit approval before starting a live episode.
 2. For local inference, select the Qwen4 checkpoint and a private Strata profile with GPU vision.
-   Run `go build -o .build/qwen4/realtime-action ./cmd/realtime-action` from
-   the repository root for either mode.
+   Build from the repository root with
+   `go build -o .build/qwen4/realtime-action ./cmd/realtime-action`.
 3. Save an immutable UTF-8 JSON document outside the checkout. Set
    `EPISODE` to its absolute path. This read-only example uses a test panel.
 
@@ -34,7 +42,9 @@ can provide frames and pointer input over a Unix socket independently of Windows
 }
 ```
 
-The minimal document needs only the task.
+Only `task.goal`, `task.guide` and `task.condition` are required.
+Include `task.observePrompt` for the JSON decision format used below.
+This example grants no input unless launched with `--enable-input`.
 
 ```json
 {"task":{"goal":"Open the menu","observePrompt":"Suggest how to open the menu, or identify evidence that it is open.","guide":"Open the menu if closed. Confirm the result.","condition":"The menu is visible."}}
@@ -62,36 +72,20 @@ frame selection, built-in output instructions and input permissions.
 }
 ```
 
-Stability sees `stabilityPrompt` after the shared guide and before its
-four-frame check. Decide sees `decidePrompt` in its fixed prefix between
-the guide and the completion condition. Only `locate-vlm` sees `locatePrompt` before
-each individual target and its coordinate instructions. Omitting these
-three fields preserves the existing prompts.
+| Stage | What the model receives |
+| --- | --- |
+| Stability | Four ordered images, the full guide, optional `stabilityPrompt`, then the built-in readiness question. |
+| Observe | The fourth image and `Goal: {goal}\n\n{observePrompt}`. Put the visual question and desired answer format here. Observe has no guide, condition, history or receipts in this mode. |
+| Decide | The fourth image, enabled locator choices, goal, guide, condition, optional `decidePrompt`, retained history, feedback when available and the multiline Observe answer. |
+| Locate | The fourth image and one endpoint at a time. Optional `locatePrompt` guides both detector argument generation and VLM coordinate requests. |
 
-Write a standalone `task.observePrompt` for new episodes. On every READY
-turn Observe receives the pinned fourth frame, the goal and the complete
-multiline guidance. The runtime sends `Goal: {goal}\n\n{observePrompt}` with
-the prompt verbatim. Put any response format and level of detail in
-`task.observePrompt`. Describe how to discover a useful action and distinguish
-visible targets by label, appearance and relative position. For read-only
-tasks request the relevant visible evidence. Observe has no guide, completion
-condition, history or receipt. Decide checks the multiline suggestion under
-`Observe：` and may revise or reject it. Its system message defines the role
-and JSON reply. The user message contains the goal, guide, completion condition,
-optional decision guidance, retained history, feedback and Observe answer,
-then the pinned image and a final question.
-A supplied prompt cannot be empty, blank or null.
-Omitting it preserves older episodes that use the trimmed first line of
-`task.guide` as their visual question.
+**Omitting `observePrompt` changes two stages.** Observe uses the trimmed
+first line of the guide as its question. Decide uses the [legacy command
+grammar](#legacy-decisions) and supplies detector arguments inline. In that
+mode only VLM coordinate requests use `locatePrompt`.
 
-Stability and Decide share the full `task.guide`. Neither receives the
-separate Observe prompt.
-Decide receives the same image, the multiline answer, the goal, the full guide,
-the completion condition and available execution history. Live inference
-reserves 1500 output tokens per request by default. The offline check cannot predict
-the size of a future reading.
-Use exact field names and omit unused optional constraints. Duplicate,
-unknown, null and incomplete fields are errors.
+Use exact episode field names. Omit unused optional fields. The loader
+rejects duplicate keys, unknown fields, nulls and blank prompts.
 
 ## Inference profiles
 
@@ -137,7 +131,7 @@ Use flat fields or group them under `language`, `sampling` and `reasoning`
 at the root, in a referenced profile or within a tool. The aliases
 `reasoning.effort` and `reasoning.mode` correspond to `reasoningEffort` and
 `reasoningMode`. Defining the same field twice in one layer is an error.
-The upstream model owns vision. Set request dimensions on each tool.
+Set request dimensions on each tool.
 
 Each inference tool can select a different API, model, image size, effort,
 output budget, timeout and supported sampling options. Without `tools`, local Qwen4 uses a smaller
@@ -191,7 +185,7 @@ Check `runtime.vision` with `--check`. Failure never changes providers.
 
 ### Sampling and diagnostics
 
-Use these fields at the top level. An omitted Responses setting stays absent
+Set sampling fields at the root or per tool. An omitted Responses setting stays absent
 on the wire. Some models reject explicit defaults or combinations with
 [reasoning](https://developers.openai.com/api/docs/guides/reasoning#reasoning-effort).
 The [Realtime response event](https://developers.openai.com/api/reference/resources/realtime/client-events#response.create)
@@ -291,8 +285,8 @@ the example model IDs with the IDs from the gateway.
 }
 ```
 
-The runner sends one non-streaming user message with ordered text and PNG
-image parts. It accepts one finished assistant text choice with token usage.
+The runner sends a non-streaming request with a user message containing
+ordered text and PNG image parts. A supplied system prompt precedes it. It accepts one finished assistant text choice with token usage.
 A truncated reply, a refusal, a tool call or a model mismatch cannot reach
 the decision parser. Only the final content is read. If the gateway supports
 `reasoning_effort`, set `reasoningEffort` to `none`, `minimal`, `low`,
@@ -316,21 +310,22 @@ the repository, command arguments, episode JSON and profile JSON.
 
 ```sh
 .build/qwen4/realtime-action --check --episode "$EPISODE" --config "$INFERENCE_CONFIG"
-.build/qwen4/realtime-action --check --episode "$EPISODE" --config "$INFERENCE_CONFIG" \
-  --model gpt-realtime-2.1 --reasoning-effort high
+.build/qwen4/realtime-action --check-all --episode "$EPISODE" --config "$INFERENCE_CONFIG"
 ```
 
-Use the same options in place of the three local worker flags when
-attaching. The check reads no API key and performs no provider request.
-Omit `--episode` to check inference settings alone. The launcher and
-`--check` validate the four effective tools. Add `--check-all` to inspect
-the standalone base and file settings hidden by CLI overrides as well.
+Use the same profile when attaching. Checks read no API key and make no
+provider request. With or without `--episode`, the default active tools are
+`stability`, `observe` and `decide`. An episode enabling `locate-vlm` adds
+`locate`. See `.configuration.activeTools`. The live launcher and `--check`
+resolve active tools. `--check-all` also validates the inactive Locate
+profile, declared base and superseded file settings. It leaves the active
+set unchanged. Omit `--episode` to check inference settings alone.
 Both reject unknown fields and retired tool names. Inspect
 `.configuration.fields["tools.observe"]` for field values, sources and
-explicit resets. Configuration failures emit a `rejected` event with
+explicit resets. In offline checks, configuration failures emit a `rejected` event with
 an error and exit nonzero. The check and manifest use Decide for the
 `runtime` and `maxTokens` summary (`runtimeSource: decide`).
-`tools` lists effective settings for every tool. The journal
+`tools` lists effective settings for each active tool. The journal
 includes the selected `runtime` in `inference.start` and the returned model ID in
 `answer.resolvedModel` for API calls. Provider credentials and URLs are
 excluded from those records. Keep the profile outside the episode JSON
@@ -396,8 +391,8 @@ The origin has no path or trailing slash. Direct input and inventory use
 the existing trusted private WindowsAgent network boundary. Only the
 [reader profile](../../cmd/qwen4-runtime/README.md#evidence-mode)
 carries the Evidence mutual TLS configuration. Keep the origin, credentials,
-profile, run ID and all output private. `EPISODE_OUT` must name a new
-absolute directory under an existing directory outside a Git checkout.
+profile, run ID and all output private. `EPISODE_OUT` must name an unused
+absolute symlink path under an existing directory outside a Git checkout.
 
 ```sh
 .build/qwen4/realtime-action --episode "$EPISODE" --out "$EPISODE_OUT" \
@@ -451,60 +446,76 @@ inference profile's `tools.locate` settings, inheriting the base profile
 (local Qwen4 by default). A profile alone does not enable it. Normal checks
 skip the disabled VLM profile. Full configuration checks still validate it.
 
-With `task.observePrompt`, Decide replies with one JSON object. For example:
+### JSON decisions
+
+With `task.observePrompt`, Decide returns one JSON object. A drag can
+use different locators for its two endpoints.
 
 ```json
-{"action":"drag","target":"red tile on the left","destination":"empty slot on the right","reason":"The slot is open."}
+{
+  "action": "drag",
+  "target": {"tool": "locate-object", "description": "red tile on the left"},
+  "destination": {"tool": "locate-text", "description": "Archive label on the right"},
+  "reason": "The red tile and Archive label are both visible."
+}
 ```
 
-Use `click`, `right`, `move` or `drag` with natural language targets. Modified
-clicks take a `modifierKeys` array. Use `press`, `chord` or `hold` with a
-`keys` array of Windows key names and supply `holdMs` for holds. Use `text`
-with a literal `text` string. `wait`, `done` and `handoff` need no target.
-The optional `reason` explains the choice. Literal typing is redacted.
+Each endpoint requires exactly `tool` and a nonempty `description`, even
+when only one locator is enabled. Plain strings, coordinates, disabled
+tools and detector fields such as `roi` in the endpoint are invalid.
+The optional `reason` explains the choice.
 
-Locate uses the Decide worker once per description to select an enabled
-locator and its arguments on the pinned frame. It validates both drag requests
-before detection. VLM-only episodes send descriptions directly for coordinates.
-The locator-selection requests count toward Locate latency. The dedicated
-VLM profile still requires opt-in.
+| Action | Fields besides `action` and `reason` |
+| --- | --- |
+| `click`, `right` | `target`, optional ordered `modifierKeys` array |
+| `move` | `target` |
+| `drag` | `target` and `destination` |
+| `press`, `chord`, `hold` | `keys` array of Windows key names, plus `holdMs` for `hold` only |
+| `text` | Literal `text` string |
+| `wait`, `done`, `handoff` | None |
 
-Legacy tasks without `observePrompt` keep the inline command grammar:
+For each text or object endpoint, Locate uses the **Decide worker** to
+generate arguments for the tool already chosen. These requests count
+under Locate. For the drag above, the replies could be
+`{"tool":"locate-object","object":"red tile","relation":"LEFT@1"}` and
+`{"tool":"locate-text","text":"Archive","roi":[6,2]}`.
+Go validates both requests before running either detector. A VLM endpoint
+skips argument generation and sends its description to `tools.locate`
+for coordinates. No endpoint can switch tools during argument generation.
+
+### Legacy decisions
+
+Without `observePrompt`, Decide supplies locator arguments inline.
 
 ```text
 CLICK {"tool":"locate-text","text":"Settings","roi":[2,4]}
-MOVE {"tool":"locate-object","object":"blue gem","roi":[1,1,4,6],"container":"left panel","relation":"LEFT@1, BOTTOM@2"}
+MOVE {"tool":"locate-object","object":"blue gem","container":"left panel","relation":"LEFT@1, BOTTOM@2"}
 DRAG {"tool":"locate-object","object":"red tile"} | {"tool":"locate-text","text":"Archive","roi":[6,2]}
 RIGHT {"tool":"locate-vlm","target":"small red icon below the title"}
 ```
 
-The last command needs explicit VLM authorization. The VLM-only list
-`["locate-vlm"]` also supports the old plain-description grammar. Use
-`realtime-action-preview --locators locate-text,locate-object` to preview
-the same selection. For tasks with `observePrompt`, `--stage locate` previews
-locator selection unless only VLM is enabled. Target-only previews retain
-the VLM coordinate prompt.
+The last command requires adding `locate-vlm` to the default list. The VLM-only list
+`["locate-vlm"]` also supports legacy plain descriptions.
 
-- Both local tools accept an optional `roi` on a coarse **8×8** screen grid. Columns and rows start at 1
+### Locator arguments and coordinates
+
+- Only `locate-text` accepts an optional `roi` on a coarse **8×8** screen grid. Columns and rows start at 1
   in the top left. These indices never supply dispatch coordinates.
 - Text needs an exact label. Without `roi`, OCR reads the full frame.
   For `[column,row]`, Go pads by one eighth
   of a cell on each edge. The pinned PP-OCRv6 small CPU reader checks
   confidence, uniqueness and clipping, expanding on misses on the same frame.
-- Decide can describe a visual object and optionally its `container`.
+- An object request names the `object` and optionally its `container`.
   SAM 3 searches for the object. Only a request with a container starts
   Grounding DINO Tiny to locate that region. The two detectors receive
   the same full pinned image through separate workers.
-  An object `roi` can be a cell `[column,row]` or an inclusive rectangle
-  `[left,top,right,bottom]`. Go filters by center after detection, without
-  padding or cropping. Missing or malformed object ROIs are ignored.
-  With both fields, centers must lie inside both regions. With neither,
-  the full image participates in ranking. When given a container, Go
+  Object requests ignore legacy `roi` fields. All detections participate
+  in ranking unless a container is specified. When given a container, Go
   selects its highest-scoring box above 0.30 and keeps objects whose
   centers lie inside it. Missing containers return `CONTAINER_NOT_FOUND`
   and no matching objects return `OBJECT_NOT_FOUND`. Go chooses the
-  highest remaining object score above 0.30 unless Decide
-  requests one or two perpendicular directions. Use `@1` for the primary
+  highest remaining object score above 0.30 unless the request
+  specifies one or two perpendicular directions. Use `@1` for the primary
   direction and `@2` for the tie-break. For example, `"LEFT@1, BOTTOM@2"`
   selects the bottom item in the leftmost column, even if the two entries
   are written in reverse order. `"BOTTOM@1, LEFT@2"` selects the leftmost
@@ -560,18 +571,26 @@ Old documents containing `scope.foregrounds` fail strict decoding. Review
 the screen-wide scope and remove that field before using them. New display geometry does not interrupt observation.
 Explicit rectangles still refer to physical pixels within the current frame.
 
-Without `--enable-input` an omitted scope is read-only and needs no input
-origin. **On Windows with `--enable-input`, omitting scope enables all existing direct
-keyboard and pointer operations across the visible desktop.** Use this only
-when that scope matches the authorized task. A mistaken model action can
-affect any foreground window. The guide describes intent and cannot enforce
-a forbidden region, key or text value. An explicit scope narrows access,
-including during recovery. An empty scope grants nothing.
+Use the same input flag for preflight and execution. The launcher checks
+the flag, scope and action budget together.
+
+| Mode | `scope` | `limits.actions` |
+| --- | --- | --- |
+| Default read-only | Omitted or empty | Omitted or zero |
+| `--enable-input` | Omitted for desktop access, or specify permitted operations | Omitted for no action quota, or a positive integer |
+
+**On Windows, `--enable-input` with no scope grants all direct keyboard
+and pointer operations across the visible desktop.** An explicit empty
+scope or zero action budget conflicts with this flag. The guide cannot
+enforce input restrictions. Use a narrower grant where appropriate.
+Live Windows input also requires `--origin`.
+
 For an explicit scope, list each allowed input in `operations`.
 A pointer grant requires exactly one of `region` and
 `"fullScreen": true`. A keyboard grant requires `keyboard`. Keyboard-only
 episodes omit pointer bounds. An isolated test panel could use this mixed
-scope in place of the read-only scope.
+scope with `--enable-input` and a positive action budget. Replace the
+read-only example’s `limits.actions: 0` as well as its `scope`.
 
 ```json
 {
@@ -607,7 +626,7 @@ Legacy tasks use one command per decision. The following examples illustrate the
 | `TEXT "Hello 世界"` | Type 1–256 Unicode characters as a JSON string, including escaped tabs and line breaks, excluding NUL |
 | `WAIT`, `DONE`, `HANDOFF` | Take a new observation, claim completion, or hand off |
 
-- The selected model receives the actual command history and receipts without repetition or proximity hints.
+- Decide receives retained history and delivery status. A receipt confirms delivery only.
 - In an explicit scope grant each input operation separately. A single key grants no chords or holds.
   Use exact [Windows key names](../../docs/design/windows-action-runtime.md#direct-keyboard-operations).
   A chord contains 2–8 distinct virtual keys. A hold contains 1–8 and has
@@ -642,8 +661,8 @@ Legacy tasks use one command per decision. The following examples illustrate the
   the endpoints coincide. Windows verifies button release and final cursor
   position. Verify the actual drop on a new frame.
 - `CLICK` (LEFT) and `RIGHT` (RIGHT) accept optional ordered modifier keys
-  before the target description. Join 1–8 distinct physical Control, Shift, Alt or Win keys
-  with `+`. The desktop scope allows the model to choose the combination.
+  in `modifierKeys`. Use 1–8 distinct physical Control, Shift, Alt or Win keys.
+  In legacy commands join them with `+` before the target. The desktop scope allows the model to choose the combination.
   In an explicit scope, a button without entries in `modifiedClicks` allows
   only plain clicks. Entries restrict that button to the listed combinations.
   Include `"keys": []` to also allow plain clicks. The corresponding operation
@@ -661,13 +680,14 @@ Legacy tasks use one command per decision. The following examples illustrate the
   Unicode injection directly. A game using raw keyboard input may ignore
   it. The Harness never substitutes physical keys for text or vice versa.
   Authorize text only when the intended field and focus can be verified.
-  Set `maxTextChars` to 1–256 Unicode scalars. Control characters and
-  line separators are rejected. A truncated reply is never dispatched.
-- `limits` is optional. Omit `actions`, `decisions` or `seconds` for no
-  corresponding episode quota. Explicit zero actions means read-only.
+  Set `maxTextChars` to 1–256 Unicode scalars. Escape tabs and line breaks in JSON.
+  NUL and unpaired surrogate escapes are rejected. A truncated reply is never dispatched.
+- `limits` is optional. Omitting `decisions` or `seconds`, or setting either
+  to zero, disables that quota. An omitted `actions` follows the input flag
+  as shown above.
   A deadline includes model startup and decisions. Without a deadline or decision
   quota the episode may run until stopped, including on repeated bad replies.
-  Evidence accepts `maxAgeMs` of 1–5000 ms and uses 5000 when omitted.
+  Use `maxAgeMs` of 1–5000 ms. Zero or omission selects 5000 ms.
   The legacy `repeat` field is ignored. A new model decision may repeat an
   input. A parsed decision counts even if vetoed. An unparsed reply does not.
   The final decision may send input but cannot establish success by itself.
@@ -748,10 +768,13 @@ keyed by the native BGRX digest. A `TEXT` decision and its receipts record
 the character count. The guide, model readings and images can still expose
 typed content. Keep all artifacts private.
 
-Each turn has one decision request. `DONE` ends the episode immediately
-with `end=model_done`. `HANDOFF` reports `end=handoff`. Both exit without requesting another frame or model decision. Neither produces proof or sets `accepted=true`. The Harness checks
-the original goal against a fresh screen and execution record after exit.
-The Harness does not release the PC recording itself.
+A Stability wait skips Decide. On a ready turn, Decide can return
+`done` (`end=model_done`) or `handoff` (`end=handoff`). Both end the loop
+without another frame or verification request. Both allow exit status 0
+with `accepted=false`. Inspect the final stdout `result` event and
+`assessment.json`. Other end states or runtime errors exit nonzero.
+The Harness checks the original goal against a fresh screen and the
+execution record after exit. The recording owner manages the PC recording.
 
 ### Drag diagnostics
 
@@ -762,7 +785,7 @@ and a fresh capture after exit. The Windows and Harness clocks may differ.
 
 ```sh
 jq -c 'select((.event=="input.result" or .event=="input.stopped") and .data.diagnostics.drag != null)
-  | .data | {invocationId,state,errorCode,drag:.diagnostics.drag}' "$OUT/events.jsonl"
+  | .data | {invocationId,state,errorCode,drag:.diagnostics.drag}' "$EPISODE_OUT/events.jsonl"
 ```
 
 Read `steps` in order. `startUs` and `endUs` are monotonic microseconds
@@ -810,33 +833,43 @@ truncation flag and generated token count when available. Only historical
 records contain the adaptive limit fields.
 
 ```sh
-jq '{tokenBudget,tokenBudgetByStage}' "$OUT/assessment.json"
-jq -c 'select(.event=="turn") | .data.turn | .id as $id | .tokenBudgets[]? | select(.truncated) | {id:$id,stage,generatedTokens,elapsedMs}' "$OUT/events.jsonl"
+jq '{tokenBudget,tokenBudgetByStage}' "$EPISODE_OUT/assessment.json"
+jq -c 'select(.event=="turn") | .data.turn | .id as $id | .tokenBudgets[]? | select(.truncated) | {id:$id,stage,generatedTokens,elapsedMs}' "$EPISODE_OUT/events.jsonl"
 ```
 
-## Offline DONE diagnostics
+## Offline prompt and reply checks
 
-Render the first turn from the episode’s inner `task` object, including
-all supplied stage prompts. The Stability preview prints the internal instructions and
-shared guide together. The Go stream sends that prompt with four images.
-For subsequent single-image requests, use only
-the newest image. Add the Observe answer as `reading` for Decide. To
-preview a VLM location prompt, add the selected description as `target`.
-The short form with just `target` and optional `locatePrompt` also works. For a drag, repeat for the destination.
+Run from the repository root. Preview reads the **inner task** from stdin.
+For Decide, add the Observe answer as `reading`. The preview uses desktop
+scope and has no live history, device connection or dispatcher. Pass
+`--locators` separately to match a nondefault episode list.
 
 ```sh
-go run ./cmd/realtime-action-preview --stage stability < "$TASK_JSON"
-go run ./cmd/realtime-action-preview --stage observe < "$TASK_JSON"
-go run ./cmd/realtime-action-preview --stage decide < "$TASK_WITH_READING_JSON"
-printf '%s' "$ANSWER" | go run ./cmd/realtime-action-preview --reply
-printf '%s' '{"target":"blue button"}' | go run ./cmd/realtime-action-preview --stage locate
+jq '.task' "$EPISODE" | go run ./cmd/realtime-action-preview --stage stability
+jq '.task' "$EPISODE" | go run ./cmd/realtime-action-preview --stage observe
+jq '.task + {reading:"Blue rectangle labeled START"}' "$EPISODE" |
+  go run ./cmd/realtime-action-preview --stage decide
+printf '%s' '{"action":"done","reason":"Blue START is visible."}' |
+  go run ./cmd/realtime-action-preview --reply
 ```
 
-The preview command has no Windows connection or input dispatcher.
-By default it accepts bare `DONE`. With `--debug-done`, only `DONE`
-requires an additional nonempty reason on the same line. A reason is
-a model claim, never proof of completion. Live episodes do not expose
-this flag or change their prompts.
+For Locate, pass one endpoint per call. The first command renders detector
+argument instructions. The second renders VLM coordinate instructions.
+
+```sh
+jq '.task + {target:{tool:"locate-text",description:"Archive label on the right"}}' "$EPISODE" |
+  go run ./cmd/realtime-action-preview --stage locate
+printf '%s' '{"target":{"tool":"locate-vlm","description":"small red icon"}}' |
+  go run ./cmd/realtime-action-preview --stage locate --locators locate-vlm
+```
+
+With `observePrompt`, a string target works in Locate preview only when a
+single enabled tool makes the choice unambiguous. A bare string target
+without `observePrompt` previews VLM coordinates. These shortcuts apply
+only to preview. `--reply` recognizes both JSON and legacy commands by
+syntax. Live Decide chooses its parser from `task.observePrompt`.
+Preview-only `--debug-done` requires a JSON `reason` or a reason on the
+legacy `DONE` line. Parsing a reply does not check live input permission.
 
 ## Offline still-pair regression
 
@@ -852,7 +885,12 @@ and provides only a loopback catalog. No Windows host is involved.
 QWEN4_NATIVE_ACCEPTANCE=1 go test -count=1 -run '^TestNativeReadOnlyStillPair$' ./internal/evidencehttp
 ```
 
-The historical results below predate the current staged loop.
+The current test expects one Stability, Observe and Decide request each,
+`end=model_done`, zero inputs and `accepted=false`.
+
+### Historical still-pair results
+
+The results below predate the current staged loop.
 On 2027-01-01 the same two archived game HUD captures and short read-only
 guide exhausted one decision with one discard on the old loop at
 `0111fad4`. The revised loop reached `DONE` and independent `YES` in
@@ -862,6 +900,11 @@ from both sides of the comparison. These repeats exercise a single pair.
 They do not measure click accuracy or live gameplay success.
 
 ## Signed-in Windows acceptance
+
+**Historical trials.** The following sections document the earlier
+verification loop. Their fresh proofs, acceptance flags and process
+bindings are historical measurements. See [Read the result](#read-the-result)
+for the current exit contract.
 
 On 2026-12-31 the M2 Ultra Harness used the UD-IQ4_XS profile with MTP4
 and a 960×544 visual input. A temporary `wgc-evidence-video-v1` recorder in
