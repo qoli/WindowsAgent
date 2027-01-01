@@ -186,7 +186,22 @@ func parsePoint(text string, w, h int) (Point, error) {
 	}
 	x, _ := strconv.Atoi(fields[1])
 	y, _ := strconv.Atoi(fields[2])
-	return Point{((w-1)*x + 499) / 999, ((h-1)*y + 499) / 999}, nil
+	return Point{nativeAxis(x, w), nativeAxis(y, h)}, nil
+}
+
+func nativeAxis(at, size int) int { return ((size-1)*at + 499) / 999 }
+
+// Invert the exact dispatch rounding, including native pixels unreachable by AT.
+func normalizedBounds(r Rect, w, h int) string {
+	first := func(pixel, size int) int {
+		return sort.Search(1000, func(i int) bool { return nativeAxis(i, size) >= pixel })
+	}
+	x0, x1 := first(r.Left, w), first(r.Right, w)
+	y0, y1 := first(r.Top, h), first(r.Bottom, h)
+	if w < 1 || h < 1 || x0 >= x1 || y0 >= y1 {
+		return "\nNo AT point is inside the authorized region."
+	}
+	return fmt.Sprintf("\nAllowed AT coordinates (inclusive): x %d..%d, y %d..%d.", x0, x1-1, y0, y1-1)
 }
 
 func (t Task) validate() error {
@@ -208,7 +223,6 @@ const (
 )
 
 type memory struct {
-	Location string `json:"nativePixels,omitempty"`
 	Decision
 	Receipt string `json:"receipt"`
 }
@@ -235,8 +249,8 @@ func (s *Session) renderDecisionPrompt(read string, debugDone bool, extra ...str
 	if !s.observeOnly && (s.scope.hasPointer() || len(s.scope.Operations) == 0) {
 		instructions += "\nUse AT x,y with integer coordinates normalized 0-999 on the full screen, x right and y down. Do not describe targets."
 	}
-	if r := s.scope.Region; r != nil {
-		instructions += fmt.Sprintf("\nPointer bounds in native pixels: x [%d,%d), y [%d,%d).", r.Left, r.Right, r.Top, r.Bottom)
+	if r := s.scope.Region; r != nil && !s.observeOnly {
+		instructions += normalizedBounds(*r, s.frameWidth, s.frameHeight)
 	}
 	if s.feedback != "" {
 		instructions += "\nLast attempt: " + s.feedback

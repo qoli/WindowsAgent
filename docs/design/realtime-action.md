@@ -114,7 +114,7 @@ The [Go session](../../internal/realtime/session.go) has one owner, one
 immutable goal and guide, and one visible completion condition. Every decision receives the full guide including its first line.
 Each decision includes the completion condition. Qwen4 supplies normalized AT points. GRID, CELL, ZOOM, NEXT and DETAIL are disabled. Live sessions
 run only DECIDE, with no LOCATE, REFINE, BASELINE, INSPECT or PROOF.
-History includes resolved native endpoints, unsent status and receipts.
+History includes the original normalized AT endpoints, unsent status and receipts.
 Raw text inputs and obsolete visual tables stay out of prompt history.
 
 Qwen4 assesses progress from the latest frame and command history. The runtime adds no repetition counts or proximity hints.

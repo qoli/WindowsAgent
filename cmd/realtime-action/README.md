@@ -108,6 +108,8 @@ The full native image must match even inside a decorative motion region.
 Each decision includes the completion condition. Use `AT x,y` for a direct
 point in normalized 0–999 coordinates. A missing or invalid point discards the command without a locator request. After delivery, Qwen4 checks the
 effect on the next full frame using the receipt and execution history.
+Prompts retain normalized AT points only. Explicit region bounds use the
+same 0–999 scale. Native endpoints remain in the dispatch journal.
 `HANDOFF` may include a brief reason.
 
 ## Explicit input authorization

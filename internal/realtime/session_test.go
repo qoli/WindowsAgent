@@ -407,15 +407,33 @@ func (m *synthetic) Snapshot() (*evidencereader.Sample, <-chan struct{}, error) 
 	return nil, nil, nil
 }
 
-func TestReceiptKeepsLocationsNotOldGrid(t *testing.T) {
+func TestPromptKeepsOnlyNormalizedEndpoints(t *testing.T) {
 	s, _ := fixtureSession(t)
-	tr := Turn{Sample: fixtureSample(2, 1, nil), Reading: "Current grid obsolete"}
-	tr.Op, tr.Target, tr.Destination = Drag, "first", "last"
-	tr.Grid, _ = parseGrid("0,0 999,999 1x2 symbol", 1000, 500)
-	tr.Point, tr.To = Point{250, 250}, Point{750, 250}
+	tr := Turn{Sample: fixtureSample(2, 1, nil)}
+	tr.Op, tr.Target, tr.Destination = Drag, "AT 155,125", "AT 365,155"
+	tr.Point, tr.To = Point{397, 180}, Point{935, 223}
 	s.note(tr, acknowledged)
+	for range 2 {
+		p, err := s.decisionPrompt("")
+		if err != nil || strings.Contains(p, "nativePixels") || strings.Contains(p, "397,180") || strings.Contains(p, "935,223") || !strings.Contains(p, tr.Target) || !strings.Contains(p, tr.Destination) {
+			t.Fatal(err, p)
+		}
+		s.archive(s.history)
+		s.history = nil
+	}
+}
+
+func TestExplicitGrantUsesDispatchRounding(t *testing.T) {
+	s, _ := fixtureSession(t)
+	s.scope = Scope{Operations: []Operation{Drag}, Region: &Rect{23, 168, 863, 1110}}
+	s.frameWidth, s.frameHeight = 2560, 1440
 	p, err := s.decisionPrompt("")
-	if err != nil || strings.Contains(p, "obsolete") || !strings.Contains(p, "(250,250) CELL 1,1") || !strings.Contains(p, "(750,250) CELL 1,2") {
+	if err != nil || strings.Contains(p, "native pixels") || !strings.Contains(p, "x 9..336, y 117..770") {
 		t.Fatal(err, p)
+	}
+	for i := range 1000 {
+		if s.scope.Region.contains(Point{nativeAxis(i, 2560), 200}) != (i >= 9 && i <= 336) || s.scope.Region.contains(Point{100, nativeAxis(i, 1440)}) != (i >= 117 && i <= 770) {
+			t.Fatal(i)
+		}
 	}
 }
