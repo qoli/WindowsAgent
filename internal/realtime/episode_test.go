@@ -525,11 +525,13 @@ func TestLiveUsesRemainingContext(t *testing.T) {
 	}
 }
 
-func TestHandoffSurvivesPixelChanges(t *testing.T) {
-	e, f, h := liveEpisodeFixture(t, "HANDOFF")
-	f.guardChange = true
-	if err := e.run(context.Background()); err != nil || e.result.Discarded != 0 || e.result.End != "handoff" || h.calls != 0 {
-		t.Fatal(err, e.result)
+func TestModelExitNeedsNoFollowUpFrame(t *testing.T) {
+	for reply, end := range map[string]string{"HANDOFF panel obscured": "handoff", "DONE": "model_done"} {
+		e, f, h := liveEpisodeFixture(t, reply)
+		f.revoke = true // A redundant Refresh would revoke the binding.
+		if err := e.run(context.Background()); err != nil || e.result.End != end || f.latestCalls != 0 || e.result.Decisions != 1 || h.calls != 0 || e.result.Proof != nil {
+			t.Fatal(reply, err, e.result)
+		}
 	}
 }
 

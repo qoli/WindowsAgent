@@ -273,18 +273,8 @@ func (e *episode) run(ctx context.Context) error {
 			}
 			switch t.Op {
 			case Handoff:
-				var latest *evidencereader.Sample
-				latest, err = e.stream.Refresh(ctx, t.Frame.Sequence)
-				if err == nil {
-					err = compareBinding(t.Sample, latest)
-					if logErr := e.log.Record("handoff.check", map[string]any{"proposal": t.ID, "frame": reference(latest.Header), "current": err == nil}); logErr != nil {
-						return logErr
-					}
-				}
-				if err == nil {
-					e.result.End = "handoff"
-					return e.session.Handoff(t.ID)
-				}
+				e.result.End = "handoff"
+				return e.session.Handoff(t.ID)
 			case Done:
 				if !e.session.legacyInference {
 					e.result.End = "model_done"

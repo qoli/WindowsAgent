@@ -189,7 +189,7 @@ returns. The next turn retains the task and receipt history.
 The [pixel comparison](../../internal/realtime/drift.go) is a heuristic.
 Live inference monitors the full frame for scene and tile changes,
 independent of input grants and diagnostic motion regions.
-After inference, dispatch and handoff check the fresh binding without using pixel drift to override the decision.
+After inference, only input dispatch needs a fresh guard. Neither terminal command waits for another frame.
 A stable region cannot establish identity or keyboard focus.
 
 The [Windows adapter](../../internal/realtime/windows.go) binds direct

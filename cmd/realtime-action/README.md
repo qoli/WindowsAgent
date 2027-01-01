@@ -251,8 +251,7 @@ the character count. The guide, model readings and images can still expose
 typed content. Keep all artifacts private.
 
 Each turn has one decision request. `DONE` ends the episode immediately
-with `end=model_done`. `HANDOFF` reports `end=handoff`. Both are normal
-exits. Neither produces proof or sets `accepted=true`. The Harness checks
+with `end=model_done`. `HANDOFF` reports `end=handoff`. Both exit without requesting another frame or model decision. Neither produces proof or sets `accepted=true`. The Harness checks
 the original goal against a fresh screen and execution record after exit.
 The Harness does not release the PC recording itself.
 
