@@ -7,8 +7,6 @@ UNKNOWN_MASS_LOCK_LIMIT = 20
 AUTO_LAUNCH_ABSENCE_STABLE = 5
 AUTO_LAUNCH_LOW_SPEED_CONFIRMATIONS = 2
 AUTO_LAUNCH_LOW_SPEED_WINDOW = 8
-# The observed departure window is five minutes. Reserve a minute for the
-# verified menu exit, including the game's cooldown.
 AUTO_LAUNCH_QUEUE_EXIT_MS = 4 * 60 * 1000
 SOLO_REENTRY_SAMPLES = 12
 MASS_LOCK_OFF_STABLE = 2

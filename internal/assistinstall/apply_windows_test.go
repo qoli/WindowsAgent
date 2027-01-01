@@ -29,7 +29,6 @@ try {
 }
 
 func TestCopyChangedFilePreservesLockedIdenticalCompanion(t *testing.T) {
-	// Reproduce a non-Windows-PowerShell parent without inheriting its modules.
 	t.Setenv("PSModulePath", t.TempDir())
 	start := strings.Index(installerScript, "function Copy-ChangedFile(")
 	end := strings.Index(installerScript, "function Wait-ExecutableExit(")

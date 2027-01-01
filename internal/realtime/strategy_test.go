@@ -47,8 +47,6 @@ func TestReceiptWindowAndEpoch(t *testing.T) {
 	}
 }
 
-// Reproduce a long cluster with changing readings, two paraphrases and one
-// outlying click. The next model decision still owns the outcome.
 func TestOnlyReceiptsForRepeatedClicks(t *testing.T) {
 	s, m := fixtureSession(t, "HANDOFF")
 	s.previous.Epoch = m.epoch

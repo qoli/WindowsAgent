@@ -164,11 +164,6 @@ def choose_command(target, position_source):
     elif distance <= NEAR_DISTANCE_PIXELS:
         hold_ms = NEAR_HOLD_MS
     if position_source == "DESTINATION" and hold_ms > DESTINATION_TRACKING_SAFE_MAX_HOLD_MS:
-        # The local reticle tracker searches only within 28 reference pixels
-        # of its current hint. Live Evidence measured a 300 ms Pitch pulse
-        # moving the destination reticle by 50-53 pixels, which deterministically
-        # discarded the fast track and fell back to multi-second OCR. A new
-        # track starts here and can grow its pulse only from observed motion.
         hold_ms = DESTINATION_TRACKING_SAFE_MAX_HOLD_MS
     if abs(offset_x) >= abs(offset_y) and offset_x != 0:
         if position_source == "DESTINATION" and distance <= NEAR_DISTANCE_PIXELS:

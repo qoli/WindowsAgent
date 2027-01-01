@@ -21,9 +21,6 @@ func (s *Navigator) arrival() Pt {
 	return Pt{}
 }
 
-// This changes the order of reachable frontiers only. Cap the advantage
-// over a straight corridor, leave a plateau for small changes of bearing,
-// and allow the measured route cost and previous choice to break ties.
 func sidePriority(heading, dir Pt) float64 {
 	if heading == (Pt{}) {
 		return 0
@@ -92,10 +89,6 @@ func (a *walkedArea) shared(g *field, i int) float64 {
 	return length
 }
 
-// With no observed returns a continuous sweep works well on open circuits.
-// A recent U-turn is evidence that passing a spur may cost a return trip.
-// Evaluate both arms over several samples so stopping to fight or making
-// small adjustments does not trigger that preference. Never cross a gap.
 func (s *Navigator) recentReversal() bool {
 	trace := s.trail
 	for k := len(trace) - 2; k >= max(1, len(trace)-90); k-- {

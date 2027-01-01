@@ -93,8 +93,6 @@ func (r liveTaskRecoverer) RestartScheduledTask(ctx context.Context, recovery Re
 		return err
 	}
 	if recovery.ScheduledTaskName == r.upstream {
-		// Reproduce a slow Task Scheduler return, scaled from the incident's
-		// 17-second restart and five-second startup budget.
 		select {
 		case <-ctx.Done():
 			return ctx.Err()

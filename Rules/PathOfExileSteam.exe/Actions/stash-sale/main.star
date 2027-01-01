@@ -971,8 +971,6 @@ def sell_direct(a, items, names=[], batches=[], baseline=None, covered=[], stamp
     # Request one fresh bag frame after the final gesture has settled.
     # The last stock observation is a precondition, never a receipt.
     released = task.elapsed_milliseconds()
-    # Transient feedback can still span the last row and a neighbouring
-    # empty cell after 450 ms. Delay only the one terminal batch sample.
     sale_park(s,750 if len(points)>1 else 180)
     sale_difference(s, expected, released, items[-1])
     for i,receipt in enumerate(receipts):

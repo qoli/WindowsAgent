@@ -148,8 +148,6 @@ def add_decoder(areas, folder):
             area = "G2_12"
         if area not in areas:
             continue
-        # An empty, solid purple square is the origin in the upstream legend.
-        # Do not substitute a marked POI, an ambiguous square or a guessed spawn.
         im = cv2.imread(str(path))
         height, width = im.shape[:2]
         mask = cv2.inRange(im, (24, 0, 20), (100, 22, 90))

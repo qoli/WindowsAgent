@@ -63,7 +63,6 @@ export async function withEngine(scripts, work) {
     for (const script of scripts) evaluate(script);
     evaluate(initialize);
     evaluate('const recovery = ((Error)=>('+recovery.toString()+'))(NativeError);');
-    // Some upstream item mutations also request a UI repaint.
     evaluate('if (typeof Calculator !== "undefined" && Calculator) Calculator.outputChanges=()=>{};');
     evaluate('if (typeof Notices !== "undefined") Notices.show=()=>{};');
     return work((request, probe) => evaluate(

@@ -114,8 +114,6 @@ def match(rows,x,y,horizontal,vertical):
     return True
 
 def possible_ink(p,width):
-    # Isolated 48px windows have 11 dark columns on either side.
-    # Enumerate every possible first lit column after such a margin.
     rows=["".join(["1" if min(v//65536,v//256%256,v%256)>160 else "0" for v in p[j*width:(j+1)*width]]) for j in range(4)]
     union="".join(["1" if rows[0][i]=="1" or rows[1][i]=="1" or rows[2][i]=="1" or rows[3][i]=="1" else "0" for i in range(width)])
     largest,start=0,0

@@ -183,8 +183,6 @@ class PPOCR:
         import cv2
         import numpy as np
 
-        # Avoid inflating a one-cell target to the size of a full desktop.
-        # Small POIs grow at most 2x. Keep native detail up to 1280px.
         width = max(768, min(region.width, 1280))
         factor = min(2.0, width / region.width, 1536 / region.height)
         w, h = (

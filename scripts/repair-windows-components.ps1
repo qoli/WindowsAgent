@@ -117,7 +117,6 @@ function Get-OwnedProcess($Item) {
 }
 
 function Assert-VisualTask($Item) {
-    # Only the exact, previously reviewed installation contract can be restored.
     $argsText = [string]$Item.task.arguments
     $match = [regex]::Match($argsText, '--rule-id "([^"\\/]+\.exe)" --model-base-url (https?://[^\s"?#@]+/v1) ')
     if (!$match.Success) { throw 'Missing approved Visual Log model endpoint or Rule' }

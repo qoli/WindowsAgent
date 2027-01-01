@@ -14,9 +14,6 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-// JSONL is authoritative. A single writer, serialized by Store.mu, also owns
-// the uncommitted tail of a rebuildable index. A crash loses at most one
-// batch of index updates; it cannot remove an acknowledged JSONL record.
 const (
 	indexFile    = "journal-v1.bolt"
 	indexBatch   = 256

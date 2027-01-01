@@ -461,7 +461,6 @@ func TestPoE2GemScroll(t *testing.T) {
 		{"return-shift", sparse, 160, 4, 53, "COMPLETE"},
 		{"return-drift", sparse, 160, 4, 53, "GEM_SCROLL"},
 		{"one", single(1), 160, 2, 25, "COMPLETE"}, {"seven", single(7), 160, 2, 31, "COMPLETE"}, {"full", single(12), 160, 2, 36, "COMPLETE"},
-		// Seven rows with 50 gems, then a four-row overlap with a 237 px thumb.
 		{"sparse-152", []int{1, 12, 10, 11, 10, 1, 5, 10, 5, 6, 7, 7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 6}, 287, 12, 152, "COMPLETE"},
 		{"sparse-multistep", sparse, 160, 4, 53, "COMPLETE"},
 		{"wrapped-level", wrapped, 288, 4, 61, "COMPLETE"},

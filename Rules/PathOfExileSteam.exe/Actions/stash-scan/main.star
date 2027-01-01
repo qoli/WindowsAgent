@@ -117,7 +117,6 @@ def landing_plan(layout, first):
                 if target in claimed or first["cells"][target-1]["state"] == "EMPTY":
                     fail("Landing conflicts with stash grid")
                 claimed[target] = True
-        # Native coordinates come exclusively from the measured grid.
         point = {k: slot[k] for k in ["row", "column", "x", "y"]}
         point.update({k: v for k, v in pred.items() if k != "index"})
         points.append(point)
@@ -449,8 +448,6 @@ def main(ctx):
             probes += 1
             progress("HOVER", i+1, copied)
             proposal = planned.get(i+1) if ml else None
-            # If a tentative rectangle was too large, the verified walk
-            # still probes every uncovered origin at its measured centre.
             landing = proposal if proposal else slot
             point = {"expectedProcessId": pid, "x": landing["x"], "y": landing["y"]}
             action.call(id="poe2/stash-move", inputs=point)

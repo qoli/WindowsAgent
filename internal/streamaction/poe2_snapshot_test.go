@@ -728,8 +728,8 @@ func TestPoE2SnapshotTransitionEvidence(t *testing.T) {
 	}
 }
 
-// Use the real panel, controller switch, open and navigation packages.
-// Replace only the observed page contents, and reject any copy request.
+// Simulate a missing entry tree, override stash layout and section, and supply
+// memory page reads. Reject legacy scans and copies while exercising navigation.
 type memorySnapshotUI struct {
 	*snapshotUI
 	reads   []int

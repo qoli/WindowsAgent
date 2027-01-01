@@ -65,7 +65,7 @@ def delivery(audit,bag,baseline):
         fail("MERCHANT_SELL_IDENTITY")
     return matches[0]
 
-# Compare the complete observed record. Coordinates change at transfer.
+# Compare item fields across transfers, excluding row, column and missing.
 def record(it):
     return {k:v for k,v in it.items() if k not in ["row","column","missing"]}
 

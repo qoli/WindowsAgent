@@ -531,9 +531,6 @@ def _reference_plan(item, table, full, step, impact):
             return []
         main.insert(0, ordinary[0])
     if not main:
-        # A plain single stat must either meet the existing high bar, or
-        # match a roll in the pinned pool after excluding base properties.
-        # A pair of measured defence totals is also independently useful.
         paired = sum(r.key in _DEFENCE for r in rolls.values()) >= 2
         for i in order:
             if ranks[i].score < 50:
@@ -550,8 +547,6 @@ def _reference_plan(item, table, full, step, impact):
                 main = [i]
                 break
     if not main and item.visible_reference and not sources and not required:
-        # Only after exhausting the existing comparisons. A measured total
-        # is a property, while each actual affix needs its own slot and range.
         for i in order:
             r, rank = rolls[i], ranks[i]
             if r.key in _DEFENCE and rank.score >= 50:

@@ -46,7 +46,6 @@ FLASK_STAT = re.compile(
         for t in FLASK_AFFIXES
     )
 )
-# Only publish observed, agreed metric lines understood by the app.
 STAT = re.compile(
     r"(?:(?:護甲值?|能量護盾|閃避值|精魂|暴擊率|暴擊機率|每秒攻擊次數):[0-9,.]+%?"
     r"|(?:物理|火焰|冰冷|閃電|混沌)傷害:[0-9,]+(?:到|至|-)[0-9,]+"

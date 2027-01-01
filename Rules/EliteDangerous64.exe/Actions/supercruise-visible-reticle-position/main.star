@@ -490,9 +490,6 @@ def evaluate_plane(name, scores, alpha_scores, threshold_evidence, directions, a
             coarse_candidates.append(candidate)
             if coarse_best == None or candidate["quality"] > coarse_best["quality"]:
                 coarse_best = candidate
-    # The four-pixel grid bounds global search cost. A fixed one-pixel local
-    # refinement removes the measured hint/grid phase flicker without changing
-    # capture, ROI, evidence plane, or frame.
     best = None
     for candidate_y in range(coarse_best["y"] - REFINEMENT_RADIUS, coarse_best["y"] + REFINEMENT_RADIUS + 1):
         for candidate_x in range(coarse_best["x"] - REFINEMENT_RADIUS, coarse_best["x"] + REFINEMENT_RADIUS + 1):

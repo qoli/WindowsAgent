@@ -250,12 +250,6 @@ def choose_pulse(target, no_movement_count, fine_distance_pixels, fine_hold_ms, 
 
 def choose_sustained_control(target):
     if target["presentation"] == "HOLLOW":
-        # The rear projection crosses the antipode, so its signed offset is not
-        # a trustworthy screen-space correction. Live gravity-well testing
-        # showed that yaw can orbit a near-centered HOLLOW marker indefinitely,
-        # while pitch immediately advances the same target toward the front
-        # hemisphere. Use one fixed great-circle pitch direction until a fresh
-        # Compass observation changes the topology to SOLID.
         return "PITCH_UP"
     if target["centerDistancePixels"] > SUSTAINED_DISTANCE_PIXELS:
         offset_x = target["offsetX"]
@@ -415,12 +409,6 @@ def main(ctx):
     fine_hold = FINE_HOLD_MS
     single_axis_fine = False
     if control_profile == "NORMAL_SPACE" and mode == "ALIGN" and target_motion == "STATIC":
-        # Live normal-space evidence first showed a deterministic 10-18 px
-        # brake sawtooth, then a second two-axis 17-25 px cycle after that
-        # brake was removed. Inside 32 px, converge one dominant axis at a
-        # time with an 80 ms pulse. This prevents the already-near component
-        # from being driven by the other component's correction and keeps the
-        # whole calibrated band out of the 300 ms medium-pulse path.
         fine_distance = NORMAL_SPACE_STATIC_FINE_DISTANCE_PIXELS
         fine_hold = NORMAL_SPACE_STATIC_FINE_HOLD_MS
         single_axis_fine = True
@@ -546,7 +534,6 @@ def main(ctx):
             target_motion_source,
             observation,
         )
-        # Events retain the observed offsets from the physical Compass center.
         control_target = target_at_aim(target, docking_aim_offset_x, docking_aim_offset_y)
         final_observation = observation
         observed_movement = None
@@ -676,16 +663,6 @@ def main(ctx):
             target["presentation"] == "HOLLOW"
         )
         if static_track_presentation_continuity:
-            # TRACK starts from a separately completed ALIGN. A static target
-            # cannot physically move from the front to the rear hemisphere
-            # after the bounded pulses used here. Live approach
-            # evidence showed isolated HOLLOW classifications at 22 px while
-            # the marker retained continuous screen geometry; treating that
-            # frame as a rear-antipode transition started a sustained reversal
-            # and caused the actual loss of alignment. Preserve the observed
-            # presentation in event output, but latch the established front
-            # topology for bounded screen-space correction throughout this
-            # invocation.
             control_target = {
                 "detected": target["detected"],
                 "presentation": "SOLID",
@@ -781,10 +758,6 @@ def main(ctx):
                     command_count += 1
                     stream.activity(message=brake_control + " sustained-release brake for " + str(SUPERCRUISE_SUSTAINED_RELEASE_BRAKE_MS) + " ms", level="info")
                     emit_update("VERIFYING_CENTER", sample, command_count, target, 0, control_mode="PULSE", command=brake_control, command_result=brake_result, command_hold_ms=SUPERCRUISE_SUSTAINED_RELEASE_BRAKE_MS, sample_started_ms=sample_started_ms, sample_duration_ms=sample_duration_ms, sample_interval_ms=sample_interval_ms, reason="SUPERCRUISE_SUSTAINED_RELEASE_BRAKE", observed_movement_pixels=observed_movement, control_progress_pixels=control_progress, no_movement_count=no_movement_count, distance_delta_pixels=distance_delta, away_trend_count=away_trend_count)
-                    # This command mutates attitude after the current Compass frame.
-                    # Never complete from the pre-brake SOLID sample: live evidence
-                    # showed a 300 ms brake could cross the antipode and leave the
-                    # next frame HOLLOW even though this frame was centered.
                     stable_confirmations = 0
                     emit_update("VERIFYING_CENTER", sample, command_count, target, 0, sample_started_ms=sample_started_ms, sample_duration_ms=sample_duration_ms, sample_interval_ms=sample_interval_ms, reason="WAITING_POST_BRAKE_OBSERVATION")
                     wait_for_sample_cadence(sample_started_ms, sample_cadence_ms)
@@ -810,12 +783,6 @@ def main(ctx):
             stable_confirmations = 0
 
         if alignment_purpose in ["VISIBLE_HANDOFF", "DOCKING_APPROACH"] and alignment_centered and commanded_target != None:
-            # The first centered Compass frame can still be the measured
-            # response to the preceding pulse. Live Evidence showed that a
-            # two-frame handoff completed while the visible focus frame kept
-            # substantial residual angular velocity. Treat this frame only as
-            # center contact, clear the command-response state, and require
-            # three subsequent no-input center observations before handoff.
             commanded_target = None
             commanded_control = None
             commanded_hold_ms = None
@@ -987,10 +954,6 @@ def main(ctx):
             wait_for_sample_cadence(sample_started_ms, sample_cadence_ms)
             continue
 
-        # The Compass package's generic four-pixel center zone is appropriate
-        # for normal-space tracking, but live Supercruise approach evidence
-        # shows it creates an avoidable correction cycle around 8-12 px. Use
-        # the calibrated Supercruise alignment Gate for both ALIGN and TRACK.
         tracking_centered = alignment_centered if supercruise_profile else target["centerZone"]["inside"]
         track_entered_hysteresis_after_progress = (
             mode == "TRACK" and
@@ -1002,10 +965,6 @@ def main(ctx):
             target["centerDistancePixels"] <= alignment_radius + alignment_hysteresis
         )
         if track_entered_hysteresis_after_progress:
-            # A fresh post-command frame proves both direction and useful
-            # movement. Once that pulse enters the calibrated hysteresis band,
-            # preserve the angular gain for one frame instead of immediately
-            # stacking a second pulse and crossing to HOLLOW.
             stable_confirmations = 1
             commanded_target = None
             commanded_control = None
@@ -1040,19 +999,9 @@ def main(ctx):
                     no_movement_count < 2 and
                     pulse != None
                 ):
-                    # Live Supercruise evidence showed that 40-160 ms pulses inside
-                    # 20 px were fully lost to heading drift and trapped the
-                    # target in successive 15-21 px and 9-13 px bands. A
-                    # bounded 300 ms diagnostic pulse moved the same target
-                    # from 13 px to 5 px. Keep that effective pulse until the
-                    # target actually crosses the four-pixel center Gate.
                     if supercruise_profile:
                         pulse = [pulse[0], SUPERCRUISE_HYPERSPACE_CHARGE_FINE_HOLD_MS]
                     elif target["centerDistancePixels"] <= alignment_radius + alignment_hysteresis:
-                        # Use the normal 80 ms fine pulse until the marker
-                        # reaches the verification band. The 40 ms pulse lost
-                        # too much travel to jitter outside this band on the
-                        # Qi Yomisii return and exhausted the command budget.
                         pulse = [pulse[0], SUPERCRUISE_STATIC_ALIGN_ULTRA_FINE_HOLD_MS]
                 if (
                     alignment_purpose == "HYPERSPACE_CHARGE" and
@@ -1075,13 +1024,6 @@ def main(ctx):
                     target["centerDistancePixels"] <= NAV_BEACON_VISIBLE_HANDOFF_FINE_DISTANCE_PIXELS and
                     pulse != None
                 ):
-                    # The moving Nav Beacon can remain in a 5-8px quantized
-                    # band while 40/80ms pulses are fully absorbed by target
-                    # drift. Keep the first correction bounded at 80ms, then
-                    # use the generic 240ms recovery strength only after two
-                    # measured no-progress samples. Fresh Compass observations
-                    # still gate every later command and the four-pixel handoff
-                    # remains unchanged.
                     pulse = [pulse[0], NAV_BEACON_VISIBLE_HANDOFF_RECOVERY_HOLD_MS if no_movement_count >= 2 else NAV_BEACON_VISIBLE_HANDOFF_FINE_HOLD_MS]
                     pulse_reason = "NAV_BEACON_VISIBLE_HANDOFF_MICRO_PULSE"
                 if (
@@ -1140,7 +1082,6 @@ def main(ctx):
             previous_offset = commanded_target[axis]
             current_offset = control_target[axis]
             if previous_offset * current_offset < 0:
-                # Fit the reversal to the remaining distance using the measured overshoot.
                 correction_ms = commanded_hold_ms * abs(current_offset) // abs(current_offset - previous_offset)
                 bounded_ms = max(SUPERCRUISE_STATIC_TRACK_FINE_HOLD_MS, min(SUPERCRUISE_STATIC_TRACK_MID_HOLD_MS, correction_ms))
                 pulse = [pulse[0], min(pulse[1], bounded_ms)]

@@ -553,8 +553,6 @@ func (a *app) tick(now time.Time) {
 	} else if count != len(a.state.summaries()) {
 		a.position()
 	} else if seconds := a.state.countdowns(now); seconds != a.lastRedraw {
-		// Countdowns have independent second boundaries, including while
-		// a new price is pending. Keep the 100ms focus check inexpensive.
 		a.lastRedraw = seconds
 		a.redraw()
 	}

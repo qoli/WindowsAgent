@@ -25,10 +25,9 @@ ALIGNMENT_WORSENING_PIXELS = 2.0
 PREALIGN_PROBE_LIMIT = 8
 PREALIGN_STATUS_SAMPLE_LIMIT = 40
 PREALIGN_OWNERSHIP_SAMPLE_LIMIT = 16
-# The charging Compass flashes. A 100 ms cadence phase-locked with the live
-# blink and produced an entire false-missing burst after one pulse. 137 ms
-# deliberately walks across that phase; sixteen samples also cover a delayed
-# post-toggle HUD presentation without extending a probe beyond ~2.2 seconds.
+# Sampling every 137 ms avoids the 100 ms cadence that matched the Compass blink.
+# Sixteen waits total 2192 ms. The probe deadline uses the smaller of the
+# charge limit and the remaining heat headroom.
 PREALIGN_COMPASS_SAMPLE_INTERVAL_MS = 137
 PREALIGN_HEAT_CANCEL_PERCENT = 70
 PREALIGN_MAX_CHARGE_MS = 3600
@@ -204,11 +203,6 @@ def choose_prealignment_hold(target, hollow_coarse_segment_consumed):
     # align-station-target topology rule and make a bounded coarse turn in one
     # fixed direction until the marker becomes SOLID.
     if target["presentation"] == "HOLLOW":
-        # Live gravity-well evidence showed that replaying a full three-second
-        # segment after the first useful topology-changing turn can carry the
-        # ship back across the planet.  A later HOLLOW sample is fresh evidence
-        # that more travel is needed, but not evidence that another complete
-        # coarse segment is safe.
         return HOLLOW_FOLLOWUP_PREALIGN_HOLD_MS if hollow_coarse_segment_consumed else HOLLOW_PREALIGN_HOLD_MS
     distance = target["centerDistancePixels"]
     if distance > 40:

@@ -20,8 +20,6 @@ def sign(s,kind,i):
     return r
 
 def dialogue(s,last=1):
-    # Disjoint anchor rows. Each candidate must prove all three captions
-    # together. On confirmation read the previously matched band last.
     first=sign(s,"DIALOGUE",1-last)
     second=sign(s,"DIALOGUE",last)
     if (first["reason"]=="AMBIGUOUS" or second["reason"]=="AMBIGUOUS" or

@@ -162,7 +162,6 @@ def main(ctx):
     core, ring = False, False
     if slot and not popup:
         center, inner, rim, outer = [radial(pixels[6], x-left, y-top, radius) for radius in [0,14,22,30]]
-        # Progress can change a previously locked icon at the same slot.
         core, ring = blue_profile(pixels[6], x-left, y-top)
         if icon == "shield":
             if center < 165 or center-inner < 75:

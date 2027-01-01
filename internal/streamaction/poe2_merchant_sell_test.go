@@ -137,7 +137,6 @@ func (f *merchantFlow) Call(ctx context.Context, id string, in snapshotObject) (
 		switch in["mode"] {
 		case "CONTEXT":
 			o["state"], o["panel"], o["inputMode"] = f.panel, f.panel, "KEYBOARD"
-			// Dialogue anchors are observed separately from the underlying HUD.
 			if f.panel == "DIALOGUE" {
 				o["state"], o["panel"] = "HUD", "HUD"
 			}

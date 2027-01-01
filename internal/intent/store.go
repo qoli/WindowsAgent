@@ -351,9 +351,6 @@ func publishMetadata(name string, windows bool, write func() error) error {
 	}
 	delays := []time.Duration{10 * time.Millisecond}
 	if filepath.Base(name) == "index.json" {
-		// The recorder owns the index outside the GUI thread. Native burst
-		// tests also found longer denials around 600 ms. Keep the total
-		// delay below the 750 ms observation budget and fail if still denied.
 		delays = append(delays, 40*time.Millisecond, 160*time.Millisecond, 440*time.Millisecond)
 	}
 	for i, delay := range delays {

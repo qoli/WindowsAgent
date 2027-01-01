@@ -437,11 +437,6 @@ def main(ctx):
         contacts = contacts_stable["observation"]
         state = contacts["activeTab"]["state"]
         if state == state_before_cycle:
-            # The compact tab header remains visible in the forward cockpit
-            # view. A notification can therefore look exactly like a selected
-            # tab even though the left panel has no input focus. NEXT_PANEL is
-            # ignored in that state, so recover by explicitly focusing the
-            # panel and continue from the newly observed tab.
             action.call(id="elite-dangerous/ui-control", inputs={"control": "FOCUS_LEFT_PANEL"})
             if not opened_panel:
                 opened_panel = True

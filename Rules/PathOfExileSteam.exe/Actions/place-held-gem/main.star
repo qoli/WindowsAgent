@@ -71,8 +71,6 @@ def main(ctx):
     move(target)
     held = preview(state)
     event(state, "HELD", held)
-    # A carried 64px icon at (2170,1170) covers the lower inventory rail.
-    # Use the stash footer only for this no-click vacancy observation.
     action.call(id="poe2/stash-move", inputs={"expectedProcessId": pid, "x": 440, "y": 1136})
     task.sleep(milliseconds=180)
     expected = list(bag(state))

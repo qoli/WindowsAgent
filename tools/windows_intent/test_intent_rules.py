@@ -132,7 +132,6 @@ class ProfileOperationTests(unittest.TestCase):
         self.root = Path(tmp.name)
         pc.init_rule(self.exe, self.root, new_workspace=True)
         self.path = r"C:\Private Folder\Second.exe"
-        # Previously bound profiles must survive operations on another EXE.
         self.primary = dict(
             version=1,
             enabled=True,

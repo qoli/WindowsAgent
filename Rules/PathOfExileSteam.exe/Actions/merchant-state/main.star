@@ -429,8 +429,6 @@ def matching_icons(target,modal,dx,dy,h,w=2):
     # Three-row items can have two socket rims covering the middle.
     # Always measure both outer bands for this geometry, never retry a score.
     rows=range(-80,81,8) if tall else range(-56,56,8)
-    # One cell has a 70px slot and 64px preview. Sample a denser
-    # inset square so unrelated neighbours never enter the comparison.
     cols=range(-48,48,8)
     if h==1:
         rows=range(-24,25,4)
@@ -631,8 +629,6 @@ def exact_number(r,p,button):
     digits=""
     labels={entry[0]:str(i) for i,entry in enumerate(DIGIT_PROFILES)}
     for i in range(int(length[-1])):
-        # Rebase each complete 13px advance to the single-digit classifier.
-        # number_length already checked intervening ink and terminal caret.
         glyph=[p[k+13*i] if 5<=k%60 and k%60<18 else 0 for k in range(1920)]
         key=field(glyph,button)
         if key not in labels:

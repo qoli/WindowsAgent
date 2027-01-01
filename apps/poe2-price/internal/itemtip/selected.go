@@ -13,9 +13,6 @@ var (
 	ErrNoTip       = errors.New("selected gamepad item has no bound tooltip")
 )
 
-// The selection highlight is a separate child of the gamepad grid. A
-// previously hovered slot keeps its own tooltip, including its visible bit.
-// Only a box paired with the independent highlight can be the current item.
 type slotNode struct {
 	p      uint64
 	rect   box

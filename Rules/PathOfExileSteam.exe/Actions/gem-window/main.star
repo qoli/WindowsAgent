@@ -131,8 +131,6 @@ def gem_overlap(upper, lower):
 def gem_scroll(p, down):
     pid = p["processId"]
     footer = {"expectedProcessId": pid, "x": 440, "y": 1136}
-    # At the measured pitch this leaves over three full row pitches in
-    # common. Only gem_overlap can establish the actual movement.
     notches = -8 if down else 8
 
     action.on_failure(id="poe2/stash-move", inputs=footer)

@@ -158,8 +158,8 @@ func (s *Store) loadSegment() error {
 		if cp.Last < s.first || cp.Size <= 0 || cp.Size > info.Size() {
 			return errors.New("invalid or truncated journal checkpoint")
 		}
-		// If an already indexed file changed, verify its indexed prefix.
-		// Appends after a crash leave only a short unindexed suffix.
+		// A timestamp change at the same size requires checking every indexed record.
+		// For growth, verify the last indexed record before reading the new tail.
 		if cp.Size == info.Size() && cp.Modified != info.ModTime().UnixNano() {
 			for seq := s.first; seq <= cp.Last; seq++ {
 				p, err := s.index.point(seq)

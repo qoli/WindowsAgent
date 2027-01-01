@@ -542,8 +542,6 @@ EXPORT int32_t elite_reticle_track(const uint32_t *pixels, const int32_t *geomet
             label_supported++;
             int connected = has_label_leader(&planes, best, predict_x + label[2] + match.dx,
                                              predict_y + label[3] + match.dy);
-            // An occulted underline needs stronger agreement between the
-            // measured scene translation, the rim and the label position.
             if (!connected && (flow.support == 0 || square(dx) + square(dy) > square(occluded_leader_residual) ||
                                abs(label_dx) > 6 || abs(label_dy) > 3))
                 continue;

@@ -164,7 +164,6 @@ def trial_count(pixels, x):
                 distance += abs(mark[j]-int(shape[j]))
             scores.append((distance, digit))
         best, second = sorted(scores)[:2]
-        # Bound antialiasing error relative to the observed stroke area.
         mass = 0
         for v in mark:
             mass += v

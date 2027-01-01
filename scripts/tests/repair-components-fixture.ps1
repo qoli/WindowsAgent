@@ -84,8 +84,6 @@ foreach ($item in $plan) {
     if ((Get-Digest $item.path) -ne $item.record.payload_sha256 -or $state[$item.id].State -ne 'Running') { throw 'Publish failed' }
 }
 if (!$visual.created -or !$web.replaced -or $state['visual-log'].Principal.RunLevel -ne 'Limited') { throw 'Wrong registration' }
-# Simulate a failed readiness check. The pre-existing task must run its
-# original bytes; the new task and previously absent executable must be gone.
 Restore-Components
 if (!$receipt.rollback_verified -or (Test-Path $visual.path) -or $state.ContainsKey('visual-log') -or
     (Get-Digest $web.path) -ne $web.record.previous_sha256 -or $state['event-web'].State -ne 'Running') {

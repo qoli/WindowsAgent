@@ -33,8 +33,6 @@ type Controller struct {
 
 const DirectSchemaVersion = 1
 
-// ExpectedForeground pins one direct keyboard operation to the foreground process that
-// the caller deliberately observed before requesting input.
 type ExpectedForeground = foreground.Identity
 
 // DirectPressRequest exposes the game-neutral key runtime without requiring a

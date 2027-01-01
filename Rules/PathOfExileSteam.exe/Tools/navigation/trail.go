@@ -121,7 +121,6 @@ func (s *Navigator) returnTrail(g *field, viewpoint Pt, viewTime int) ([]Pt, Pt,
 			if aim.Norm() >= 14 {
 				break
 			}
-			// Accept only a measured segment connected to the current point.
 			if v.Norm() > 67 || j != len(path)-1 || !s.trail[end].linked || s.trail[end-1].p.Sub(s.p).Sub(v).Norm() > 1 {
 				break
 			}

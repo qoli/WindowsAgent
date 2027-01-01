@@ -225,11 +225,6 @@ func New(logger *slog.Logger) (*Capturer, error) {
 	if logger == nil {
 		return nil, errors.New("logger is required")
 	}
-	// WGC and the D3D11 immediate context are process-global native pressure
-	// points even though each request owns its COM objects. Keep only one
-	// capture/readback operation in native code at a time. Live evidence showed
-	// that overlapping Compass and OCR region captures could terminate the
-	// whole Agent inside ID3D11DeviceContext::Map with 0xc0000005.
 	return &Capturer{logger: logger, captureGate: make(chan struct{}, 1)}, nil
 }
 

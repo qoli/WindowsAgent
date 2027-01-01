@@ -131,8 +131,6 @@ def robust_circle_fit(
 
     _, _, _, _, inliers = best
     center_x, center_y, radius = algebraic_circle_fit(points[inliers])
-    # Re-select and refine once so the final result is measured against the
-    # refined full-resolution circle rather than the three-point proposal.
     residuals = np.abs(
         np.hypot(points[:, 0] - center_x, points[:, 1] - center_y) - radius
     )
