@@ -28,7 +28,7 @@ func TestDragDetail(t *testing.T) {
 		t.Fatal(m.prompts[0])
 	}
 	call, err := s.Send(ctx, tr.ID, m.sample(tr.Frame.Sequence), successful, recorded)
-	if err != nil || call.Point != tr.Point || call.To != tr.To || call.DurationMS != 1000 {
+	if err != nil || call.Point != tr.Point || call.To != tr.To || !call.SpringDrag || call.DurationMS != 354 {
 		t.Fatal(call, err)
 	}
 	if _, err = s.Receive(); err != nil {
@@ -45,7 +45,7 @@ func TestDragPlaybackDuration(t *testing.T) {
 		name             string
 		configured, want uint32
 	}{
-		{"default", 0, 1000},
+		{"default", 0, 332},
 		{"custom", 1375, 1375},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -78,7 +78,7 @@ func TestDragPlaybackDuration(t *testing.T) {
 					receipts = append(receipts, r.Call)
 				}
 			}
-			if len(receipts) != 2 || receipts[0].Op != Drag || receipts[0].DurationMS != tc.want ||
+			if len(receipts) != 2 || receipts[0].SpringDrag != (tc.configured == 0) || receipts[0].Op != Drag || receipts[0].DurationMS != tc.want ||
 				receipts[1].Op != Move || receipts[1].DurationMS != 0 {
 				t.Fatal(receipts)
 			}

@@ -18,6 +18,7 @@ const (
 )
 
 type PointerGesture struct {
+	SpringDrag      bool
 	DragTrace       *DragTrace
 	Chord           *ClickChord
 	Operation       string
@@ -251,6 +252,9 @@ func heldGesture(ctx context.Context, dev pointerDevice, g PointerGesture, check
 		}
 		x := g.X + (g.ToX-g.X)*i/steps
 		y := g.Y + (g.ToY-g.Y)*i/steps
+		if g.SpringDrag {
+			x, y = springDragPoint(g, i, steps)
+		}
 		if err = dev.move(x, y); err != nil {
 			return err
 		}

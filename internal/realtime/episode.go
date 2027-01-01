@@ -259,7 +259,7 @@ func (e *episode) verify(ctx context.Context, t Turn) error {
 func (e *episode) run(ctx context.Context) error {
 	e.session.journal = e.log
 	e.session.scope = e.config.Scope
-	e.session.dragDurationMS = e.config.EffectiveDragDurationMS()
+	e.session.dragDurationMS = e.config.DragDurationMS
 	e.result.ByStage = make(map[Stage]BudgetCounts)
 	for e.config.Limits.Decisions == 0 || e.result.Decisions < e.config.Limits.Decisions {
 		if err := e.check(ctx); err != nil {

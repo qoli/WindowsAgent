@@ -190,7 +190,7 @@ func NewSessionWithScope(task Task, stream Stream, scope Scope) (*Session, error
 	if _, err := rand.Read(id[:]); err != nil {
 		return nil, err
 	}
-	return &Session{task: task, stream: stream, scope: fixedScope(scope), dragDurationMS: defaultDragDurationMS,
+	return &Session{task: task, stream: stream, scope: fixedScope(scope),
 		nonce: hex.EncodeToString(id[:]), invocations: make(map[string]bool)}, nil
 }
 

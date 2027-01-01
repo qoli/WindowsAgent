@@ -116,6 +116,7 @@ func TestDirectGestureChecksForegroundAndReturnsReadback(t *testing.T) {
 	request.Operation, request.HoldMS = windowsinput.PointerDragOperation, 0
 	x, y := 0, 1050
 	request.ToX, request.ToY, request.DurationMS = &x, &y, 120
+	request.SpringDrag = true
 	request.DragTrace = &windowsinput.DragTrace{}
 	for _, scenario := range []string{"ok", "changed", "release-error"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -137,7 +138,7 @@ func TestDirectGestureChecksForegroundAndReturnsReadback(t *testing.T) {
 				t.Fatal("drag diagnostics detached from driver")
 			}
 			if scenario == "ok" {
-				if err != nil || result.Button != "LEFT" || result.Observed == nil || result.Observed.X != 99 || d.gesture.ToY != y || d.gesture.Duration.Milliseconds() != 120 || d.gestureCalls != 1 {
+				if err != nil || !result.SpringDrag || !d.gesture.SpringDrag || result.Button != "LEFT" || result.Observed == nil || result.Observed.X != 99 || d.gesture.ToY != y || d.gesture.Duration.Milliseconds() != 120 || d.gestureCalls != 1 {
 					t.Fatalf("gesture=%+v result=%+v err=%v", d.gesture, result, err)
 				}
 				return

@@ -63,7 +63,7 @@ func TestUnmatchedLiteralInputSkipsRuleInventory(t *testing.T) {
 }
 
 func TestWindowsDispatchContract(t *testing.T) {
-	for _, mode := range []string{"CLICK", "RIGHT", "MOVE", "MOVE-button", "MOVE-backend", "MOVE-missing", "MOVE-held", "DRAG", "DRAG-origin", "DRAG-duration", "DRAG-down", "DRAG-missing", "missing-field", "point", "identity", "pressed", "bad-accept", "foreign-id", "wrong-command", "watch-changed", "bad-state", "failure", "cursor", "missing-readback", "malformed", "redirect", "cancel"} {
+	for _, mode := range []string{"CLICK", "RIGHT", "MOVE", "MOVE-button", "MOVE-backend", "MOVE-missing", "MOVE-held", "DRAG", "DRAG-profile", "DRAG-origin", "DRAG-duration", "DRAG-down", "DRAG-missing", "missing-field", "point", "identity", "pressed", "bad-accept", "foreign-id", "wrong-command", "watch-changed", "bad-state", "failure", "cursor", "missing-readback", "malformed", "redirect", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			p := fixtureSample(5, 1, make(chan struct{}))
 			c := Call{Protocol: ToolProtocol, ID: "one", Op: Right, Point: Point{0, 220}, Guard: reference(p.Header)}
@@ -77,6 +77,7 @@ func TestWindowsDispatchContract(t *testing.T) {
 			}
 			if strings.HasPrefix(mode, "DRAG") {
 				c.Op = Drag
+				c.SpringDrag = mode == "DRAG" || mode == "DRAG-profile"
 				c.To = Point{650, 0}
 				c.DurationMS = 1375 // A non-default duration must survive transport.
 				end, hold = c.To, 0
@@ -97,7 +98,7 @@ func TestWindowsDispatchContract(t *testing.T) {
 					if c.Op == Move && q.Operation != "move" {
 						t.Error("expected move")
 					}
-					if c.Op == Drag && (q.Operation != "drag" || q.DurationMS != c.DurationMS || q.ToX == nil || *q.ToX != end.X || q.ToY == nil || *q.ToY != end.Y) {
+					if c.Op == Drag && (q.Operation != "drag" || q.SpringDrag != c.SpringDrag || q.DurationMS != c.DurationMS || q.ToX == nil || *q.ToX != end.X || q.ToY == nil || *q.ToY != end.Y) {
 						t.Error("bad drag")
 					}
 					if mode == "redirect" {
@@ -122,6 +123,7 @@ func TestWindowsDispatchContract(t *testing.T) {
 					}
 					if c.Op == Drag {
 						v.Diagnostics = json.RawMessage(`{"drag":{"steps":[{"event":"leftUp","ok":true}]}}`)
+						out.SpringDrag = c.SpringDrag && mode != "DRAG-profile"
 						out.Operation, out.Button, out.DurationMS, out.HoldMS = "drag", "LEFT", c.DurationMS, 0
 						out.ScreenX, out.ScreenY = end.X, end.Y
 						out.Observed.X, out.Observed.Y = end.X, end.Y

@@ -7,6 +7,7 @@ import (
 	"regexp"
 
 	"github.com/qoli/WindowsAgent/internal/evidencereader"
+	"github.com/qoli/WindowsAgent/internal/windowsinput"
 )
 
 const ToolProtocol = "windowsagent-realtime-tool-v1"
@@ -20,6 +21,7 @@ var (
 // This is a local, typed protocol with one trusted host. It is not a
 // network endpoint. The host receives a literal operation, never a plan.
 type Call struct {
+	SpringDrag bool      `json:"springDrag,omitempty"`
 	Protocol   string    `json:"protocol"`
 	ID         string    `json:"callId"`
 	Frame      FrameRef  `json:"frame"`
@@ -92,6 +94,10 @@ func (s *Session) call(id string, g *evidencereader.Sample) (Call, error) {
 	c := Call{Protocol: ToolProtocol, ID: t.ID, Frame: t.Frame, Guard: reference(g.Header), Op: t.Op, Point: t.Point, To: t.To, ModifiedInput: t.ModifiedInput, KeyInput: t.KeyInput}
 	if t.Op == Drag {
 		c.DurationMS = s.dragDurationMS
+		if c.DurationMS == 0 {
+			c.SpringDrag = true
+			c.DurationMS = windowsinput.SpringDragMS(c.To.X-c.Point.X, c.To.Y-c.Point.Y, p.Width, p.Height)
+		}
 	}
 	return c, nil
 }

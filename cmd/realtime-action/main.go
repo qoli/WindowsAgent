@@ -178,7 +178,11 @@ func run() (retErr error) {
 		}
 		checked["taskName"], checked["journalTask"] = name, task
 		if slices.Contains(c.Scope.Operations, realtime.Drag) {
-			checked["dragDurationMs"] = c.EffectiveDragDurationMS()
+			if c.DragDurationMS == 0 {
+				checked["springDrag"] = true
+			} else {
+				checked["dragDurationMs"] = c.DragDurationMS
+			}
 		}
 		if tools := realtime.ToolIdentities(p); tools != nil {
 			checked["tools"] = tools

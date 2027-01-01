@@ -56,6 +56,9 @@ func checkClickShape(data []byte, request pointeraction.DirectClickRequest) erro
 		return err
 	}
 	for key := range fields {
+		if strings.EqualFold(key, "springDrag") && (key != "springDrag" || fields[key] == nil || request.Operation != "drag") {
+			return errors.New("springDrag requires a boolean on a drag")
+		}
 		if strings.EqualFold(key, "operation") && key != "operation" || strings.EqualFold(key, "chord") && (key != "chord" || request.Chord == nil) {
 			return errors.New("ambiguous pointer operation or chord")
 		}

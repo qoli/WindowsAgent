@@ -16,6 +16,7 @@ const OperationClickScreen = "click"
 // DirectClickRequest is the direct pointer v1 request (including gestures). Coordinates
 // are native primary-monitor pixels, never Rule reference coordinates.
 type DirectClickRequest struct {
+	SpringDrag         bool                     `json:"springDrag,omitempty"`
 	DragTrace          *windowsinput.DragTrace  `json:"-"` // Host-owned, never supplied over HTTP.
 	SchemaVersion      uint32                   `json:"schemaVersion"`
 	ExpectedForeground foreground.Identity      `json:"expectedForeground"`
@@ -65,8 +66,8 @@ func (request DirectClickRequest) Validate() error {
 			!windowsinput.ValidDragDuration(time.Duration(request.DurationMS)*time.Millisecond) {
 			return errors.New("drag requires a nonnegative toX and toY destination and durationMs between 32 and 2000")
 		}
-	} else if request.ToX != nil || request.ToY != nil || request.DurationMS != 0 {
-		return errors.New("toX, toY and durationMs apply only to drag")
+	} else if request.SpringDrag || request.ToX != nil || request.ToY != nil || request.DurationMS != 0 {
+		return errors.New("toX, toY, springDrag and durationMs apply only to drag")
 	}
 	if request.Operation == windowsinput.PointerScrollOperation {
 		if request.Notches == 0 || request.Notches < -12 || request.Notches > 12 {
@@ -79,6 +80,7 @@ func (request DirectClickRequest) Validate() error {
 }
 
 type DirectClickResult struct {
+	SpringDrag      bool                           `json:"springDrag,omitempty"`
 	SchemaVersion   uint32                         `json:"schemaVersion"`
 	Operation       string                         `json:"operation"`
 	Foreground      foreground.Identity            `json:"foreground"`
@@ -146,6 +148,7 @@ func (c *Controller) ClickDirect(ctx context.Context, request DirectClickRequest
 		}
 		switch request.Operation {
 		case windowsinput.PointerDragOperation:
+			gesture.SpringDrag = request.SpringDrag
 			gesture.DragTrace = request.DragTrace
 			gesture.ToX, gesture.ToY = *request.ToX, *request.ToY
 			gesture.Duration = time.Duration(request.DurationMS) * time.Millisecond
@@ -180,7 +183,7 @@ func (c *Controller) ClickDirect(ctx context.Context, request DirectClickRequest
 	}
 	return DirectClickResult{SchemaVersion: DirectSchemaVersion, Operation: request.Operation, Foreground: foreground.IdentityOf(current),
 		Button: button, CoordinateSpace: "native-primary-screen", Backend: evidence.Backend, ScreenX: evidence.ScreenX, ScreenY: evidence.ScreenY,
-		ScreenWidth: evidence.ScreenWidth, ScreenHeight: evidence.ScreenHeight, HoldMS: int64(request.HoldMS), DurationMS: request.DurationMS, Notches: request.Notches, Observed: evidence.Observed, Modified: evidence.Modified}, nil
+		ScreenWidth: evidence.ScreenWidth, ScreenHeight: evidence.ScreenHeight, HoldMS: int64(request.HoldMS), DurationMS: request.DurationMS, SpringDrag: request.SpringDrag, Notches: request.Notches, Observed: evidence.Observed, Modified: evidence.Modified}, nil
 }
 
 // The caller holds the pointer lock. This order matches the internal Rule

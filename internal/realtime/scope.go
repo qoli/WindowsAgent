@@ -63,22 +63,11 @@ type Config struct {
 	DragDurationMS uint32 `json:"dragDurationMs,omitempty"`
 }
 
-const defaultDragDurationMS = 1000
-
-// EffectiveDragDurationMS sets the travel time for the entire gesture.
-// It never grants permission to use DRAG.
-func (c Config) EffectiveDragDurationMS() uint32 {
-	if c.DragDurationMS == 0 {
-		return defaultDragDurationMS
-	}
-	return c.DragDurationMS
-}
-
 func (c Config) Validate() error {
 	if err := c.Task.validate(); err != nil {
 		return err
 	}
-	if !windowsinput.ValidDragDuration(time.Duration(c.EffectiveDragDurationMS()) * time.Millisecond) {
+	if c.DragDurationMS != 0 && !windowsinput.ValidDragDuration(time.Duration(c.DragDurationMS)*time.Millisecond) {
 		return errors.New("dragDurationMs must be between 32 and 2000")
 	}
 	s, l := c.Scope, c.Limits

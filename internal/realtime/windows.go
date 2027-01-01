@@ -300,7 +300,7 @@ func decodePointer(b []byte, h evidencepull.Header, req pointeraction.DirectClic
 	var out pointeraction.DirectClickResult
 	if !present(b, "screenX", "screenY") || json.Unmarshal(b, &out) != nil || out.SchemaVersion != 1 || out.Foreground != req.ExpectedForeground || out.Operation != req.Operation ||
 		out.CoordinateSpace != "native-primary-screen" || out.ScreenWidth != h.Width || out.ScreenHeight != h.Height ||
-		out.ScreenX < 0 || out.ScreenX >= h.Width || out.ScreenY < 0 || out.ScreenY >= h.Height || out.HoldMS != int64(req.HoldMS) || out.DurationMS != req.DurationMS {
+		out.ScreenX < 0 || out.ScreenX >= h.Width || out.ScreenY < 0 || out.ScreenY >= h.Height || out.HoldMS != int64(req.HoldMS) || out.DurationMS != req.DurationMS || out.SpringDrag != req.SpringDrag {
 		return out, ErrReceipt
 	}
 	state := req.Operation == windowsinput.PointerStateOperation
@@ -374,7 +374,7 @@ func (w *Windows) Preflight(ctx context.Context, h evidencepull.Header, op Opera
 
 func (w *Windows) Dispatch(ctx context.Context, h evidencepull.Header, c Call, accepted func(Submission) error) (Receipt, error) {
 	if c.Protocol != ToolProtocol || c.ID == "" || !c.Op.input() || h.Source == nil || c.Guard != reference(h) || accepted == nil ||
-		c.Op != Drag && (c.To != (Point{}) || c.DurationMS != 0) || c.Op.button() == "" && c.ModifierKeys != "" {
+		c.Op != Drag && (c.SpringDrag || c.To != (Point{}) || c.DurationMS != 0) || c.Op.button() == "" && c.ModifierKeys != "" {
 		return Receipt{}, ErrReceipt
 	}
 	var sub Submission
@@ -415,6 +415,7 @@ func (w *Windows) Dispatch(ctx context.Context, h evidencepull.Header, c Call, a
 			req.HoldMS = 0
 			req.ToX, req.ToY = &c.To.X, &c.To.Y
 			req.DurationMS = c.DurationMS
+			req.SpringDrag = c.SpringDrag
 		default:
 			return Receipt{}, ErrReceipt
 		}

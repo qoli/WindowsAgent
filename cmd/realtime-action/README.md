@@ -491,11 +491,16 @@ are independent examples for that scope.
   No automatic pointer movement follows a drag.
 - `DRAG <source> | <destination>` names both targets in one decision.
   An explicit scope must grant `DRAG` and cover both points. The host holds
-  the left button and moves progressively over **1000 ms** by default.
-  Set `"dragDurationMs": 1500` next to `task` in the episode JSON to change
-  the travel time for every drag. Use an integer from 32 to 2000 ms.
-  With drag enabled, `--check` reports the effective duration. Each call and
-  receipt carries `durationMs`. A drag consumes one action, including when
+  the left button along a straight path. By default a critically damped
+  spring accelerates and slows the cursor without overshoot. Travel takes
+  about 206–516 ms depending on distance relative to the display diagonal.
+  At 1920×1080, 80 px takes 246 ms and 600 px takes 333 ms.
+  This requires a Windows runtime supporting `springDrag`. Older agents
+  reject the request. Set `"dragDurationMs": 1500` next to `task` to
+  explicitly select constant-speed travel for every drag (32–2000 ms).
+  With drag enabled, `--check` reports `springDrag: true` or the explicit
+  duration. Each call and receipt carries the resolved `durationMs`.
+  A drag consumes one action, including when
   the endpoints coincide. Windows verifies button release and final cursor
   position. Verify the actual drop on a new frame.
 - `CLICK` (LEFT) and `RIGHT` (RIGHT) accept optional ordered modifier keys

@@ -1140,6 +1140,10 @@ gestures except for read-only `state`. A drag rechecks foreground while moving
 and attempts release even on cancellation or failure. A fresh capture is
 needed to verify any application effect.
 
+Direct drag requests accept optional `springDrag: true` for critically damped
+travel over the supplied `durationMs`. The result echoes the flag. Omission
+keeps constant-speed playback.
+
 Direct drag terminal statuses also carry optional `diagnostics.drag` in
 the journal and HTTP response. This evidence survives failure and cancellation
 independently of successful output. The bounded trace records Windows calls

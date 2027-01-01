@@ -38,6 +38,9 @@ func TestPointerGestureRequestShapes(t *testing.T) {
 	}{
 		{`"state"`, true}, {`"state","x":0`, false}, {`"move","x":0,"y":0`, true}, {`"move","x":-1,"y":1`, false},
 		{`"drag","x":20,"y":5,"toX":0,"toY":7,"durationMs":50`, true},
+		{`"drag","x":20,"y":5,"toX":0,"toY":7,"durationMs":50,"springDrag":true`, true},
+		{`"drag","x":20,"y":5,"toX":0,"toY":7,"durationMs":50,"springDrag":null`, false},
+		{`"move","x":20,"y":5,"springDrag":true`, false},
 		{`"drag","x":20,"y":5,"toX":0,"durationMs":50`, false},
 		{`"drag","x":20,"y":5,"toX":20,"toY":5,"durationMs":50`, true},
 		{`"drag","x":20,"y":5,"toX":0,"toY":7,"durationMs":50,"dragTrace":{}`, false},
