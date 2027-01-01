@@ -33,8 +33,7 @@ sample the latest verified frame. A frame
 is immutable for one request. Replace obsolete in-flight work by cancelling
 and draining it, then ask again on current evidence. Never splice pixels
 into running generation. Discard dependent proposals when their evidence
-changes. Preserve receipts, the objective and the guide. Neither advancing
-sequence numbers nor unrelated animation alone should starve inference.
+changes. Preserve receipts, the objective and the guide. Advancing sequence numbers alone do not cancel inference.
 
 Qwen4 may act, wait, finish or hand off. No fixed
 READ or application-specific planner intervenes. Tell it what was actually
@@ -47,7 +46,7 @@ Test the production episode path with these independent oracles:
 | Stimulus | Required evidence |
 |---|---|
 | Replace A by B during prefill in the same foreground | Cancel A before natural completion, drain, answer B, zero writes from A |
-| Same pixels at a higher sequence, or unrelated motion | Make progress and use the newest published image for the next request |
+| Same pixels at a higher sequence or sub-threshold motion | Make progress and use the newest published image for the next request |
 | Change pixels after a decision without changing foreground or display | Preserve the command and observe the effect on the next frame |
 | Loading completes while handing off | Honor HANDOFF and let Astra check the fresh screen |
 | Return a disabled command | Discard the answer without extra tool inference or input, then decide on the latest full frame |
@@ -166,9 +165,9 @@ A foreground change invalidates pending input even if the original window
 returns. The next turn retains the task and receipt history.
 
 The [pixel comparison](../../internal/realtime/drift.go) is a heuristic.
-A pointer-only region and queried areas focus cancellation on relevant
-pixels. Unscoped calls use scene and tile drift, with a declared motion
-region for unrelated animation. After inference, dispatch and handoff check the fresh binding without using pixel drift to override the decision.
+Live inference monitors the full frame for scene and tile changes,
+independent of input grants and diagnostic motion regions.
+After inference, dispatch and handoff check the fresh binding without using pixel drift to override the decision.
 A stable region cannot establish identity or keyboard focus.
 
 The [Windows adapter](../../internal/realtime/windows.go) binds direct

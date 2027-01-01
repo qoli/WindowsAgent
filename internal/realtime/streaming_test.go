@@ -82,7 +82,7 @@ func TestLocalizationUsesLatestEvenIfPixelsMatch(t *testing.T) {
 	}
 }
 
-func TestScopedAnimationAndChangedCrop(t *testing.T) {
+func TestInputRegionCannotMaskEvidence(t *testing.T) {
 	e, f, _ := episodeFixture(t)
 	p, _ := f.Begin(context.Background(), 0)
 	q, _ := f.Latest(context.Background(), p.Sequence)
@@ -91,11 +91,51 @@ func TestScopedAnimationAndChangedCrop(t *testing.T) {
 	q.SHA256 = fmt.Sprintf("%x", sha256.Sum256(q.Pixels))
 	e.session.scope.Region = &Rect{0, 0, 500, 300}
 	turn := Turn{Sample: p}
-	if err := e.session.basis(&turn, nil).check(q); err != nil {
-		t.Fatal("unrelated animation", err)
+	e.session.scope.Motion = &Rect{0, 450, 1000, 500}
+	if err := e.session.basis(&turn, nil).check(q); err != ErrSuperseded {
+		t.Fatal("scope masked the new full frame", err)
 	}
 	r := image.Rect(0, 470, 1000, 500)
 	if e.session.basis(&turn, &r).check(q) != ErrSuperseded {
 		t.Fatal("missed changed view")
+	}
+}
+
+type replaceBeforeAsk struct {
+	*fakeLive
+	replacement *evidencereader.Sample
+}
+
+func (f *replaceBeforeAsk) Snapshot() (*evidencereader.Sample, <-chan struct{}, error) {
+	return f.replacement, nil, nil
+}
+func (f *replaceBeforeAsk) Begin(ctx context.Context, after uint64) (*evidencereader.Sample, error) {
+	if after > 0 {
+		f.current = f.replacement
+		f.seq = f.current.Sequence
+		return f.current, nil
+	}
+	p, err := f.fakeLive.Begin(ctx, 0)
+	f.replacement = f.frame(fixtureSample(8, 1, f.invalid))
+	return p, err
+}
+func TestLatestFrameBeforeFirstDecision(t *testing.T) {
+	e, m, _ := liveEpisodeFixture(t, "DONE")
+	f := &replaceBeforeAsk{fakeLive: m}
+	e.session.stream = f
+	tr, err := e.session.Next(context.Background(), allowBoundary)
+	if err != nil || tr.Frame.Sequence != 8 || len(tr.Branches) != 1 || tr.Branches[0].Frame.Sequence != 8 || len(f.prompts) != 1 {
+		t.Fatal(err, tr.Frame)
+	}
+}
+func TestLiveInterruptionIgnoresInputAndDiagnosticRegions(t *testing.T) {
+	e, m, h := liveEpisodeFixture(t, "DONE")
+	e.config.Scope.Motion = &Rect{0, 0, 1000, 500}
+	e.config.Scope.Region = &Rect{0, 0, 1, 1}
+	f := &changingScreen{fakeLive: m, change: true, update: make(chan struct{})}
+	e.session.stream = f
+	e.stream = f
+	if err := e.run(context.Background()); err != nil || !f.interrupted || h.calls != 0 || m.current.Sequence != 2 || e.result.End != "model_done" || e.result.Discarded != 1 {
+		t.Fatal(err, f.interrupted, e.result)
 	}
 }

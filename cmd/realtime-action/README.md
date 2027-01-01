@@ -222,9 +222,8 @@ are independent examples for that scope.
   Direct inputs use the foreground identity and need no Rule catalog.
   A held mouse button blocks that proposal and returns control to the model.
   Pixel changes alone cannot veto a completed decision. A new frame can interrupt
-  obsolete inference without ending the session. The watcher checks scoped
-  pointer regions and queried areas, otherwise it uses scene and tile changes.
-  `motionRegion` can identify unrelated background animation for this check.
+  obsolete inference without ending the session. The watcher compares the full frame independently
+  of input permissions. `motionRegion` affects diagnostics only.
   Explicit bounds exclude right and bottom edges. Never enter credentials or secrets.
   Keyboard input has no target pixel check. The foreground binding cannot
   guarantee focus within the application. A 60 ms click uses

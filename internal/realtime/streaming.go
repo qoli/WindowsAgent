@@ -8,23 +8,18 @@ import (
 	"github.com/qoli/WindowsAgent/internal/qwen4"
 )
 
-// A question may depend on a scoped workspace and on additional crops.
-// Motion outside them must not continuously cancel a static task.
+// Input permissions and diagnostic regions never select inference evidence.
 type visualBasis struct {
 	source *evidencereader.Sample
 	areas  []image.Rectangle
-	motion *Rect
 }
 
 func (s *Session) basis(t *Turn, region *image.Rectangle) visualBasis {
-	b := visualBasis{source: t.Sample, motion: s.scope.Motion}
+	b := visualBasis{source: t.Sample}
 	// Compare with the original evidence too, so a sequence of small
 	// changes cannot silently move an address over a long series of calls.
 	if t.origin != nil {
 		b.source = t.origin
-	}
-	if r := s.scope.Region; r != nil && s.scope.Keyboard == nil {
-		b.areas = append(b.areas, image.Rect(r.Left, r.Top, r.Right, r.Bottom))
 	}
 	for _, branch := range t.Branches {
 		if (branch.Stage == Zoom || branch.Stage == Inspect || branch.Stage == Baseline) && branch.Region != nil && (t.Grid == nil || !branch.Region.In(t.Grid.Region)) {
@@ -52,8 +47,8 @@ func (b visualBasis) check(next *evidencereader.Sample) error {
 		return nil
 	}
 	if len(b.areas) == 0 {
-		d := sceneDiagnostics(p, next, b.motion)
-		if d.Tile || d.Global && b.motion == nil {
+		d := sceneDiagnostics(p, next, nil)
+		if d.Tile || d.Global {
 			return ErrSuperseded
 		}
 		return nil
