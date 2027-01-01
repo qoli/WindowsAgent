@@ -12,7 +12,9 @@ const card = (title, text) =>
 let latest = -1,
   active = 0,
   discoveryError = false;
-let catalog = [],
+let revision,
+  journalClosed,
+  catalog = [],
   episode,
   index,
   stream,
@@ -49,6 +51,7 @@ function openEpisode(i) {
   stream?.close();
   index = i;
   episode = catalog[i];
+  journalClosed = false;
   events = [];
   turns = [];
   result = pending = proofPrompt = proofTrace = null;
@@ -57,7 +60,7 @@ function openEpisode(i) {
   compare = i === 0 ? 1 : 0;
   notice("");
   $("#catalog").value = i;
-  stream = new EventSource("episode/" + i + "/events");
+  stream = new EventSource("episode/" + (episode.journal?.journalId ?? i) + "/events");
   stream.onmessage = (e) => {
     if (e.target !== stream) return;
     const row = JSON.parse(e.data),
@@ -164,6 +167,12 @@ function openEpisode(i) {
     stream.close();
     schedule();
   });
+  stream.addEventListener("closed", (e) => {
+    if (e.target !== stream) return;
+    stream.close();
+    journalClosed = true;
+    schedule();
+  });
   stream.addEventListener("broken", (e) => {
     if (e.target !== stream) return;
     stream.close();
@@ -172,10 +181,11 @@ function openEpisode(i) {
   stream.onerror = (e) => {
     if (e.target !== stream) return;
     stream.close();
-    notice("連線中斷");
+    if (episode.missing) return notice("紀錄來源已移除，保留已載入內容。");
+    notice("事件串流中斷");
     if (page === "Live")
       setTimeout(() => {
-        if (e.target === stream && page === "Live") openEpisode(index);
+        if (e.target === stream && page === "Live" && follow && catalog[index] && !episode.missing) openEpisode(index);
       }, 1000);
   };
   schedule();
@@ -190,16 +200,16 @@ function status() {
       result?.inputs ?? events.filter((e) => e.event === "submission").length,
     ],
     ["Elapsed", fmt(result?.elapsedMs ?? last?.elapsedMs)],
-    ["Runner", result?.end ?? "未見終局"],
+    ["Runner", result?.end ?? (journalClosed ? "已關閉，無終局" : "未見終局")],
     ["截斷", result?.tokenBudget?.truncations ?? "—"],
     ["Proof", result?.proof?.verdict ?? "—"],
   ];
   $("#stats").innerHTML =
-    `<div class="identity"><h1>${esc(episode.name)}</h1>${copyButton(reference(m), "複製任務 ID")}</div>` +
+    `<div class="identity"><h1>${esc(episode.name)}</h1>${episode.journal ? "<small>" + esc(episode.journal.producer) + "</small>" : ""}${copyButton(reference(m), "複製任務 ID")}</div>` +
     metrics
       .map(([k, v]) => `<div><small>${k}</small>${esc(v)}</div>`)
       .join("") +
-    `<div><small>Guide SHA-256</small><button id="digest" class="${episode.verified ? "mint" : "warn"}">${esc(m.guideSha256?.slice(0, 10))} ${episode.verified ? "✓" : "⚠"}</button></div>`;
+    `<div><small>Guide SHA-256</small><button id="digest" class="${episode.verified ? "mint" : "warn"}">${episode.incomplete ? "未保存" : esc(m.guideSha256?.slice(0, 10)) + (episode.verified ? " ✓" : " ⚠")}</button></div>`;
   $("#digest").onclick = () => changePage("Guide");
 }
 function changePage(p) {
@@ -235,7 +245,7 @@ function trace(t) {
  <div class="steps">${rows.join("")}</div>
  ${proofPrompt && !turns.at(-1)?.proof && t === turns.at(-1) ? details("Proof prompt", proofPrompt.prompt) : ""}
  </section>
- <div id="step-panels">${inferencePanels(t, stage, index)}</div>
+ <div id="step-panels">${inferencePanels(t, stage, episode.journal?.journalId ?? index)}</div>
  <section class="trace-details">${details("Action & events · " + t.events.length, json({ proposal: t.op, target: t.target, point: t.point, to: t.to, events: t.events }))}
  ${details("Frame · 來源", json(t.source))}
  ${result ? details("Assessment", json(result)) : ""}</section>`;
@@ -257,7 +267,7 @@ function replay() {
       ? esc(pending.stage.toUpperCase()) + " · 等待結果"
       : result
         ? esc(result.error || result.end)
-        : "等待新紀錄";
+        : journalClosed ? "Journal 已關閉，未寫入終局報告" : "等待新紀錄";
   if (!t)
     return (
       `<article>${msg}</article>` +
@@ -267,7 +277,7 @@ function replay() {
       details("Events", json(events))
     );
   const frame = t.source
-    ? `<img alt="" data-src="episode/${index}/${t.proof ? "proof" : esc(t.frame.sha256)}">`
+    ? `<img alt="" data-src="episode/${episode.journal?.journalId ?? index}/${t.proof ? "proof" : esc(t.frame.sha256)}">`
     : "";
   const actions = actionTimings(events);
   const action =
@@ -416,6 +426,7 @@ function diff(left, right) {
   return out;
 }
 function guide() {
+  if (episode.incomplete) return card("Journal", "未寫入 manifest，沒有指南快照。");
   const m = episode.manifest,
     c = m.configuration,
     t = c.task,
@@ -589,7 +600,7 @@ document.onclick = (e) => {
       const copy = $(".trace .copy");
       copy.dataset.reference = code || "";
       copy.disabled = !code;
-      $("#step-panels").innerHTML = inferencePanels(t, stage, index);
+      $("#step-panels").innerHTML = inferencePanels(t, stage, episode.journal?.journalId ?? index);
     }
     $("#follow").classList.remove("active");
     $("#follow").textContent = "回到最新";
@@ -607,7 +618,7 @@ $("#catalog").onchange = (e) => {
 function episodeLabel(e) {
   const start = new Date(e.manifest.start);
   if (!Number.isFinite(start.getTime())) return e.name;
-  return e.name + " · " + start.toLocaleString("zh-TW", { hour12: false });
+  return e.name + (e.journal ? " · " + e.journal.producer : "") + " · " + start.toLocaleString("zh-TW", { hour12: false });
 }
 async function refresh() {
   try {
@@ -618,11 +629,35 @@ async function refresh() {
       state.latest !== latest ||
       state.active !== active ||
       state.failed !== discoveryError;
-    if (state.count !== catalog.length) {
+    if (state.count !== catalog.length || revision !== state.revision) {
       const data = await fetch("catalog").then((r) => r.json());
+      for (const item of data) {
+        if (item.incomplete) {
+          item.manifest = { start: item.journal.created, configuration: { task: {
+            goal: "尚無 manifest · " + item.journal.producer, guide: "",
+          } } };
+        }
+        if (item.journal) item.manifest.journalId = item.journal.journalId;
+      }
+      revision = state.revision;
       catalog = data;
+      if (episode) {
+        // Numeric slots may change across a service restart.
+        index = catalog.findIndex((item) => episode.journal
+          ? item.journal?.journalId === episode.journal.journalId
+          : item.manifest.runId === episode.manifest.runId &&
+            item.manifest.start === episode.manifest.start);
+        episode = catalog[index] ?? { ...episode, missing: true };
+        if (!catalog[compare]) compare = index === 0 ? 1 : 0;
+        if (episode.missing) {
+          stream?.close();
+          notice("紀錄來源已移除，保留已載入內容。");
+        }
+        schedule();
+      }
       $("#catalog").innerHTML = data
         .map((e, i) => ({ e, i }))
+        .filter(({ e }) => !e.missing)
         .sort((a, b) => Date.parse(b.e.manifest.start) - Date.parse(a.e.manifest.start))
         .map(({ e, i }) => `<option value="${i}">${esc(episodeLabel(e))}</option>`)
         .join("");

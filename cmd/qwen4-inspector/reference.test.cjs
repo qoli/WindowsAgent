@@ -72,3 +72,11 @@ test("LAN tap selects the exact code and leaves manual copy on denial", async ()
   assert.equal(field.hidden, false);
   assert.match(message.textContent, /長按/);
 });
+
+test("stored journals address the original turn and repeated stage", () => {
+  const { reference } = vm.runInNewContext(code + "\n;({reference})");
+  const m = { journalId: "jr_20260101_" + "a".repeat(32) };
+  assert.equal(reference(m), m.journalId);
+  assert.equal(reference(m, { id: "trace-3" }, "observe"), m.journalId + "/3/observe");
+  assert.equal(reference(m, { id: "trace-3" }, "locate #2"), m.journalId + "/3/locate/2");
+});

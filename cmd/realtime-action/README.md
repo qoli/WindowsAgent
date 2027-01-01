@@ -525,6 +525,31 @@ are independent examples for that scope.
   error or missing terminal status requires investigation. Keep the private trace and
   resolve any uncertain outcome by fresh read-only observation.
 
+## Journal retention
+
+Every Go `NewJournal` allocates one private directory under
+`${XDG_STATE_HOME:-$HOME/.local/state}/windowsagent/Core/data/realtime-journals/YYYY/MM/DD/jr_YYYYMMDD_<random-hex>/`
+using UTC. The date is followed by 128 random bits. This includes tests,
+synthetic producers, cancelled runs and interrupted writes. The journal
+writes directly there before any viewer connects. No expiry is applied.
+Keep the state root persistent, outside Git and shared with the Inspector.
+If a task sets XDG_STATE_HOME inside an existing WindowsAgent owner’s
+`tmp/` workspace, Journal storage and heartbeat use the enclosing
+WindowsAgent root. A separate, unrelated XDG state root remains independent.
+
+`--out` must be an unused path in an existing private directory. It becomes
+a directory symlink to this store. The filesystem must support symlink
+creation. Reading the files and creating `STOP` through that path still work.
+Deleting the link or its parent leaves the journal intact. Deleting files
+*through* the link deletes the originals. Retain the journal ID for later use.
+
+`journal.json` identifies the producer, display name, creation time and ID.
+A successful close adds the UTC close time independently of the assessment.
+A missing close time alone cannot establish liveness. A crash before the
+manifest or assessment leaves partial evidence. The Inspector reads complete
+event lines and displays the available evidence. Older directories remain
+readable in place.
+
 ## Read the result
 
 `manifest.json` identifies the configuration, model and guide digest.

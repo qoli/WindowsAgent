@@ -10,15 +10,19 @@ go run ./cmd/qwen4-inspector
 the last known record and waits for the next announcement. Service mode
 and launches without arguments automatically index valid episode journals
 under the private WindowsAgent state root at startup and every ten seconds.
-This includes synthetic runs and episodes completed while the viewer was
-offline. A journal needs a recognized manifest and a regular events.jsonl.
+This includes tests, synthetic runs and episodes completed while the viewer
+was offline. [Journal retention](../realtime-action/README.md#journal-retention)
+is independent of Live. A stored journal with journal.json and events.jsonl
+can be opened before the manifest exists. Legacy directories still require
+a recognized manifest and regular events.jsonl. Missing paths are removed
+from selection without renumbering other entries.
 No frames are copied. Service configuration entries remain available.
 Explicit command-line directories limit historical discovery to those paths.
 Selecting a stage pins it in Live. Selecting an older turn opens Replay.
 Click Live to resume following.
 
 Rebuild each runner or experiment binary for Live auto-attach.
-The shared Go Journal publishes only the output directory to a private file under
+The shared Go Journal publishes only the durable directory to a private file under
 `${XDG_STATE_HOME:-$HOME/.local/state}/windowsagent/Core/state/realtime-active/`.
 Runner and viewer must share this state root. A heartbeat every two seconds
 expires after eight seconds if the runner crashes. Normal shutdown removes
@@ -80,7 +84,12 @@ count. Older journals may retain only the discard reason and token count. Trunca
 
 ## Report an issue
 
-Tap **複製任務 ID** beside the episode name to copy the recording run ID
+Use **複製任務 ID** for the stable journal ID. **複製此步 ID** adds
+`/turn/stage` plus an optional occurrence, for example `/3/locate/2`.
+The [lookup skill](../../.agents/skills/qwen4-trace-lookup/SKILL.md)
+resolves this directly and retrieves the matching original call and receipt.
+
+For older recordings, **複製任務 ID** copies the recording run ID
 and exact manifest start time. To report a particular inference, select
 its turn and stage, then tap **複製此步 ID**. The reference includes
 the turn ID, stage and matching invocation ID if available. Proof uses

@@ -115,7 +115,7 @@ func run() (retErr error) {
 	config := flag.String("config", "", "local inference JSON file (explicit flags override its fields)")
 	file := flag.String("episode", "", "absolute path to the immutable episode JSON")
 	input := flag.Bool("enable-input", false, "enable desktop input (an explicit scope narrows permitted operations)")
-	dir := flag.String("out", "", "new private evidence directory outside the checkout")
+	dir := flag.String("out", "", "new link to the permanent private journal outside the checkout")
 	origin := flag.String("origin", "", "trusted WindowsAgent origin without trailing slash")
 	profile := flag.String("pull-config", "", "absolute Evidence reader TLS profile")
 	runID := flag.String("run-id", "", "existing Evidence run identifier")
@@ -185,12 +185,12 @@ func run() (retErr error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	rt := realtime.Runtime{EpisodePath: *file, Plan: p, ReuseIdentical: *reuse, Peer: peer, RunID: *runID, FPS: *fps, Origin: *origin, Stderr: os.Stderr, Listening: func() {
-		if err := out.Encode(map[string]any{"event": "listening", "protocol": realtime.Protocol}); err != nil {
+		if err := out.Encode(map[string]any{"event": "listening", "journalId": journal.ID(), "protocol": realtime.Protocol}); err != nil {
 			cancel()
 		}
 	}}
 	a, err := realtime.Run(ctx, c, rt, journal)
-	if outputErr := out.Encode(map[string]any{"event": "result", "end": a.End, "accepted": a.Accepted, "decisions": a.Decisions, "inputs": a.Inputs, "receipts": a.Receipts, "elapsedMs": a.ElapsedMS, "tokenBudget": a.TokenBudget, "tokenBudgetByStage": a.ByStage}); outputErr != nil {
+	if outputErr := out.Encode(map[string]any{"event": "result", "journalId": journal.ID(), "end": a.End, "accepted": a.Accepted, "decisions": a.Decisions, "inputs": a.Inputs, "receipts": a.Receipts, "elapsedMs": a.ElapsedMS, "tokenBudget": a.TokenBudget, "tokenBudgetByStage": a.ByStage}); outputErr != nil {
 		return errors.Join(err, outputErr)
 	}
 	if err != nil {

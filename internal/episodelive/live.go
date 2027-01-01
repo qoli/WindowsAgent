@@ -26,7 +26,27 @@ func StateRoot() (string, error) {
 	if !filepath.IsAbs(base) || filepath.Clean(base) != base {
 		return "", os.ErrInvalid
 	}
+	// A private task workspace may redirect XDG for its own scratch files.
+	// Keep both evidence and announcements with the enclosing Harness.
 	dir := filepath.Join(base, "windowsagent")
+	for p := base; p != filepath.Dir(p); p = filepath.Dir(p) {
+		if filepath.Base(p) != "tmp" {
+			continue
+		}
+		owner := filepath.Dir(p)
+		enclosing := filepath.Dir(owner)
+		if filepath.Base(owner) != "Core" {
+			switch filepath.Base(enclosing) {
+			case "Apps", "Rules", "Tools":
+				enclosing = filepath.Dir(enclosing)
+			default:
+				continue
+			}
+		}
+		if filepath.Base(enclosing) == "windowsagent" {
+			dir = enclosing
+		}
+	}
 	for p := filepath.Join(dir, "Core", "state", "realtime-active"); ; p = filepath.Dir(p) {
 		if _, err := os.Lstat(filepath.Join(p, ".git")); !os.IsNotExist(err) {
 			return "", os.ErrPermission

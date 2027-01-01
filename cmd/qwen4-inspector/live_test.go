@@ -2,8 +2,10 @@ package main
 
 import (
 	"fmt"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -128,6 +130,68 @@ func TestJournalDiscoveryAndHistoricalReplay(t *testing.T) {
 	restart.scanHistory()
 	restart.scanHistory()
 	if s := restart.current(); s.Count != 3 || s.Latest != 1 || restart.items[2].Name != "older" {
+		t.Fatal(s)
+	}
+}
+
+func TestCallerCleanupAndRestart(t *testing.T) {
+	// Use an ephemeral caller, with the same durable store as any other producer.
+	var id, root string
+	t.Run("producer", func(t *testing.T) {
+		alias := filepath.Join(t.TempDir(), "episode")
+		j, err := realtime.NewJournal(alias)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := j.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		id = j.ID()
+		root, err = filepath.EvalSymlinks(alias)
+		if err != nil || filepath.Base(root) != id {
+			t.Fatal(root, err)
+		}
+		if err = j.Record("fixture", map[string]string{"status": "recorded"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	e, err := load(root)
+	if err != nil || e.Journal == nil || e.Journal.ID != id || e.Journal.Closed == nil || !e.Incomplete {
+		t.Fatal("missing pre-manifest evidence", err)
+	}
+	var restart library
+	restart.scanHistory()
+	w := httptest.NewRecorder()
+	restart.handler("example.test", "/view").ServeHTTP(w, httptest.NewRequest("GET", "http://example.test/view/episode/"+id+"/events", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"status":"recorded"`) || !strings.Contains(w.Body.String(), "event: closed") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
+func TestExpiredLegacySlot(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_STATE_HOME", base)
+	var lib library
+	for _, name := range []string{"first", "second"} {
+		dir := filepath.Join(base, "windowsagent", name)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "events.jsonl"), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		lib.items = append(lib.items, episode{Name: name, dir: dir, start: time.Now()})
+	}
+	if err := os.Remove(filepath.Join(lib.items[1].dir, "events.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	lib.scanHistory()
+	if s := lib.current(); s.Latest != 0 || !lib.items[1].Missing || s.Revision == 0 {
 		t.Fatal(s)
 	}
 }

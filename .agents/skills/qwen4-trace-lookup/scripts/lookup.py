@@ -24,11 +24,72 @@ def parse(text):
     return run, start, turn, stage.lower(), number, tail[0] if tail else None
 
 
-def discover(run, start):
+def state_root():
     base = Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state")
     root = base / "windowsagent"
+    for parent in (base, *base.parents):
+        if parent.name != "tmp":
+            continue
+        owner = parent.parent
+        enclosing = owner.parent
+        if owner.name != "Core" and enclosing.name in {"Tools", "Rules", "Apps"}:
+            enclosing = enclosing.parent
+        elif owner.name != "Core":
+            continue
+        if enclosing.name == "windowsagent":
+            root = enclosing
     if not root.is_absolute() or root.is_symlink() or not root.is_dir():
         raise ValueError(f"invalid WindowsAgent state root: {root}")
+    return root
+
+
+def directory(jid):
+    day = jid[3:11]
+    return state_root() / "Core/data/realtime-journals" / day[:4] / day[4:6] / day[6:] / jid
+
+
+def stored(reference):
+    match = re.fullmatch(
+        r"(jr_([0-9]{4})([0-9]{2})([0-9]{2})_[a-f0-9]{32})"
+        r"(?:/([1-9][0-9]*)/([a-zA-Z0-9_-]+)(?:/([1-9][0-9]*))?)?", reference)
+    if not match:
+        raise ValueError("expected jr_YYYYMMDD_HEX[/turn/stage[/occurrence]]")
+    jid, year, month, day, number, stage, occurrence = match.groups()
+    folder = state_root()
+    for part in ("Core", "data", "realtime-journals", year, month, day, jid):
+        folder /= part
+        if folder.is_symlink() or not folder.is_dir():
+            raise ValueError("journal directory missing or unsafe")
+    meta, manifest, log = (folder / f for f in ("journal.json", "manifest.json", "events.jsonl"))
+    for f in (meta, manifest, log):
+        if f.is_symlink() or (f != manifest or f.exists()) and not f.is_file():
+            raise ValueError("missing or unsafe journal file")
+    info = json.loads(meta.read_bytes())
+    if info.get("protocol") != "windowsagent-realtime-journal-v1" or info.get("journalId") != jid:
+        raise ValueError("invalid journal identity")
+    m = json.loads(manifest.read_bytes()) if manifest.exists() else {}
+    if m.get("journalId", jid) != jid:
+        raise ValueError("manifest journal ID mismatch")
+    tid = None
+    if number:
+        ids = set()
+        for _, event, d in events(log):
+            if event == "turn":
+                key = d["turn"]["id"]
+            elif event == "inference.start":
+                key = d["id"]
+            else:
+                continue
+            if key.endswith("-" + number):
+                ids.add(key)
+        if len(ids) != 1:
+            raise ValueError("missing or ambiguous turn number")
+        tid = ids.pop()
+    return log, m, info, tid, stage and stage.lower(), int(occurrence) if occurrence else None
+
+
+def discover(run, start):
+    root = state_root()
     matches = []
     errors = []
     for folder, dirs, files in os.walk(root, onerror=errors.append):
@@ -46,6 +107,11 @@ def discover(run, start):
             continue
         if (isinstance(m, dict) and m.get("protocol") == "windowsagent-realtime-episode-v1"
                 and m.get("runId") == run and m.get("start") == start):
+            jid = m.get("journalId", "")
+            if re.fullmatch(r"jr_[0-9]{8}_[a-f0-9]{32}", jid):
+                canonical = directory(jid)
+                if path != canonical and (canonical / "events.jsonl").is_file():
+                    continue
             matches.append((log, m))
     if errors:
         print(f"warning: incomplete scan ({len(errors)} errors)", file=sys.stderr)
@@ -69,11 +135,21 @@ def events(path):
 
 
 def lookup(args):
-    run, start, tid, stage, number, invocation = parse(args.reference)
-    log, manifest = discover(run, start)
+    info = None
+    if args.reference.startswith("jr_") and len(args.reference.split()) == 1:
+        log, manifest, info, tid, stage, number = stored(args.reference)
+        run, start = manifest.get("runId"), manifest.get("start")
+        invocation = None
+    else:
+        run, start, tid, stage, number, invocation = parse(args.reference)
+        log, manifest = discover(run, start)
     result = dict(runId=run, start=start, journal=str(log), guideSHA256=manifest.get("guideSHA256"))
+    if info:
+        result["metadata"] = info
+    if manifest.get("journalId"):
+        result["journalId"] = manifest["journalId"]
     if args.guide:
-        result["guide"] = manifest["configuration"]["task"]["guide"]
+        result["guide"] = manifest.get("configuration", {}).get("task", {}).get("guide")
     starts, inputs, turns, actions = [], {}, [], []
     previous = proof_id = None
     for line, event, d in events(log):

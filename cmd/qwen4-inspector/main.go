@@ -19,17 +19,22 @@ import (
 	"regexp"
 	"strconv"
 	"time"
+
+	"github.com/qoli/WindowsAgent/internal/journalstore"
 )
 
 //go:embed index.html inspector.js reference.js timing.js trace.js style.css
 var ui embed.FS
 
 type episode struct {
-	Name     string          `json:"name"`
-	Manifest json.RawMessage `json:"manifest"`
-	Verified bool            `json:"verified"`
-	dir      string
-	start    time.Time
+	Journal    *journalstore.Metadata `json:"journal,omitempty"`
+	Incomplete bool                   `json:"incomplete,omitempty"`
+	Missing    bool                   `json:"missing,omitempty"`
+	Name       string                 `json:"name"`
+	Manifest   json.RawMessage        `json:"manifest"`
+	Verified   bool                   `json:"verified"`
+	dir        string
+	start      time.Time
 }
 
 func load(dir string) (episode, error) {
@@ -43,7 +48,21 @@ func load(dir string) (episode, error) {
 	if e.Name == "episode" || e.Name == "go" {
 		e.Name = filepath.Base(filepath.Dir(path))
 	}
+	if meta, readErr := e.read("journal.json"); readErr == nil {
+		var m journalstore.Metadata
+		if json.Unmarshal(meta, &m) == nil && m.Valid(path) {
+			e.Journal = &m
+			e.Name = m.Name
+			e.start = m.Created
+		}
+	} else if !os.IsNotExist(readErr) {
+		return e, readErr
+	}
 	b, err := e.read("manifest.json")
+	if os.IsNotExist(err) && e.Journal != nil {
+		e.Incomplete = true
+		return e, nil
+	}
 	if err != nil {
 		return e, err
 	}
@@ -107,6 +126,16 @@ func (e episode) stream(w http.ResponseWriter, r *http.Request) {
 	var pending []byte
 	fail := func() { fmt.Fprint(w, "event: broken\ndata: invalid journal\n\n") }
 	for {
+		closed := false
+		if e.Journal != nil {
+			var meta journalstore.Metadata
+			data, err := e.read("journal.json")
+			if err != nil || json.Unmarshal(data, &meta) != nil || meta.ID != e.Journal.ID {
+				fail()
+				return
+			}
+			closed = meta.Closed != nil
+		}
 		result, err := e.read("assessment.json")
 		if err != nil && !os.IsNotExist(err) {
 			fail()
@@ -136,6 +165,14 @@ func (e episode) stream(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(w, "event: assessment\ndata: %s\n\n", compact)
 			return
 		}
+		if closed {
+			if len(pending) > 0 {
+				fail()
+				return
+			}
+			fmt.Fprint(w, "event: closed\ndata: {}\n\n")
+			return
+		}
 		fmt.Fprint(w, "event: caughtup\ndata: {}\n\n")
 		flush.Flush()
 		select {
@@ -154,20 +191,30 @@ func (lib *library) handler(host, base string) http.Handler {
 	mux.HandleFunc("GET /catalog", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		lib.RLock()
-		snapshot := lib.items
+		snapshot := append([]episode{}, lib.items...)
 		lib.RUnlock()
 		json.NewEncoder(w).Encode(snapshot)
 	})
 	mux.HandleFunc("GET /episode/{id}/{item}", func(w http.ResponseWriter, r *http.Request) {
-		i, err := strconv.Atoi(r.PathValue("id"))
+		id := r.PathValue("id")
+		i, err := strconv.Atoi(id)
 		lib.RLock()
 		items := lib.items
-		lib.RUnlock()
-		if err != nil || i < 0 || i >= len(items) {
+		if err != nil {
+			for n, item := range items {
+				if item.Journal != nil && item.Journal.ID == id {
+					i, err = n, nil
+					break
+				}
+			}
+		}
+		if err != nil || i < 0 || i >= len(items) || items[i].Missing {
+			lib.RUnlock()
 			http.NotFound(w, r)
 			return
 		}
 		e := items[i]
+		lib.RUnlock()
 		item := r.PathValue("item")
 		if item == "events" {
 			e.stream(w, r)
@@ -241,6 +288,7 @@ func main() {
 	service := flag.String("service", "", "owner-only JSON configuration for a login-launched viewer")
 	flag.Parse()
 	var episodes []episode
+	seen := map[string]bool{}
 	cfg := serviceConfig{Episodes: flag.Args()}
 	if *service != "" {
 		if flag.NArg() != 0 {
@@ -266,7 +314,10 @@ func main() {
 			}
 			log.Fatal(err)
 		}
-		episodes = append(episodes, e)
+		if !seen[e.dir] {
+			episodes = append(episodes, e)
+			seen[e.dir] = true
+		}
 	}
 	listener, err := net.Listen("tcp4", net.JoinHostPort("0.0.0.0", strconv.Itoa(cfg.Port)))
 	if err != nil {
@@ -286,7 +337,7 @@ func main() {
 			}
 		}
 	}
-	lib := &library{items: episodes}
+	lib := &library{items: episodes, revision: uint64(time.Now().UnixMilli())}
 	if *service != "" || flag.NArg() == 0 {
 		go func() {
 			for {

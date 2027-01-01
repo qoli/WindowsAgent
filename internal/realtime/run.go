@@ -120,6 +120,7 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 	}
 	manifest := map[string]any{"protocol": Protocol, "toolProtocol": ToolProtocol, "runtime": rt.Plan.Identity(), "runId": rt.RunID, "fps": rt.FPS, "reuseIdentical": rt.ReuseIdentical, "configuration": cfg, "start": time.Now().UTC(), "guideSha256": fmt.Sprintf("%x", sha256.Sum256([]byte(cfg.Task.Guide)))}
 	// Configuration is the immutable snapshot. Never reopen the source on replay.
+	manifest["journalId"] = j.ID()
 	manifest["episodePath"] = rt.EpisodePath
 	manifest["traceVersion"] = 2
 	limit := OutputLimit(rt.Plan)

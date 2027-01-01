@@ -15,6 +15,7 @@ import (
 
 	"github.com/qoli/WindowsAgent/internal/episodelive"
 	"github.com/qoli/WindowsAgent/internal/evidencepull"
+	"github.com/qoli/WindowsAgent/internal/journalstore"
 	"github.com/qoli/WindowsAgent/internal/videocapture"
 )
 
@@ -24,6 +25,7 @@ var ErrJournal = errors.New("REALTIME_EVIDENCE_STORAGE")
 // invocation records can arrive from the producer and the tool worker.
 type Journal struct {
 	root     string
+	meta     journalstore.Metadata
 	start    time.Time
 	mu       sync.Mutex
 	events   *os.File
@@ -32,7 +34,8 @@ type Journal struct {
 	withdraw func()
 }
 
-// NewJournal requires a new directory under an existing private parent.
+// NewJournal publishes a directory link under an existing private parent.
+// The caller can remove its workspace without removing the journal.
 // Resolve parent symlinks before checking the checkout boundary.
 func NewJournal(dir string) (*Journal, error) {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
@@ -50,23 +53,45 @@ func NewJournal(dir string) (*Journal, error) {
 			break
 		}
 	}
-	root := filepath.Join(parent, filepath.Base(dir))
-	if err = os.Mkdir(root, 0700); err != nil {
+	alias := filepath.Join(parent, filepath.Base(dir))
+	if _, err = os.Lstat(alias); !os.IsNotExist(err) {
 		return nil, ErrJournal
 	}
+	root, meta, err := journalstore.Allocate(alias)
+	if err != nil {
+		return nil, fmt.Errorf("%w: allocate journal: %w", ErrJournal, err)
+	}
+	published := false
+	defer func() {
+		if !published {
+			os.RemoveAll(root)
+		}
+	}()
 	if err = os.Mkdir(filepath.Join(root, "pixels"), 0700); err != nil {
 		return nil, ErrJournal
 	}
-	out, err := os.OpenFile(filepath.Join(root, "events.jsonl"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	j := &Journal{root: root, meta: meta, start: time.Now(), saved: make(map[string]bool)}
+	if err = j.document("journal.json", meta); err != nil {
+		return nil, err
+	}
+	j.events, err = os.OpenFile(filepath.Join(root, "events.jsonl"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return nil, ErrJournal
 	}
+	if err = os.Symlink(root, alias); err != nil {
+		j.events.Close()
+		return nil, fmt.Errorf("%w: publish output link: %w", ErrJournal, err)
+	}
+	published = true
 	withdraw, discoveryErr := episodelive.Announce(root)
 	if discoveryErr != nil {
 		fmt.Fprintln(os.Stderr, "Inspector discovery unavailable:", discoveryErr)
 	}
-	return &Journal{withdraw: withdraw, root: root, start: time.Now(), events: out, saved: make(map[string]bool)}, nil
+	j.withdraw = withdraw
+	return j, nil
 }
+
+func (j *Journal) ID() string { return j.meta.ID }
 
 func (j *Journal) Close() error {
 	j.mu.Lock()
@@ -75,10 +100,13 @@ func (j *Journal) Close() error {
 		defer j.withdraw()
 		j.withdraw = nil
 	}
-	if err := j.events.Close(); err != nil {
+	syncErr := j.events.Sync()
+	if err := j.events.Close(); err != nil || syncErr != nil {
 		return ErrJournal
 	}
-	return nil
+	closed := time.Now().UTC()
+	j.meta.Closed = &closed
+	return j.document("journal.json", j.meta)
 }
 
 func (j *Journal) Record(event string, data any) error {

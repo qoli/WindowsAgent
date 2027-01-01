@@ -635,3 +635,92 @@ func TestBindingRetryPreservesActualFeedback(t *testing.T) {
 		t.Fatal(err, f.prompts)
 	}
 }
+
+func TestJournalAliasStopAndPersistence(t *testing.T) {
+	alias := filepath.Join(t.TempDir(), "run")
+	j, err := NewJournal(alias)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := j.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err = os.WriteFile(filepath.Join(alias, "STOP"), nil, 0600); err != nil || j.checkStop() != context.Canceled {
+		t.Fatal("STOP via output link", err)
+	}
+	if err = os.Remove(alias); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(filepath.Join(j.root, "events.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	if err = j.Record("fixture", true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A short-lived caller can finish and remove its entire working directory
+// before either viewer or lookup starts. Exercise the on-disk evidence path.
+func TestOfflineJournalReplay(t *testing.T) {
+	var root, alias string
+	t.Run("fixture", func(t *testing.T) {
+		alias = filepath.Join(t.TempDir(), "offline-replay")
+		j, err := NewJournal(alias)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := j.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		root = j.root
+		guide := "Synthetic persistence fixture"
+		if err = j.document("manifest.json", map[string]any{
+			"protocol": Protocol, "start": j.start.UTC(), "runId": "fixture-offline", "journalId": j.ID(),
+			"configuration": map[string]any{"task": Task{Goal: "Offline replay fixture", Guide: guide}},
+			"guideSha256":   fmt.Sprintf("%x", sha256.Sum256([]byte(guide))),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		pixels := []byte{0, 128, 255, 0}
+		var header evidencepull.Header
+		header.Width, header.Height, header.Sequence = 1, 1, 1
+		header.SHA256, header.Pixels = fmt.Sprintf("%x", sha256.Sum256(pixels)), pixels
+		if err = j.picture(header, false); err != nil {
+			t.Fatal(err)
+		}
+		frame := FrameRef{Sequence: header.Sequence, Digest: header.SHA256}
+		id := "fixture-1"
+		record := func(event string, data any) {
+			t.Helper()
+			if err := j.Record(event, data); err != nil {
+				t.Fatal(err)
+			}
+		}
+		record("inference.start", map[string]any{"id": id, "stage": Decide, "frame": frame, "prompt": "fixture"})
+		record("inference.input", map[string]any{"id": id, "stage": Decide, "index": 0, "input": qwen4.ModelInput{Text: "<|im_start|>fixture", IDs: []int{248045, 1}, ImageKeys: []string{"1"}}})
+		record("turn", map[string]any{"turn": map[string]any{"id": id, "frame": frame, "op": "CLICK",
+			"tokenBudgets": []TokenBudget{{Stage: Decide, Prompt: "fixture"}},
+			"branches":     []Inference{{Stage: Decide, Frame: frame, Answer: qwen4.Answer{Text: "CLICK fixture"}}}},
+			"source": header})
+		record("receipt", map[string]any{"call": map[string]string{"callId": id}, "invocationId": "fixture-only", "state": "COMPLETED"})
+		if err = j.document("assessment.json", map[string]string{"end": "fixture"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if _, err := os.Lstat(alias); !os.IsNotExist(err) {
+		t.Fatal("caller path still present")
+	}
+	for _, name := range []string{"journal.json", "manifest.json", "events.jsonl", "assessment.json"} {
+		if info, err := os.Stat(filepath.Join(root, name)); err != nil || info.Size() == 0 {
+			t.Fatal(name, err)
+		}
+	}
+	images, err := os.ReadDir(filepath.Join(root, "pixels"))
+	if err != nil || len(images) != 1 {
+		t.Fatal("missing PNG", err)
+	}
+}

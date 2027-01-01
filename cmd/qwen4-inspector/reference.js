@@ -3,6 +3,13 @@
 // A recorder may serve several episodes. The manifest start distinguishes
 // those runs, while the turn ID also matches the dispatched callId.
 function reference(manifest, turn, stage) {
+  if (manifest.journalId) {
+    if (!turn) return manifest.journalId;
+    const n = /-(\d+)$/.exec(turn.id)?.[1];
+    const match = /^([a-z0-9_-]+)(?: #(\d+))?$/i.exec(stage);
+    if (n && match)
+      return [manifest.journalId, n, match[1].toLowerCase(), match[2]].filter(Boolean).join("/");
+  }
   const parts = [manifest.runId, manifest.start];
   if (turn) {
     parts.push(turn.id, stage);
