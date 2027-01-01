@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -129,5 +130,20 @@ func TestPrivateEpisodeDocument(t *testing.T) {
 				t.Fatal("grants changed during load")
 			}
 		})
+	}
+}
+
+func TestGuideDoesNotGrantOrRestrictTools(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "episode.json")
+	if err := os.WriteFile(path, []byte(`{"task":{"goal":"Move an item","guide":"Use DRAG once in the left panel.","condition":"Item moved."}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := load(path, true)
+	if err != nil || !c.Scope.Desktop || !c.Scope.FullScreen || c.Scope.Region != nil || c.Scope.Keyboard != nil || c.Scope.ModifiedClicks != nil || c.Limits.Decisions != 0 || c.Limits.Seconds != 0 || c.Limits.Actions != math.MaxInt {
+		t.Fatal(c, err)
+	}
+	ro, err := load(path, false)
+	if err != nil || len(ro.Scope.Operations) != 0 || ro.Limits.Actions != 0 {
+		t.Fatal(ro, err)
 	}
 }

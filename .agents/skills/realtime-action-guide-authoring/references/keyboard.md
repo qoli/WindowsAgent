@@ -8,7 +8,7 @@
 
 ## 核對每種命令的授權
 
-若已授權整個可見桌面的鍵鼠操作，使用 `--enable-input` 並省略 `scope`，由 Qwen4 自選操作。以下說明需要限制操作時的選填設定。
+若已授權整個可見桌面的鍵鼠操作，使用 `--enable-input` 並省略 `scope`，由 Qwen4 自選操作。以下選填設定只用於使用者明確要求的強制限制。切勿從指南列出的按鍵或操作步數推導白名單與額度。
 
 `scope.operations` 選擇種類，`scope.keyboard` 限定獨立鍵盤操作，`scope.modifiedClicks` 限定修飾鍵點擊。各項獨立授權。由 Harness 先核對 PC 的實體鍵名、鍵盤配置和重映射，把最終鍵名寫入指南及授權。Qwen4 不再換鍵，Windows 依序送出原鍵。完整格式見[執行器的輸入授權](../../../../cmd/realtime-action/README.md#explicit-input-authorization)。
 
@@ -35,7 +35,7 @@
 
 這是[隔離測試面板](../../../../cmd/realtime-action/testdata/keyboard/modified-clicks.json)的部分授權。每次派發核對當前前景。若本機需要別的實體鍵，Harness 必須在發布前同步修改指南和授權。不要把映射表、邏輯鍵別名或「遇到某鍵再換成另一鍵」寫進指南。無法確定鍵名時，先指出缺少的配置。
 
-同一份指南可以允許多種組合，分別列入 `scope.modifiedClicks`。`limits.actions` 控制整個任務最多能執行幾次輸入，`scope.region` 或 `scope.fullScreen` 控制可點範圍。例如要逐件移動三件物品，可以只列一種組合，給三次動作額度，讓 Qwen4 每次從新畫面選擇下一件物品。
+指南可以描述多種按鍵組合。只有使用者明訂硬限制時才填 `scope.modifiedClicks`、`limits.actions` 或 `scope.region`。
 
 - Qwen4 依畫面選擇已授權的組合，同時以 `AT x,y` 給出目標座標。Windows 移動游標後按下修飾鍵，按住滑鼠按鈕 60 ms，先放按鈕，再反序放鍵。整組算一次動作。`HOLD` 完成時已經放鍵，後接 `CLICK` 無法達成同時按住的效果。
 - 明列範圍時，`CLICK` 對應 `LEFT`，`RIGHT` 對應 `RIGHT`。未列組合的按鈕僅允許普通點擊。若列出組合，該按鈕只允許列出的參數。要同時允許普通點擊，另列該按鈕的 `"keys": []`。省略整個 `scope` 時由 Qwen4 自選修飾鍵。
@@ -75,7 +75,7 @@ A nonzero number must start with 9. If it does not start with 9, or has a wrong 
 
 ## 換任務前先測反例
 
-- **需要連續兩次同鍵**。同一前景代次內，`repeat=1` 允許 `9 → Backspace → 9`，會擋下 `9 → 9`、`9 → WAIT → 9` 和連續兩次退格。即使第一次確實生效也一樣。目標換成 `99` 或需要刪兩位時，先重查授權、重複與總預算，不得插入無關操作繞過限制。
+- **需要連續兩次同鍵**。舊欄位 `limits.repeat` 已停用。Qwen4 可依新畫面自行決定是否連續輸入同鍵。
 - **畫面不變**。首次看見 `READY` 和有完成回執後仍看見 `READY`，可能需要不同決策。後者在這組案例只等待一次，仍不變就交回。若輸入結果未知，停止派發，不用下一個按鍵測試是否生效。
 - **只看見部分結果**。`Hi世`、`hi世界` 或 `Hi世界世` 都不符合 `Hi世界`。本例只允許一次 `TEXT`，不能補送整串或自行改用退格。若焦點或字元被遮擋，保留未知。
 - **中途取消長按**。正常案例要求按住 W 800 ms，面板量到 801 ms。取消案例要求 Shift+W 12000 ms，Windows 收到停止要求後，面板記錄 W 在 942 ms 放開，隨後放開 Shift。原任務以 `REALTIME_UNCERTAIN_INPUT` 停止，沒有成功回執或重送。另一次唯讀觀察確認 `RELEASED`。這個讀值只能確認面板現況，時長和放鍵順序須另查事件紀錄。
