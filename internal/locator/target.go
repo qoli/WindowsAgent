@@ -63,10 +63,12 @@ roi 必填，使用全圖 %[1]d×%[1]d 網格 [column,row]，由左到右、由�
 {"tool":"locate-text","text":"OK","roi":[2,4]}`, GridSize)
 		case Object:
 			s.WriteString(`
-locate-object　遮住文字後仍能靠外形、顏色或圖案辨認目標時使用。object 用簡短英文描述物件外觀，不含標籤文字或功能名稱。container 必填，用一個英文名詞描述包住目標的容器外形，如 panel、box、grid，不含方位。
+locate-object　遮住文字後仍能靠外形、顏色或圖案辨認目標時使用。SAM3 只收到 object 和整張畫面。
+object 用簡短英文描述單個目標，優先寫可見顏色和形狀，如 blue oval、red circle。省略容器名、方位、標籤文字和功能名稱。若中心明顯以單色為主，可用 jewel with blue center 核對中心主色（red、green、blue、cyan、magenta、yellow）。
+container 必填，用一個英文名詞描述包住目標的容器，如 panel、box、grid。找網格中的單格時，若該格看起來是黑色方塊，填 object="black square"、container="grid"。把 grid 寫進 object 容易框住整片網格。
 position 填容器中心在整張畫面的九宮格方位，從 top left、top、top right、left、center、right、bottom left、bottom、bottom right 選一個。
 relation 可省略，預設取最高分。單一方向用 @1 選最左、最右、最上或最下（LEFT、RIGHT、TOP、BOTTOM）。若並列，可加另一軸的 @2。兩軸同級時（如 TOP@1, RIGHT@1 或 TOP@2, RIGHT@2），按容器寬高分別換算距離，選最靠近指定角落的物件。
-{"tool":"locate-object","object":"red circle","container":"panel","position":"left","relation":"LEFT@1, BOTTOM@2"}`)
+{"tool":"locate-object","object":"black square","container":"grid","position":"left","relation":"LEFT@1, BOTTOM@2"}`)
 		case VLM:
 			s.WriteString(`
 locate-vlm　需要結合畫面語意、複雜空間關係或多個視覺線索才能辨認目標時使用。target 用一句能獨立定位的描述，寫明目標與附近參照物的關係。

@@ -28,6 +28,22 @@ const labelRequest = `{"tool":"locate-text","text":"Help","roi":[1,1]}`
 const iconRequest = `{"tool":"locate-object","object":"blue gem","container":"panel","relation":"LEFT@2, TOP@1"}`
 const visualRequest = `{"tool":"locate-vlm","target":"blue icon"}`
 
+func TestObjectPromptSeparatesSingleShapeFromContainer(t *testing.T) {
+	const example = `"object":"black square","container":"grid"`
+	for _, tool := range []string{locator.Object, locator.Text} {
+		tools := locator.Tools{tool}
+		for stage, prompt := range map[string]string{
+			"decide": decisionSystem(tools),
+			"act":    actSystem(DesktopScope(), tools),
+			"legacy": tools.Policy(),
+		} {
+			if strings.Contains(prompt, example) != (tool == locator.Object) {
+				t.Errorf("%s with %s: unexpected object example visibility", stage, tool)
+			}
+		}
+	}
+}
+
 func TestTypedLocatorDrag(t *testing.T) {
 	e, s, _ := liveEpisodeFixture(t, "READY", "labels", "DRAG "+labelRequest+" | "+iconRequest)
 	f := &fakeDetector{result: locator.Result{Containers: []locator.Box{{Bounds: [4]float64{0, 0, 1000, 500}, Score: .95}}, Boxes: []locator.Box{{Bounds: [4]float64{20, 20, 80, 50}, Score: .9}}}}
