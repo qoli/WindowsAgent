@@ -2,9 +2,42 @@ package locator
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestArgumentPolicyDescribesEnabledTools(t *testing.T) {
+	cues := map[string]string{
+		Text:   "文字、字母或數字",
+		Object: "遮住文字後",
+		VLM:    "複雜空間關係",
+	}
+	for _, tools := range []Tools{nil, {Text}, {Object}, {VLM}, {VLM, Text, Object}} {
+		prompt := tools.ArgumentPolicy()
+		enabled := tools.Effective()
+		for tool, cue := range cues {
+			want := slices.Contains(enabled, tool)
+			if strings.Contains(prompt, tool) != want || strings.Contains(prompt, cue) != want {
+				t.Errorf("tools %v: unexpected guidance for %s in %s", enabled, tool, prompt)
+			}
+		}
+		var examples []string
+		for _, line := range strings.Split(prompt, "\n") {
+			if !strings.HasPrefix(line, "{") {
+				continue
+			}
+			r, err := tools.Parse(line)
+			if err != nil {
+				t.Fatalf("invalid example %s: %v", line, err)
+			}
+			examples = append(examples, r.Tool)
+		}
+		if !slices.Equal(examples, enabled) {
+			t.Errorf("examples %v, want %v", examples, enabled)
+		}
+	}
+}
 
 func TestRequests(t *testing.T) {
 	for _, s := range []string{

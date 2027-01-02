@@ -47,18 +47,27 @@ func (t Tools) Policy() string {
 }
 
 func (t Tools) ArgumentPolicy() string {
-	var s string
+	var s strings.Builder
+	s.WriteString("\n依能區分目標的可見特徵選擇定位工具。若回饋明確指出定位失敗且操作未送出，依新畫面重新評估目標特徵與工具選擇。")
 	for _, tool := range t.Effective() {
 		switch tool {
 		case Text:
-			s += "\nVisible label: " + `{"tool":"locate-text","text":"Settings","roi":[2,4]}` + fmt.Sprintf(" Use exact visible text. For text, roi is required on a coarse %[1]dx%[1]d grid [column,row]. The leftmost column is 1, the rightmost is %[1]d. The top row is 1, the bottom is %[1]d. Top left is [1,1].", GridSize)
+			fmt.Fprintf(&s, `
+locate-text　靠文字、字母或數字辨認目標時使用，包括按鈕、選單和圖示上的標籤。text 只抄畫面原文，保留縮寫，不加物件名稱。
+roi 必填，使用全圖 %[1]d×%[1]d 網格 [column,row]，由左到右、由上到下各從 1 到 %[1]d，左上角為 [1,1]。
+{"tool":"locate-text","text":"OK","roi":[2,4]}`, GridSize)
 		case Object:
-			s += "\nVisual object: " + `{"tool":"locate-object","object":"red jewel","container":"left grid","relation":"LEFT@1, BOTTOM@2"}` + " Use a short English visual noun (color + item only). A nonempty container identifying the enclosing region is required. Optional relation is text: DIRECTION@level. For a single direction always use @1, e.g. BOTTOM@1. @1 selects the extreme column (LEFT/RIGHT) or row (TOP/BOTTOM). @2 breaks ties on the other axis if requested. Without relation use highest score."
+			s.WriteString(`
+locate-object　遮住文字後仍能靠外形、顏色或圖案辨認目標時使用。object 用簡短英文描述物件外觀，不含標籤文字或功能名稱。container 必填，描述包住目標的可見區域。
+relation 可省略，預設取最高分。單一方向用 @1 選最左、最右、最上或最下（LEFT、RIGHT、TOP、BOTTOM）。若並列，可加另一軸的 @2。
+{"tool":"locate-object","object":"red circle","container":"left panel","relation":"LEFT@1, BOTTOM@2"}`)
 		case VLM:
-			s += "\nVisual description: " + `{"tool":"locate-vlm","target":"small red button below the title"}`
+			s.WriteString(`
+locate-vlm　需要結合畫面語意、複雜空間關係或多個視覺線索才能辨認目標時使用。target 用一句能獨立定位的描述，寫明目標與附近參照物的關係。
+{"tool":"locate-vlm","target":"empty space between the two panels"}`)
 		}
 	}
-	return s
+	return s.String()
 }
 
 type Request struct {

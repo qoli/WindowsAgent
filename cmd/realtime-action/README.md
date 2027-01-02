@@ -446,6 +446,14 @@ inference profile's `tools.locate` settings, inheriting the base profile
 (local Qwen4 by default). A profile alone does not enable it. Normal checks
 skip the disabled VLM profile. Full configuration checks still validate it.
 
+Decide sees selection guidance for each enabled locator. A button identified
+by its printed label, including a single letter or digit, uses the exact
+visible text with `locate-text`. Use `locate-object` for an item recognizable
+by its appearance with the label hidden. Use `locate-vlm` when identifying
+the target requires scene context or complex spatial relationships.
+If localization fails and no input was sent, Decide reassesses the target
+and tool on the next frame. Go never switches locators automatically.
+
 ### JSON decisions
 
 With `task.observePrompt`, Decide returns one JSON object. A drag can
