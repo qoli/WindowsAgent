@@ -224,12 +224,15 @@ func TestBoundariesAndInvalidAnswers(t *testing.T) {
 		t.Fatal(point, err)
 	}
 	s, m := fixtureSession(t, "DONE")
-	m.corrupt = func(r *qwen4.Result) { r.Frame.Evidence.Sequence++ }
+	m.corrupt = func(r *qwen4.Result) {
+		m.corrupt = nil
+		r.Frame.Evidence.Sequence++
+	}
 	if _, err := s.Next(ctx, allowBoundary); err != ErrFrame {
 		t.Fatal(err)
 	}
-	if _, err := s.Next(ctx, allowBoundary); err != ErrClosed {
-		t.Fatal("retried broken generation")
+	if next, err := s.Next(ctx, allowBoundary); err != nil || next.Op != Done || next.StabilityFrames[0].Sequence <= m.windows[0][3].Sequence {
+		t.Fatal("did not discard the mismatched answer and read a fresh frame", err)
 	}
 }
 

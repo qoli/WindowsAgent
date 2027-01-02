@@ -305,17 +305,22 @@ profile uses `https://api.openai.com/v1/responses` with `store: false`.
 
 Responses accepts a model-specific subset of `none`, `minimal`, `low`,
 `medium`, `high`, `xhigh` and `max`. The server validates availability
-and model-specific parameters. A rejected setting ends the episode.
+and model-specific parameters.
 
-### Remote inference disconnects
+### Turn errors
 
-If a Responses, Chat Completions or Realtime connection drops during
-inference, the runner records `MODEL_API_TRANSPORT` and discards that turn.
-The next turn starts with four fresh Stability frames in the same episode.
-The runner preserves prior receipts and never resends the failed request,
-switches providers or acts on partial output. Each interrupted turn counts
-as a discard, with no synthetic `WAIT`. STOP and deadlines still apply.
-An input transport failure or missing receipt remains terminal.
+Once a turn has its four frames, an error during inference, parsing,
+localization or input preflight discards the unsent proposal. This includes
+disconnects, API rejections, per-request timeouts and truncated output.
+The journal records the reason in `discard`. The next turn starts with four
+fresh Stability frames. It keeps the same episode, tool settings, history
+and receipts. No failed request or input is replayed. A discard does not
+count as `WAIT`. Already parsed decisions still count toward the budget.
+
+Repeated failures can keep producing new turns until STOP or an episode
+limit applies. Invalid startup configuration, a lost feed, journal failure,
+episode cancellation or expiry, and uncertain input delivery still stop
+execution.
 
 ### Chat Completions gateways
 
@@ -595,8 +600,8 @@ The last command requires adding `locate-vlm` to the default list. The VLM-only 
   All interpreters default to `python3`. No model downloads occur. Offline profile checks
   do not load detector dependencies.
 - Domain misses discard the proposal and pass the error to the next
-  Decide. Worker and protocol failures end the episode. No tool is
-  substituted. The turn journal records endpoint requests, viewport
+  decision. A broken worker is released. The next request for that tool
+  starts it with the same settings. The turn journal records endpoint requests, viewport
   attempts, candidates, points, timing and failures under `locations`.
 
 For `locate-vlm`, the worker receives the pinned image, one description
@@ -879,8 +884,8 @@ The prompt and image are separate. The check output and manifest report
 the resolved settings for each tool. The answer's `reasoningTokens` count
 is part of `generatedTokens`. The runtime omits reasoning text and scores.
 Reaching the limit without a complete
-answer ends the episode with `QWEN4_OUTPUT_LIMIT` without dispatching a
-partial command or retrying.
+answer records `QWEN4_OUTPUT_LIMIT` and discards the current turn.
+Partial commands cannot reach dispatch.
 
 The existing `tokenBudget` and `tokenBudgetByStage` keys report request
 and truncation counts. Turn records keep the prompt, stage, elapsed time,

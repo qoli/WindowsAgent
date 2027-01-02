@@ -69,17 +69,25 @@ func (w *Workers) start(tool string) (*child, error) {
 	return c, nil
 }
 
+func (w *Workers) retire(tool string) error {
+	c := w.children[tool]
+	delete(w.children, tool)
+	c.in.Close()
+	if c.cmd == nil {
+		return nil
+	}
+	timer := time.AfterFunc(5*time.Second, func() { _ = c.cmd.Process.Kill() })
+	defer timer.Stop()
+	if err := c.cmd.Wait(); err != nil {
+		return fmt.Errorf("%s worker exited: %w", tool, err)
+	}
+	return nil
+}
+
 func (w *Workers) Close() error {
 	var errs []error
-	for k, c := range w.children {
-		delete(w.children, k)
-		c.in.Close()
-		timer := time.AfterFunc(5*time.Second, func() { _ = c.cmd.Process.Kill() })
-		err := c.cmd.Wait()
-		timer.Stop()
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s worker exited: %w", k, err))
-		}
+	for k := range w.children {
+		errs = append(errs, w.retire(k))
 	}
 	return errors.Join(errs...)
 }
@@ -110,7 +118,7 @@ func (w *Workers) Detect(ctx context.Context, p *evidencereader.Sample, r Reques
 	return result, nil
 }
 
-func (w *Workers) detectOne(ctx context.Context, p *evidencereader.Sample, r Request) (Result, error) {
+func (w *Workers) detectOne(ctx context.Context, p *evidencereader.Sample, r Request) (result Result, err error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
@@ -120,7 +128,16 @@ func (w *Workers) detectOne(ctx context.Context, p *evidencereader.Sample, r Req
 	}
 	w.seq++
 	stop := context.AfterFunc(ctx, func() { _ = c.cmd.Process.Kill() })
-	defer stop()
+	defer func() {
+		stop()
+		if err != nil {
+			// A failed exchange can leave an unread reply or a dead pipe.
+			// Only a new request may start this tool again.
+			if exit := w.retire(r.Tool); exit != nil {
+				err = errors.Join(err, exit)
+			}
+		}
+	}()
 	req := map[string]any{"seq": w.seq, "request": r, "width": p.Width, "height": p.Height, "sha": p.SHA256}
 	if r.Tool == Text {
 		req["viewport"] = r.Viewport(p.Width, p.Height)

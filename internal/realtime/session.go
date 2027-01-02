@@ -200,7 +200,8 @@ func (s *Session) pin(p *evidencereader.Sample) error {
 
 var literalTextCommand = regexp.MustCompile(`(?i)\bTEXT\b`)
 
-// Model rejections and localization misses can replan before dispatch.
+// Only parser and locator feedback belongs in the next prompt. Operational
+// errors remain in the journal, even when the turn can be discarded.
 func invalidAnswer(err error) bool {
 	var miss locator.Miss
 	return errors.As(err, &miss) || err == locator.ErrDisabled || err == locator.ErrRequest || err == qwen4.ErrOutput || err == ErrOutput || err == ErrPoint
@@ -233,8 +234,12 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 				}
 			}
 		}
-		if err != nil && !invalidAnswer(err) && err != errNoInputs && err != qwen4.ErrModelTransport &&
-			!errors.Is(err, ErrSuperseded) && !errors.Is(err, qwen4.ErrChanged) {
+		// Assigning an ID starts a turn on a complete Stability window.
+		// Any error inside that turn leaves the session available for the
+		// next one. Acquisition, cancellation and journal failures belong
+		// to the enclosing session.
+		if err != nil && (ctx.Err() != nil || errors.Is(err, ErrJournal) ||
+			(t.ID == "" && !errors.Is(err, ErrSuperseded) && !errors.Is(err, qwen4.ErrChanged))) {
 			s.terminal = true
 		}
 	}()

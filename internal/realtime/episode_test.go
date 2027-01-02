@@ -378,19 +378,48 @@ func TestPromptAdvertisesOnlyRemainingOperations(t *testing.T) {
 	}
 }
 
-type contextFullLive struct{ *fakeLive }
-
-func (f *contextFullLive) Ask(_ context.Context, _ string, limit int) (qwen4.Result, error) {
-	if limit != 1500 {
-		return qwen4.Result{}, fmt.Errorf("unexpected limit %d", limit)
-	}
-	return qwen4.Result{Answer: &qwen4.Answer{Metrics: qwen4.Metrics{Tokens: limit, Finish: "length"}}}, qwen4.ErrLimit
+type interruptedObserve struct {
+	*fakeLive
+	firstErr error
 }
 
-func TestOutputLimitStopsWithoutRetry(t *testing.T) {
-	e, f, h := episodeFixture(t)
-	e.session.stream = &contextFullLive{f}
-	if err := e.run(context.Background()); !errors.Is(err, qwen4.ErrLimit) || h.calls != 0 || e.result.TokenBudget != (BudgetCounts{Requests: 2, Truncations: 1}) {
+func (f *interruptedObserve) Ask(ctx context.Context, prompt string, limit int) (qwen4.Result, error) {
+	err := f.firstErr
+	f.firstErr = nil
+	if err == nil {
+		return f.fakeLive.Ask(ctx, prompt, limit)
+	}
+	if err == qwen4.ErrLimit {
+		return qwen4.Result{Answer: &qwen4.Answer{Metrics: qwen4.Metrics{Tokens: limit, Finish: "length"}}}, err
+	}
+	return qwen4.Result{}, err
+}
+
+func TestTurnErrorStartsNewStabilityWindow(t *testing.T) {
+	for _, fault := range []error{qwen4.ErrLimit, context.DeadlineExceeded, errors.New("unknown worker error")} {
+		t.Run(fault.Error(), func(t *testing.T) {
+			e, f, h := liveEpisodeFixture(t, "READY", "READY", "fresh", "DONE")
+			s := &interruptedObserve{fakeLive: f, firstErr: fault}
+			e.stream, e.session.stream = s, s
+			e.config.Limits.Decisions = 1
+			want := BudgetCounts{Requests: 5}
+			if fault == qwen4.ErrLimit {
+				want.Truncations = 1
+			}
+			if err := e.run(context.Background()); err != nil || e.result.End != "model_done" || h.calls != 0 ||
+				e.result.TokenBudget != want || e.result.Discarded != 1 || f.barriers != 1 ||
+				len(f.windows) != 2 || f.windows[1][0].Sequence <= f.windows[0][3].Sequence {
+				t.Fatal(err, e.result)
+			}
+		})
+	}
+}
+
+func TestUnsentPreflightErrorDropsPendingProposal(t *testing.T) {
+	e, m, h := episodeFixture(t, "CLICK panel", "500,500", "DONE")
+	h.failure = errors.New("preflight unavailable")
+	if err := e.run(context.Background()); err != nil || e.result.End != "model_done" || e.result.Discarded != 1 ||
+		e.result.Decisions != 2 || h.preflight != 1 || h.calls != 0 || m.barriers != 1 || e.session.pending != nil {
 		t.Fatal(err, e.result)
 	}
 }

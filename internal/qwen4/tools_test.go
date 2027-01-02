@@ -211,3 +211,38 @@ func TestToolSelectionAndStartFailClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBrokenToolReleasesWorkerButKeepsFeed(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	s, feed, _, _ := testStream(t)
+	plan := simulatedPlan(t, "language")
+	selectTool := bindToolFixture(t, s, map[string]EnginePlan{"observe": plan, "locate": plan})
+	selectTool("observe")
+	if r, err := s.Ask(ctx, "a", 5); err != nil || r.Answer.Text != "no" {
+		t.Fatal("unexpected initial frame", err, r.Answer)
+	}
+	worker := s.tools.slots["observe"].worker
+	first := worker.engine.(*Native)
+	first.language.kill()
+	selectTool("locate")
+	if _, err := s.Ask(ctx, "a", 5); !errors.Is(err, ErrLanguage) {
+		t.Fatal("expected broken language worker", err)
+	}
+	if worker.engine != nil || worker.key != 0 || first.language != nil || first.vision != nil {
+		t.Fatal("failed worker or checkpoint retained")
+	}
+	if err := s.Barrier(); err != nil {
+		t.Fatal(err)
+	}
+	feed.publish(2, 1)
+	feed.last.Pixels[0] = 0 // the simulated encoder maps this new pixel to "yes"
+	if _, err := s.Begin(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	selectTool("observe")
+	r, err := s.Ask(ctx, "a", 5)
+	if err != nil || r.Answer.Text != "yes" || r.Frame.Evidence.Sequence != 2 || r.ReusedImage != 0 || worker.engine == first {
+		t.Fatal("new frame did not use a fresh worker", err, r)
+	}
+}

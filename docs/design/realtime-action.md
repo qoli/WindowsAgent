@@ -140,15 +140,16 @@ tools. The existing Go parser, permissions, evidence barriers, cancellation
 and foreground checks apply to every model. The experimental API adapters
 require signed-in Windows acceptance before live deployment.
 
-A remote inference interrupted by a lost connection ends only that turn.
-The runner records `MODEL_API_TRANSPORT` on the request and a `discard`
-event, advances the capture barrier, and starts again at Stability. It
-keeps the same episode, model selection, history and budgets. A decision
-already parsed before a Locate interruption still counts. The adapter
-never resends the failed request. The next turn may open a new connection.
-This path only applies before input preflight. API rejections, invalid
-protocol responses, deadlines, cancellation, device failures and uncertain
-writes retain their terminal behavior.
+The runner assigns a turn ID once it has a complete Stability window.
+Failure during that turn, through input preflight, discards the unsent
+proposal. The journal retains the cause and the runner advances the capture
+barrier before the next Stability window. The rule is independent of the
+tool and error code. For example, a model disconnect, request timeout or
+failure to locate the second drag endpoint cannot replay a request, spend
+an input or erase an earlier receipt. A parsed decision still counts.
+Only model output errors and locator misses supply corrective feedback.
+STOP, episode deadlines, lost capture or journal integrity and uncertain
+dispatch remain terminal.
 
 ## Resident inference
 
@@ -164,7 +165,9 @@ computes all visual features. Further questions can branch from the
 image-only prefix. New observations invalidate the old handle even if the
 pixels match.
 Cancellation discards the answer and drains the interrupted request before
-another can start. A broken worker ends the session.
+another can start. A tool group releases a broken worker and starts the
+same plan on its next use. A standalone stream without a plan stops if
+its borrowed worker fails.
 An answer is evidence for the episode runner. It grants no input authority.
 
 The [Go stream](../../internal/qwen4/stream.go) separates the Evidence

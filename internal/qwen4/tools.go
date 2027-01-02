@@ -79,12 +79,16 @@ func (g *toolGroup) OpenStream(ctx context.Context, r evidencereader.FrameStream
 
 func (g *toolGroup) Close() {
 	for _, w := range g.workers {
-		if w.engine != nil {
-			w.engine.Close()
-			w.engine = nil
-		}
-		w.key = 0
+		w.close()
 	}
+}
+
+func (w *toolWorker) close() {
+	if w.engine != nil {
+		w.engine.Close()
+		w.engine = nil
+	}
+	w.key = 0
 }
 
 // SelectTool is called by the sole turn owner before asking a question.

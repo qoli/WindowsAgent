@@ -103,14 +103,15 @@ func TestLocatorRejection(t *testing.T) {
 	}
 }
 
-func TestLocatorWorkerErrorTerminal(t *testing.T) {
-	e, _, h := liveEpisodeFixture(t, "READY", "read", "CLICK "+iconRequest)
+func TestLocatorWorkerErrorDiscardsTurn(t *testing.T) {
+	e, m, h := liveEpisodeFixture(t, "READY", "read", "CLICK "+iconRequest, "READY", "fresh", "HANDOFF")
 	fault := errors.New("worker failure")
 	if err := e.session.SetLocators(nil, &fakeDetector{err: fault}); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.run(context.Background()); !errors.Is(err, fault) || h.calls != 0 || e.result.Discarded != 0 {
-		t.Fatal(err)
+	if err := e.run(context.Background()); err != nil || h.calls != 0 || e.result.Discarded != 1 ||
+		e.result.End != "handoff" || m.barriers != 1 || strings.Contains(m.prompts[5], fault.Error()) {
+		t.Fatal(err, e.result)
 	}
 }
 

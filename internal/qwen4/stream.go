@@ -241,8 +241,15 @@ func (s *Stream) ask(ctx context.Context, b branch) (Result, error) {
 	switch {
 	case errors.Is(err, ErrVision), errors.Is(err, ErrLanguage), errors.Is(err, ErrPrefix):
 		s.drop()
-		s.stopped = true
-		return Result{}, err
+		if slot, ok := s.session.engine.(*toolSlot); ok {
+			// The failed worker cannot reuse its pipes or checkpoints.
+			// Keep the feed alive. Its plan starts a new engine on demand.
+			slot.worker.close()
+		} else {
+			// A standalone stream borrows a single engine without a plan.
+			s.stopped = true
+		}
+		return res, err
 	case ctx.Err() != nil:
 		s.drop()
 		return Result{}, ctx.Err()

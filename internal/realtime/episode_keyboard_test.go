@@ -65,7 +65,8 @@ func TestEpisodeKeyLimitsAndBarriers(t *testing.T) {
 		{"budget", "PRESS Key_9", "HOLD 50 Key_W", nil, 1},
 		{"last decision", "PRESS Key_9", "WAIT", nil, 1},
 		{"superseded", "PRESS Key_9", "HANDOFF", nil, 0},
-		{"preflight", "PRESS Key_9", "WAIT", ErrBinding, 0},
+		{"preflight", "PRESS Key_9", "WAIT", nil, 0},
+		{"journal", "PRESS Key_9", "WAIT", ErrJournal, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, f, h := episodeFixture(t, tc.first, tc.second, "HANDOFF")
@@ -79,15 +80,22 @@ func TestEpisodeKeyLimitsAndBarriers(t *testing.T) {
 				f.revoke = true
 			case "preflight":
 				h.failure = ErrBinding
+			case "journal":
+				h.failure = ErrJournal
 			}
 			err := e.run(context.Background())
-			if !errors.Is(err, tc.fail) || h.calls != tc.calls || e.result.Receipts != tc.calls || f.barriers != tc.calls+e.result.Vetoes {
+			if tc.name == "preflight" {
+				if err != nil || h.preflight != 1 || h.calls != 0 || e.result.Receipts != 0 || e.result.Discarded != 1 ||
+					e.result.Waits != 1 || f.barriers != 2 || e.result.End != "handoff" {
+					t.Fatal("failed key preflight must leave the next turn available", err, e.result)
+				}
+			} else if !errors.Is(err, tc.fail) || h.calls != tc.calls || e.result.Receipts != tc.calls || f.barriers != tc.calls+e.result.Vetoes {
 				t.Fatalf("error=%v, calls=%d, barriers=%d, result=%+v", err, h.calls, f.barriers, e.result)
 			}
 			if tc.name == "last decision" && e.result.End != "decision_budget" {
 				t.Fatal(e.result)
 			}
-			if tc.fail == nil && tc.name != "last decision" && tc.name != "superseded" && (h.preflight != tc.calls || e.result.Vetoes != 2-tc.calls || e.result.End != "handoff") {
+			if tc.fail == nil && tc.name != "last decision" && tc.name != "superseded" && tc.name != "preflight" && (h.preflight != tc.calls || e.result.Vetoes != 2-tc.calls || e.result.End != "handoff") {
 				t.Fatal("blocked key was sent or ended the episode")
 			}
 			if tc.name == "superseded" && e.result.Discarded != 1 {

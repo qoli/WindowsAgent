@@ -39,6 +39,9 @@ func TestObjectWorkers(t *testing.T) {
 			if err != tc.wantErr {
 				t.Fatal(err)
 			}
+			if err == ErrProtocol && (workers.children[containerWorker] != nil || workers.children[Object] == nil) {
+				t.Fatal("failed detector retained or healthy detector evicted")
+			}
 			check := func(w *workerInput, want string) {
 				var job struct{ Request json.RawMessage }
 				line, e := w.ReadBytes('\n')

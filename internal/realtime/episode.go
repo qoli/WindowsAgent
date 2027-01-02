@@ -215,11 +215,29 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 // An unsent turn cannot be resumed on the next frame. Drop the whole
 // proposal and exclude captures already in flight when it failed.
 func (e *episode) discardTurn(t Turn, reason error) error {
+	if e.session.pending != nil {
+		if err := e.session.Discard(t.ID); err != nil {
+			return err
+		}
+	}
+	if invalidAnswer(reason) {
+		stage := e.session.mode.DecisionStage()
+		if n := len(t.Budgets); n > 0 {
+			stage = t.Budgets[n-1].Stage
+		}
+		if len(t.Locations) > 0 {
+			stage = Locate
+		}
+		e.session.feedback = string(stage) + " returned " + reason.Error() + ". No input was sent."
+	}
 	e.result.Discarded++
 	if err := e.log.Record("discard", map[string]any{"proposal": t.ID, "reason": reason.Error()}); err != nil {
 		return err
 	}
-	return e.stream.Barrier()
+	if err := e.stream.Barrier(); err != nil {
+		return errors.Join(reason, err)
+	}
+	return nil
 }
 
 func (e *episode) run(ctx context.Context) error {
@@ -248,14 +266,7 @@ func (e *episode) run(ctx context.Context) error {
 				return err2
 			}
 		}
-		// Only inference can take this path. Keep the last real receipt and
-		// feedback intact. Never replay a request or an uncertain dispatch.
-		if err == qwen4.ErrModelTransport {
-			if err := e.discardTurn(t, err); err != nil {
-				return err
-			}
-			continue
-		}
+		inputsBefore := e.result.Inputs
 		if err == nil {
 			if err = e.check(ctx); err != nil {
 				return err
@@ -276,18 +287,7 @@ func (e *episode) run(ctx context.Context) error {
 				return ErrOutput
 			}
 		}
-		if invalidAnswer(err) {
-			stage := e.session.mode.DecisionStage()
-			if n := len(t.Budgets); n > 0 {
-				stage = t.Budgets[n-1].Stage
-			}
-			if len(t.Locations) > 0 {
-				stage = Locate
-			}
-			e.session.feedback = string(stage) + " returned " + err.Error() + ". No input was sent."
-			if err := e.discardTurn(t, err); err != nil {
-				return err
-			}
+		if err == nil {
 			continue
 		}
 		if err == errNoInputs {
@@ -318,8 +318,16 @@ func (e *episode) run(ctx context.Context) error {
 			}
 			continue
 		}
-		if err != nil {
+		// Fail open for any unsent turn, independent of the tool or its
+		// error code. Once Dispatch starts, only the receipt can resolve it.
+		if e.session.terminal || t.ID == "" || e.result.Inputs != inputsBefore || errors.Is(err, ErrJournal) {
 			return err
+		}
+		if stop := e.check(ctx); stop != nil {
+			return stop
+		}
+		if failure := e.discardTurn(t, err); failure != nil {
+			return failure
 		}
 	}
 	e.result.End = "decision_budget"
