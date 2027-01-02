@@ -2,7 +2,10 @@ package realtime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -32,9 +35,47 @@ func TestTypedLocatorDrag(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.session.scope = DesktopScope()
+	e.session.journal = e.log
 	turn, err := e.session.Next(context.Background(), allowBoundary)
 	if err != nil || len(f.frames) != 2 || f.frames[0] != turn.Sample || f.frames[1] != turn.Sample || turn.Point != (Point{50, 35}) || turn.To != turn.Point || len(turn.Locations) != 2 || len(s.prompts) != 3 {
 		t.Fatalf("%+v %v", turn, err)
+	}
+	raw, err := os.ReadFile(filepath.Join(e.log.root, "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		var row struct {
+			Event string
+			Data  struct {
+				ID       string
+				Index    int
+				Request  locator.Request
+				Location Localization
+			}
+		}
+		if err := json.Unmarshal([]byte(line), &row); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(row.Event, "locator.") {
+			continue
+		}
+		if n >= 4 || row.Data.ID != turn.ID || row.Data.Index != n/2 {
+			t.Fatal(row)
+		}
+		want := turn.Locations[n/2]
+		if n%2 == 0 {
+			if row.Event != "locator.start" || row.Data.Request.Tool != want.Request.Tool {
+				t.Fatal(row)
+			}
+		} else if row.Event != "locator.result" || row.Data.Location.Point == nil || *row.Data.Location.Point != *want.Point || row.Data.Location.ElapsedMS != want.ElapsedMS {
+			t.Fatal(row)
+		}
+		n++
+	}
+	if n != 4 {
+		t.Fatal(n)
 	}
 	prompt := s.prompts[2]
 	if !strings.Contains(prompt, `"relation":"LEFT@1, BOTTOM@2"`) || strings.Contains(prompt, locator.VLM) || !strings.Contains(prompt, locator.Text) || !strings.Contains(prompt, locator.Object) {

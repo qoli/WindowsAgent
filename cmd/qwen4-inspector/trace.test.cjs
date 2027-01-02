@@ -2,9 +2,9 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const { observationGuidance, guideComparison, visionSummary, beginInference, finishInference, attachInput, inputViews, inferenceSteps, stepRow, inferencePanels } = vm.runInNewContext(
+const { traceTurn, recordLocator, observationGuidance, guideComparison, visionSummary, beginInference, finishInference, attachResponse, attachInput, inputViews, inferenceSteps, stepRow, inferencePanels } = vm.runInNewContext(
   fs.readFileSync(__dirname + "/trace.js", "utf8") +
-    "\n;({observationGuidance,guideComparison,visionSummary,beginInference,finishInference,attachInput,inputViews,inferenceSteps,stepRow,inferencePanels})",
+    "\n;({traceTurn,recordLocator,observationGuidance,guideComparison,visionSummary,beginInference,finishInference,attachResponse,attachInput,inputViews,inferenceSteps,stepRow,inferencePanels})",
   { esc: String, details: () => "", json: JSON.stringify, fmt: String },
 );
 
@@ -344,7 +344,8 @@ test("independent Observe guidance keeps the full guide and appears in compariso
   assert.equal(observationGuidance(task), "First stage");
   const current = { ...task, observePrompt: "Find a route\nKeep labels" };
   assert.equal(observationGuidance(current), current.observePrompt);
-  assert.ok(guideComparison(current).includes(current.observePrompt + "\n" + task.guide));
+  assert.ok(guideComparison(current).includes("[OBSERVE]\n" + current.observePrompt));
+  assert.ok(guideComparison(current).includes(task.guide));
   assert.notEqual(guideComparison(task), guideComparison(current));
 });
 
@@ -357,4 +358,83 @@ test("Observe identifies intent and legacy readings from the recorded prompt", (
     const steps = inferenceSteps({ tokenBudgets: [{ stage: "observe", prompt }] });
     assert.ok(stepRow({ steps }, steps[0], 0, false).includes(label));
   }
+});
+
+test("journal response survives a rejected turn and wins over branch summaries", () => {
+  const turns = [];
+  const data = { id: "t", stage: "decide" };
+  beginInference(turns, { data });
+  const row = { ...data, index: 0, generatedTokens: 95, text: "unvalidated reply" };
+  for (const mismatch of [{ id: "other" }, { index: 1 }, { stage: "observe" }])
+    assert.equal(attachResponse(turns[0], { ...row, ...mismatch }), undefined);
+  attachResponse(turns[0], row);
+  assert.match(inferencePanels(turns[0], 0), /unvalidated reply/);
+  finishInference(turns, { data: { turn: { id: "t",
+    branches: [{ stage: "decide", answer: { text: "summary" } }],
+    tokenBudgets: [{ stage: "decide", generatedTokens: 95 }],
+  } } });
+  turns[0].events.push({ event: "discard", data: { proposal: "t", reason: "LOCATE_INVALID_REQUEST" } });
+  const html = inferencePanels(turns[0], 0);
+  assert.match(html, /定位請求無效，未派發/);
+  assert.match(html, /unvalidated reply/);
+  assert.doesNotMatch(html, /紀錄未保存回應原文/);
+});
+
+test("response-only steps survive missing budgets and redactions stay masked", () => {
+  const turns = [];
+  const data = { id: "t", stage: "locate" };
+  beginInference(turns, { data });
+  attachResponse(turns[0], { ...data, index: 0, text: "first" });
+  beginInference(turns, { data });
+  attachResponse(turns[0], { ...data, index: 1, responseRedacted: true });
+  finishInference(turns, { data: { turn: { id: "t" } } });
+  assert.match(inferencePanels(turns[0], 0), /first/);
+  assert.match(inferencePanels(turns[0], 1), /已遮蔽/);
+  assert.match(inferencePanels(turns[0], 1), /data-copy-response disabled/);
+});
+
+test("both drag endpoints remain distinct, including failed detector calls", () => {
+  const request = { tool: "locate-object", object: "card" };
+  const original = { op: "DRAG", steps: [{ stage: "decide" }], locations: [
+    { request, point: { x: 0, y: 5 }, elapsedMs: 400 },
+    { request, failure: "OBJECT_NOT_FOUND", elapsedMs: 1500 },
+  ] };
+  const t = traceTurn(original);
+  assert.equal(original.steps.length, 1);
+  assert.equal(t.steps.length, 3);
+  assert.equal(t.steps[2].label, "locate-object #2");
+  assert.match(stepRow(t, t.steps[1], 1, false), /起點 · \(0, 5\)/);
+  assert.match(stepRow(t, t.steps[2], 2, true), /終點 · OBJECT_NOT_FOUND/);
+  assert.match(inferencePanels(t, 2), /OBJECT_NOT_FOUND.*[\s\S]*card/);
+});
+
+test("live OCR before VLM keeps the original model indexes and one row per endpoint", () => {
+  const turns = [];
+  const start = { id: "t", op: "DRAG", index: 0, request: { tool: "locate-text" } };
+  beginInference(turns, { data: { id: "t", stage: "decide" } });
+  const t = turns[0];
+  recordLocator(t, "locator.start", start);
+  assert.equal(traceTurn(t).steps[1].pending, true);
+  const first = { request: start.request, point: { x: 10, y: 20 }, elapsedMs: 31 };
+  recordLocator(t, "locator.result", { ...start, location: first });
+  const request = { tool: "locate-vlm", target: "card" };
+  recordLocator(t, "locator.start", { ...start, index: 1, request });
+  beginInference(turns, { data: { id: "t", stage: "locate", prompt: "where" } });
+  const input = { text: "raw" };
+  attachInput(t, { id: "t", stage: "locate", index: 1, input });
+  const last = { request, elapsedMs: 80, point: { x: 5, y: 6 } };
+  recordLocator(t, "locator.result", { id: "t", index: 1, location: last });
+  const check = () => {
+    const rows = traceTurn(turns[0]).steps;
+    assert.equal(rows.length, 3);
+    assert.equal(rows[1].stage, "locate-text");
+    assert.equal(rows[2].label, "locate-vlm #1");
+    assert.equal(rows[2].input, input);
+    assert.equal(rows[2].elapsedMs, 80);
+    assert.equal(rows[2].pending, false);
+  };
+  check();
+  finishInference(turns, { data: { turn: { id: "t", op: "DRAG", locations: [first, last],
+    tokenBudgets: [{ stage: "decide" }, { stage: "locate", elapsedMs: 70 }] } } });
+  check();
 });

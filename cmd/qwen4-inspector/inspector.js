@@ -30,7 +30,8 @@ let revision,
   play,
   raf,
   page = "Live",
-  compare;
+  compare,
+  guideChoice;
 function stop() {
   clearInterval(play);
   play = null;
@@ -53,6 +54,7 @@ function openEpisode(i) {
   stop();
   stream?.close();
   index = i;
+  guideChoice = null;
   episode = catalog[i];
   journalClosed = false;
   events = [];
@@ -80,14 +82,24 @@ function connectStream(received) {
     received = position;
     const row = JSON.parse(e.data),
       d = row.data;
+    if (page === "Guide" && ["inference.start", "inference.input", "turn", "verification", "verification.prompt"].includes(row.event))
+      scheduleGuideRequests();
+    if (row.event === "inference.response") {
+      const step = attachResponse(turns.at(-1), d);
+      if (step && step === pending) pending = null;
+      if (step && page !== "Guide" && (page === "Performance" || turns[selected]?.steps.includes(step)))
+        schedule();
+      return;
+    }
     if (row.event === "inference.input") {
       if (d.stage === "proof") {
         proofTrace = { ...proofTrace, id: d.id, input: d.input, steps: proofTrace?.steps ?? [] };
       } else {
         const step = attachInput(turns.at(-1), d);
-        if (step && turns[selected]?.steps[stage] === step) {
+        if (step && selected === turns.length - 1 && page !== "Guide") {
           const button = $("[data-input]");
-          if (button) button.textContent = "Raw · 上下文";
+          const shown = traceTurn(turns[selected]).steps[stage];
+          if (button && (shown?.model ?? shown) === step) button.textContent = "Raw · 上下文";
         }
       }
       return;
@@ -104,7 +116,8 @@ function connectStream(received) {
       const step = appendThinking(proof ? proofTrace : turns.at(-1), d);
       if (!step || (page !== "Live" && page !== "Replay")) return;
       const t = turns[selected];
-      if (proof ? t?.id !== d.id : t?.steps[stage] !== step)
+      const shown = traceTurn(t)?.steps[stage];
+      if (proof ? t?.id !== d.id : (shown?.model ?? shown) !== step)
         return;
       const panel = $(proof ? ".proof-thinking" : "#step-panels");
       if (raf || !panel?.querySelector(".thinking")) return schedule();
@@ -118,7 +131,10 @@ function connectStream(received) {
       return;
     }
     events.push(row);
-    if (row.event === "inference.start") {
+    const locatorEvent = row.event === "locator.start" || row.event === "locator.result";
+    if (locatorEvent) {
+      recordLocator(turns.at(-1), row.event, d);
+    } else if (row.event === "inference.start") {
       pending = beginInference(turns, row);
     } else if (row.event === "turn") {
       pending = null;
@@ -152,11 +168,12 @@ function connectStream(received) {
       turns.at(-1).events.push(row);
     if (follow) {
       selected = Math.max(0, turns.length - 1);
-      stage = Math.max(0, (turns.at(-1)?.steps.length || 1) - 1);
+      stage = Math.max(0, (turns.length ? traceTurn(turns.at(-1)).steps.length : 1) - 1);
     }
     if (
       ((page === "Live" || page === "Replay") &&
         row.event === "discard" && d.proposal === turns[selected]?.id) ||
+      (locatorEvent && turns[selected]?.id === d.id && (page === "Live" || page === "Replay")) ||
       (page === "Live" && follow) ||
       (page === "Replay" &&
         (follow ||
@@ -229,6 +246,7 @@ function status() {
 function changePage(p) {
   stop();
   page = p;
+  if (p === "Guide") guideChoice = null;
   if (page === "Live") {
     if (latest >= 0 && latest !== index) {
       openEpisode(latest);
@@ -236,7 +254,7 @@ function changePage(p) {
     }
     follow = true;
     selected = Math.max(0, turns.length - 1);
-    stage = Math.max(0, (turns.at(-1)?.steps.length || 1) - 1);
+    stage = Math.max(0, (turns.length ? traceTurn(turns.at(-1)).steps.length : 1) - 1);
   }
   render();
 }
@@ -245,7 +263,7 @@ function choose(i) {
   stop();
   follow = false;
   selected = Math.max(0, Math.min(i, turns.length - 1));
-  const count = turns[selected]?.steps.length ?? 0;
+  const count = traceTurn(turns[selected])?.steps.length ?? 0;
   stage = Math.max(0, count - 1);
   render();
 }
@@ -254,7 +272,7 @@ function trace(t) {
   const rows = t.steps.map((s, i) => stepRow(t, s, i, stage === i));
   if (page === "Live") rows.reverse();
   return `<section class="trace"><div class="bar"><h2>Inference Trace</h2>${copyButton(reference(episode.manifest, t, b?.label ?? b?.stage), "複製此步 ID")}<div class="row"><small>${t.proof ? "Proof" : "Turn " + num(selected)}</small><button id="prev" ${selected ? "" : "disabled"}>‹</button><button id="next" ${selected + 1 < turns.length ? "" : "disabled"}>›</button></div></div>
- ${t.inProgress ? `<div class="meta mint">第 ${t.steps.length} 次推理 · ${esc(t.steps.at(-1)?.label.toUpperCase())}</div>` : ""}
+ ${t.inProgress ? `<div class="meta mint">第 ${t.steps.length} 步 · ${esc(t.steps.at(-1)?.label.toUpperCase())}</div>` : ""}
  ${proofTrace?.id === t.id && proofTrace ? `<div class="panels proof-thinking">${thinkingPanel(proofTrace.steps[0])}</div>` : ""}
  <div class="steps">${rows.join("")}</div>
  ${proofPrompt && !turns.at(-1)?.proof && t === turns.at(-1) ? details("Proof prompt", proofPrompt.prompt) : ""}
@@ -274,10 +292,12 @@ function timingPanel(title, screen, interval) {
   return `<div class="timings"><small>${title}</small><div>Screen-to-Action<b>${fmt(screen)}</b></div><div>Action-to-Action<b>${fmt(interval)}</b></div></div>`;
 }
 function replay() {
-  const t = turns[selected],
+  const t = traceTurn(turns[selected]),
     m = episode.manifest;
-  const msg =
-    pending && !result
+  const activeTool = t?.steps.at(-1);
+  const msg = activeTool?.location && activeTool.pending && !journalClosed && !result
+    ? esc(activeTool.label.toUpperCase()) + " · 定位中"
+    : pending && !result
       ? esc(pending.stage.toUpperCase()) + " · 等待結果"
       : result
         ? esc(result.error || result.end)
@@ -357,7 +377,7 @@ function wire() {
         stop();
       } else {
         selected++;
-        stage = Math.max(0, turns[selected].steps.length - 1);
+        stage = Math.max(0, traceTurn(turns[selected]).steps.length - 1);
       }
       render();
     }, 1700);
@@ -439,12 +459,68 @@ function diff(left, right) {
   }
   return out;
 }
+// A verification prompt may arrive before its completed Proof entry.
+function guideTurns() {
+  if (!proofPrompt || turns.at(-1)?.proof) return turns;
+  return [...turns, { proof: true, steps: [{
+    ...proofPrompt, stage: "proof", input: proofTrace?.input,
+  }] }];
+}
+
+function guideRequests() {
+  const list = guideTurns();
+  if (!list.length) return '<small>尚無推理請求</small>';
+  const n = guideChoice?.turn ?? Math.min(selected, list.length - 1);
+  const t = list[n];
+  const shown = traceTurn(t).steps[stage];
+  const i = guideChoice?.step ?? Math.max(0, shown?.location && !shown.model
+    ? t.steps.findLastIndex(s => s.stage === "decide")
+    : t.steps.indexOf(shown?.model ?? shown));
+  const step = t.steps[i];
+  const options = list.map((turn, j) =>
+    `<option value="${j}" ${j === n ? "selected" : ""}>${turn.proof ? "Proof" : "Turn " + num(j)} · ${esc(turn.op || (turn.inProgress ? "推理中" : "未派發"))}</option>`
+  ).join("");
+  const tabs = t.steps.map((item, j) =>
+    `<button data-guide-step="${j}" aria-pressed="${j === i}" class="${j === i ? "active" : ""}">${esc((item.label || item.stage).toUpperCase())}</button>`
+  ).join("");
+  return `<div class="guide-controls"><select id="guide-turn" aria-label="提示詞輪次">${options}</select>${tabs}</div>
+    ${step ? `<div class="guide-controls"><small>${step.input ? "已保存原始輸入序列" : "未取得原始輸入序列"}</small>
+    <button data-guide-copy ${step.prompt ? "" : "disabled"}>複製提示詞</button>
+    <button data-guide-raw="${i}" ${step.input ? "" : "disabled"}>Raw · 上下文</button></div>
+    <pre><span>${esc(step.prompt ?? "此步未保存提示詞。")}</span></pre>` : "<small>此輪未保存推理步驟。</small>"}`;
+}
+
+let guideFrame;
+function scheduleGuideRequests() {
+  if (guideFrame) return;
+  guideFrame = requestAnimationFrame(() => {
+    guideFrame = null;
+    if (page === "Guide") updateGuideRequests();
+  });
+}
+
+function updateGuideRequests() {
+  const panel = $("#guide-requests");
+  if (!panel) return;
+  const before = panel.querySelector("pre");
+  panel.innerHTML = guideRequests();
+  const after = panel.querySelector("pre");
+  if (before && after && before.textContent === after.textContent)
+    after.replaceWith(before);
+}
+
 function guide() {
-  if (episode.incomplete) return card("Journal", "未寫入 manifest，沒有指南快照。");
+  const requests = `<article class="timeline"><h3>Prompts · 逐輪提示詞</h3><div id="guide-requests">${guideRequests()}</div></article>`;
+  if (episode.incomplete) return requests + card("Journal", "未寫入 manifest，沒有指南快照。");
   const m = episode.manifest,
     c = m.configuration,
     t = c.task;
-  return `<div class="grid"><div class="stack">${card("Goal · 任務目標", t.goal)}${card(t.observePrompt ? "Observe · 專用提示詞" : "Read · 舊版讀屏問題", observationGuidance(t))}${card("Guide · 決策指南", t.guide)}${card("Proof · 終驗條件", t.condition)}</div>
+  const prompts = guidePrompts(t).map(([name, value]) => {
+    if (name === "OBSERVE" && !value)
+      return card("Read · 舊版指南首行", observationGuidance(t));
+    return card(esc(name) + " · 專用提示詞", value || "快照未設定專用提示詞");
+  }).join("");
+  return `${requests}<div class="grid"><div class="stack">${card("Goal · 任務目標", t.goal)}${card("Guide · 決策指南", t.guide)}${prompts}${card("Proof · 終驗條件", t.condition)}</div>
  <div class="stack">${card("Snapshot · " + (episode.verified ? "指南雜湊相符" : "⚠ 指南雜湊未通過驗證"), [m.start, m.episodePath || "未記錄來源路徑", m.guideSha256].join("\n"))}
  ${episode.journal?.taskId ? details("Journal · 第 " + episode.journal.episodeIndex + " 輪 · HANDOFF " + episode.journal.handoffRound, json(episode.journal)) : ""}
  ${card("Limits · 預算", json(c.limits))}${details("Scope · 權限", json(c.scope), true)}${details("Runtime", json(m.runtime))}${m.tools ? details("Tools · 各步驟設定", json(m.tools)) : ""}</div></div>
@@ -461,7 +537,7 @@ function timingReport() {
   const rows = turns.map((t, i) => {
     if (t.proof) return "";
     const action = byId.get(t.id);
-    const { duration, tools } = turnTiming(t);
+    const { duration, tools } = turnTiming(traceTurn(t));
     const metrics = tools.map(tool =>
       `<div class="tool-cost"><small>${esc(tool.name)}</small><b>${tool.pending ? "進行中" : fmt(tool.duration)}</b><span>${tool.tokens ?? "—"} tokens</span></div>`
     ).join("");
@@ -479,9 +555,10 @@ function timingReport() {
 }
 function performancePage() {
   const steps = turns
-    .flatMap((t) => t.steps)
-    .filter((s) => Number.isFinite(s.elapsedMs));
-  return `<div class="stack">${timingReport()}<article><h3>Inference · 已記錄的推理</h3><table><thead><tr>${["Stage", "請求", "生成 tokens", "平均耗時", "截斷", "調高預算", "使用擴容", "影像重用"].map((x) => "<th>" + x + "</th>").join("")}</tr></thead><tbody>${[
+    .flatMap((t) => traceTurn(t).steps)
+    .filter((s) => Number.isFinite(s.elapsedMs))
+    .map(s => s.location ? { ...s, stage: s.location.request?.tool || s.stage } : s);
+  return `<div class="stack">${timingReport()}<article><h3>Inference · 推理與工具呼叫</h3><table><thead><tr>${["Stage", "請求", "生成 tokens", "平均耗時", "截斷", "調高預算", "使用擴容", "影像重用"].map((x) => "<th>" + x + "</th>").join("")}</tr></thead><tbody>${[
     "stability",
     "observe",
     "read",
@@ -490,6 +567,7 @@ function performancePage() {
     "zoom",
     "inspect",
     "proof",
+    ...new Set(steps.filter(s => s.location).map(s => s.stage)),
   ]
     .map((k) => {
       const set = steps.filter((s) => s.stage === k),
@@ -499,7 +577,7 @@ function performancePage() {
         [
           k,
           set.length,
-          set.reduce(
+          set.some(s => s.location && !s.model) ? "—" : set.reduce(
             (n, s) => n + (s.generatedTokens ?? s.answer?.generatedTokens ?? 0),
             0,
           ),
@@ -536,11 +614,12 @@ function render() {
           (active > 1 ? " · " + active + " 個任務，顯示最新一個" : "")
         : "等待新任務";
   const goal = episode?.manifest.configuration.task.goal;
+  const latestTool = traceTurn(turns.at(-1))?.steps.at(-1);
   const label =
     episode && !follow
       ? "已暫停跟隨 · 點 Live 回到最新"
       : current
-        ? pending?.label?.toUpperCase() || events.at(-1)?.event || "準備中"
+        ? (latestTool?.pending ? latestTool.label : pending?.label)?.toUpperCase() || events.at(-1)?.event || "準備中"
         : episode
           ? "最近一次"
           : "";
@@ -595,11 +674,21 @@ document.onclick = (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   const d = b.dataset;
+  if (d.guideStep !== undefined) {
+    guideChoice = { turn: +$("#guide-turn").value, step: +d.guideStep };
+    return updateGuideRequests();
+  }
+  if (d.guideCopy !== undefined)
+    return copyReference($("#guide-requests pre").textContent, b.textContent);
+  if (d.guideRaw !== undefined) {
+    const n = +$("#guide-turn").value;
+    return showInput(guideTurns()[n], +d.guideRaw, n);
+  }
   if (d.copyResponse !== undefined && !b.disabled) {
     const body = b.closest(".reply").querySelector(".response-body > pre");
     return copyReference(body.textContent, b.textContent);
   }
-  if (d.input !== undefined) return showInput(turns[selected], stage);
+  if (d.input !== undefined) return showInput(traceTurn(turns[selected]), stage);
   if (d.reference) return copyReference(d.reference, b.textContent);
   if (d.page) changePage(d.page);
   if (d.turn !== undefined) {
@@ -610,7 +699,7 @@ document.onclick = (e) => {
   if (d.stage !== undefined) {
     follow = false;
     stop();
-    const t = turns[selected];
+    const t = traceTurn(turns[selected]);
     const next = +d.stage;
     if (next !== stage) {
       const prior = $(".step.active");
@@ -636,8 +725,13 @@ document.onclick = (e) => {
     $("#play").textContent = "▶";
   }
 };
+document.onchange = (e) => {
+  if (e.target.id !== "guide-turn") return;
+  guideChoice = { turn: +e.target.value, step: 0 };
+  updateGuideRequests();
+};
 $("#catalog").onchange = (e) => {
-  page = "Replay";
+  if (page !== "Guide") page = "Replay";
   openEpisode(+e.target.value);
 };
 async function refresh() {
@@ -706,11 +800,11 @@ async function refresh() {
 refresh();
 
 // Hold the selected request still while Live advances in the background.
-function showInput(turn, i) {
+function showInput(turn, i, turnIndex = selected) {
   const step = turn.steps[i], input = step.input;
   const modal = $("#model-input"), box = modal.querySelector("pre");
   const views = inputViews(step);
-  $("#input-title").textContent = "Turn " + num(selected) + " · " + (step.label || step.stage).toUpperCase();
+  $("#input-title").textContent = (turn.proof ? "Proof" : "Turn " + num(turnIndex)) + " · " + (step.label || step.stage).toUpperCase();
   const options = $("#input-options");
   function show(index) {
     const [name, text] = views[index];

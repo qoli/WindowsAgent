@@ -42,10 +42,20 @@ The viewer creates no additional store and has no control endpoints.
   frame is displayed with the configured vision dimensions and an optional
   proposal marker. Receipts confirm delivery only. Proof is a separate frame.
 - **Guide** reads the configuration snapshot from the manifest, verifies
-  SHA-256 over the original guide string, and compares goal, guide and
-  visible condition across episodes. It never reopens the episode source.
+  SHA-256 over the original guide string, and compares goal, guide, stage
+  prompts and visible condition across episodes. Select a turn and request
+  to inspect or copy its recorded prompt. Raw opens the matching worker input
+  when recorded. Neither view regenerates missing prompts from current code.
 - **Performance** summarizes recorded inference requests. A missing
   assessment leaves the stream open and cannot establish liveness.
+
+Inference Trace lists each recorded `turn.locations` endpoint in request
+order (newest first in Live), including detector failures. The runner emits
+`locator.start` and `locator.result` with a turn ID and zero-based endpoint
+index. Older runs show the same tools at turn completion. A VLM locator and
+its model request share one row. The elapsed time covers the whole locator
+call. Text and object detectors have no generated token count. Copies of
+step IDs use the occurrence of that tool in the turn, starting at one.
 
 For a [per-tool profile](../realtime-action/README.md#per-tool-inference),
 Live and Replay show the selected step's model, vision dimensions, effort
@@ -65,6 +75,14 @@ and refers to an already saved PNG. Subsequent requests carry the previous
 validated response. Live displays these in newest-first order until the
 final turn replaces the in-progress entry. Older runners expose prompts
 while running but only publish the frame and answers at turn completion. Old runs without prompts are displayed without reconstruction.
+
+New runners sync an `inference.response` row before frame checks in the
+runner, action parsing or localization. Live, Replay and trace lookup use
+the turn ID, zero-based request index and stage to match it. This row owns
+the decoded response even if the turn is discarded or never completed.
+A truncated request can contain a decoded prefix. Possible literal keyboard
+payloads are withheld with `responseRedacted` and `redactionReason`.
+Older journals still use branch answers, rejected responses and partials.
 
 Open **Raw · 上下文** in the Prompt panel to inspect one request while
 Live continues. The native runner emits `inference.input` after writing

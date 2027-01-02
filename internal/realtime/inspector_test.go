@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/qoli/WindowsAgent/internal/qwen4"
 )
 
 func TestInspectorPromptTranscript(t *testing.T) {
@@ -52,5 +54,31 @@ func TestInspectorPromptTranscript(t *testing.T) {
 		if requests[i] != p || completed[i] != p {
 			t.Fatalf("prompt %d changed", i)
 		}
+	}
+}
+
+func TestJournalResponsePrivacyAndPartial(t *testing.T) {
+	e, _, _ := liveEpisodeFixture(t)
+	for i, text := range []string{
+		"TEXT \"private\"",
+		`{"action":"te\u0078t","te\u0078t":"private"}`,
+		`{"action":"text","text":"private`,
+		`{"action":"text","action":"click","text":"private"}`,
+		`{"action":"drag","target":`,
+	} {
+		a := &qwen4.Answer{Partial: text}
+		a.Finish = "length"
+		if err := e.log.recordResponse("test", Decide, i, a, 42, qwen4.ErrLimit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join(e.log.root, "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := string(raw)
+	if strings.Contains(log, "private") || strings.Count(log, `"responseRedacted":true`) != 4 ||
+		strings.Count(log, `"truncated":true`) != 5 || !strings.Contains(log, "drag") {
+		t.Fatal("response privacy or partial retention failed")
 	}
 }

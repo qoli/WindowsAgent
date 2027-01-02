@@ -841,3 +841,32 @@ del {
 #input-options [aria-pressed=true] { color: var(--mint); border-color: var(--mint); }
 #copy-input { margin-left: auto; }
 body:has(#model-input[open]) { overflow: hidden; }
+
+.guide-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.guide-controls small {
+  margin-right: auto;
+}
+.guide-controls :is(button, select) {
+  padding: 6px 10px;
+  min-height: 34px;
+}
+#guide-requests pre {
+  height: clamp(150px, 30svh, 380px);
+  overflow: auto;
+}
+@media (pointer: coarse) {
+  .guide-controls :is(button, select) {
+    min-height: 44px;
+  }
+}
+
+.step b {
+  overflow-wrap: anywhere;
+}

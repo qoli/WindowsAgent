@@ -121,7 +121,12 @@ func TestStreamRevokesLateAnswer(t *testing.T) {
 		m.publish(3, 3)
 		close(e.drain)
 	}()
-	z, err := s.Ask(context.Background(), "wait", 12)
+	var observed *Answer
+	ctx := WithResponseTrace(context.Background(), func(a Answer, _ float64) { observed = &a })
+	z, err := s.Ask(ctx, "wait", 12)
+	if observed == nil || observed.Text != "late" {
+		t.Fatal("revocation lost decoded response")
+	}
 	if err != ErrChanged || z.Answer != nil || s.session.current != nil {
 		t.Fatalf("late publish: %+v %v", z, err)
 	}

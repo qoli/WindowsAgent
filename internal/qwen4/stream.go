@@ -235,6 +235,9 @@ func (s *Stream) ask(ctx context.Context, b branch) (Result, error) {
 	s.previous = nil
 	err := s.session.infer(work, o, b, &res)
 	res.ElapsedMS = elapsed(begin)
+	if sink, ok := ctx.Value(responseSinkKey{}).(func(Answer, float64)); ok && res.Answer != nil {
+		sink(*res.Answer, res.ElapsedMS)
+	}
 	switch {
 	case errors.Is(err, ErrVision), errors.Is(err, ErrLanguage), errors.Is(err, ErrPrefix):
 		s.drop()

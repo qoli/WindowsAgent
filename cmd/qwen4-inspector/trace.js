@@ -3,6 +3,8 @@
 // Keep the source frame and markers native. Only the selected request's
 // input size and generation settings change when switching steps.
 function visionSummary(manifest, step) {
+  if (step?.location && step.stage !== "locate")
+    return [step.stage.toUpperCase(), step.location.result?.model].filter(Boolean).join(" · ");
   const runtime = manifest.tools ? manifest.tools[step?.stage] : manifest.runtime;
   if (!runtime) return "Vision —";
   const size = "Vision " + runtime.width + " × " + runtime.height;
@@ -99,6 +101,23 @@ function attachInput(t, d) {
   return step;
 }
 
+// The journal response belongs to a request, even if Turn validation fails.
+function attachResponse(t, d) {
+  const step = t?.steps[d.index];
+  if (!t?.inProgress || t.id !== d.id || step?.stage !== d.stage || !step?.pending)
+    return;
+  applyResponse(step, d);
+  return step;
+}
+
+function applyResponse(step, d) {
+  step.response = d;
+  step.pending = false;
+  for (const key of ["generatedTokens", "elapsedMs", "truncated", "error"])
+    if (d[key] != null) step[key] = d[key];
+  step.responseRedacted = !!d.responseRedacted;
+}
+
 function inputViews(step) {
   const input = step.input;
   if (!input) return [["Prompt", step.prompt ?? "此紀錄未保存提示詞。"]];
@@ -113,27 +132,84 @@ function inputViews(step) {
   ];
 }
 
+function recordLocator(t, event, d) {
+  if (!t?.inProgress || t.id !== d.id || ![0, 1].includes(d.index)) return;
+  const entries = t.liveLocations ??= [];
+  if (event === "locator.start") {
+    if (d.index !== entries.length) return;
+    t.liveOp = d.op;
+    entries.push({ request: d.request, pending: true });
+  } else if (entries[d.index]?.pending) {
+    entries[d.index] = d.location;
+  }
+}
+
+// Keep request indexes in t.steps unchanged for inference.input/response.
+// A VLM endpoint wraps a model request, so display it only once.
+function traceTurn(t) {
+  const locations = t?.locations ?? t?.liveLocations;
+  if (!locations?.length) return t;
+  const models = t.steps.filter(s => s.stage === "locate");
+  const steps = t.steps.filter(s => s.stage !== "locate");
+  const counts = new Map();
+  for (const [index, location] of locations.entries()) {
+    const tool = location.request?.tool || "locator";
+    const model = tool === "locate-vlm" ? models.shift() : null;
+    const n = (counts.get(tool) || 0) + 1;
+    counts.set(tool, n);
+    const endpoint = (t.op || t.liveOp) === "DRAG" ? (index ? "終點" : "起點") : "目標";
+    steps.push({
+      ...model,
+      stage: model?.stage ?? tool,
+      label: tool + " #" + n,
+      endpoint, location, model,
+      elapsedMs: location.elapsedMs ?? model?.elapsedMs,
+      error: location.failure || model?.error,
+      pending: !!location.pending,
+    });
+  }
+  return { ...t, steps: steps.concat(models) };
+}
+
+function locatorPanels(s) {
+  const { request, point, failure, result } = s.location;
+  const title = esc(s.label.toUpperCase() + " · " + s.endpoint);
+  const output = s.pending ? "定位中…" : json({ failure, point, result });
+  return `<section class="reply"><h3>Result · 定位結果<small>${title}</small>
+    <button data-copy-response ${s.pending ? "disabled" : ""}>複製結果</button></h3>
+    <div class="response-body"><pre>${esc(output)}</pre></div></section>
+    <section class="prompt"><h3>Request · 工具參數<small>${title}</small></h3>
+    <pre>${esc(json(request))}</pre></section>`;
+}
+
 function inferencePanels(t, i, episodeIndex) {
   const s = t.steps[i];
   if (!s) return "";
+  if (s.location && !s.model) return locatorPanels(s);
   const label = esc((s.label || s.stage).toUpperCase());
   const prompt = s.prompt ?? "此紀錄未保存該次提示詞。";
-  const rejected = s.stage === "decide" && i === t.steps.length - 1 &&
-    (s.rejectedResponse || s.responseRedacted || t.events?.some(
-      e => e.event === "discard" && e.data?.proposal === t.id &&
-        e.data?.reason === "REALTIME_INVALID_DECISION",
-    ));
-  const raw = s.answer?.text || s.rejectedResponse || s.partial || s.verdict;
+  const finalDecision = s.stage === "decide" && i === t.steps.length - 1;
+  const discard = finalDecision && t.events?.find(
+    e => e.event === "discard" && e.data?.proposal === t.id,
+  )?.data.reason;
+  const rejection = discard === "LOCATE_INVALID_REQUEST"
+    ? "（定位請求無效，未派發）"
+    : finalDecision && (s.rejectedResponse || discard === "REALTIME_INVALID_DECISION")
+      ? "（指令格式無效，未派發）" : "";
+  const raw = s.response ? s.response.text :
+    s.answer?.text || s.rejectedResponse || s.partial || s.verdict;
   const count = s.generatedTokens ?? s.answer?.generatedTokens;
-  const missing = s.pending
-    ? "推理中，等待回應…"
-    : t.inProgress && !s.answer
-      ? "等待 Runner 寫入這一輪的回應。"
-      : count
-        ? `已生成 ${count} tokens，紀錄未保存回應原文。`
-        : "紀錄未保存回應原文。";
+  const missing = s.response
+    ? (s.response.error || "模型未傳回可顯示的文字。")
+    : s.pending
+      ? "推理中，等待回應…"
+      : t.inProgress && !s.answer
+        ? "等待 Runner 寫入這一輪的回應。"
+        : count
+          ? `已生成 ${count} tokens，紀錄未保存回應原文。`
+          : "紀錄未保存回應原文。";
   const response = s.responseRedacted
-    ? "含 TEXT 指令，已遮蔽回應原文。"
+    ? "可能含 TEXT 輸入，已遮蔽回應原文。"
     : raw || missing;
   const grid =
     !raw &&
@@ -146,7 +222,7 @@ function inferencePanels(t, i, episodeIndex) {
     ? `<h4>已解析的 GRID 請求</h4><pre>${esc(grid.Rows)} × ${esc(grid.Columns)}\n${esc(grid.Question)}</pre>`
     : "";
   return `<section class="reply" aria-labelledby="response-title">
- <h3 id="response-title">Response · 回應${rejected ? "（指令格式無效，未派發）" : ""}${s.truncated ? "（截斷）" : ""}<small>${label}</small>
+ <h3 id="response-title">Response · 回應${rejection}${s.truncated ? "（截斷）" : ""}<small>${label}</small>
  <button type="button" data-copy-response${raw && !s.responseRedacted ? "" : " disabled"}>複製回應</button></h3>
  <div class="response-body"><pre><span>${esc(response)}</span></pre>${parsed}</div></section>
  <section class="prompt" aria-labelledby="prompt-title">
@@ -154,8 +230,8 @@ function inferencePanels(t, i, episodeIndex) {
  <button data-input>${s.input ? "Raw · 上下文" : "查看上下文"}</button></h3>
  ${s.stage === "stability" ? stabilityImages(t.stabilityFrames, episodeIndex, s.pending) : ""}
  <pre>${esc(prompt)}</pre></section>
- <div class="panels">${thinkingPanel(s)}
- ${details("Inference metrics", json({ ...s, input: undefined, rejectedResponse: undefined, thinking: undefined, prompt: undefined, label: undefined }))}
+ <div class="panels">${s.location ? details("定位參數與結果 · " + s.endpoint, json(s.location), true) : ""}${thinkingPanel(s)}
+ ${details("Inference metrics", json({ ...s, model: undefined, location: undefined, response: undefined, input: undefined, rejectedResponse: undefined, thinking: undefined, prompt: undefined, label: undefined }))}
  </div>`;
 }
 
@@ -163,8 +239,18 @@ function observationGuidance(task) {
   return task.observePrompt ?? task.guide.split("\n", 1)[0].trim();
 }
 
+function guidePrompts(task) {
+  const keys = ["stabilityPrompt", "observePrompt", "decidePrompt", "locatePrompt"];
+  for (const key of Object.keys(task).sort())
+    if (key.endsWith("Prompt") && !keys.includes(key)) keys.push(key);
+  return keys.map(key => [key.slice(0, -6).toUpperCase(), task[key]]);
+}
+
 function guideComparison(task) {
-  return [task.goal, task.observePrompt ?? "", task.guide, task.condition].join("\n");
+  return [
+    ["Goal", task.goal], ["Guide", task.guide],
+    ...guidePrompts(task), ["Proof", task.condition],
+  ].map(([label, text]) => "[" + label + "]\n" + (text ?? "")).join("\n");
 }
 
 function stepRow(t, s, i, selected) {
@@ -182,15 +268,19 @@ function stepRow(t, s, i, selected) {
       zoom: "放大檢視",
       inspect: "檢查",
     }[s.stage] || "推理";
-  const description = s.pending
+  const point = s.location?.point;
+  const description = s.location
+    ? s.endpoint + " · " + (s.pending ? "定位中" : s.error ||
+      (point ? "(" + point.x + ", " + point.y + ")" : "未記錄座標"))
+    : s.pending
     ? "推理中"
     : s.truncated
       ? "截斷"
       : s.error || name;
-  const icon =
+  const icon = s.location ? "⌖" :
     { stability: "◷", observe: "▧", read: "▧", decide: "◇", locate: "⌖", proof: "✓", zoom: "⌕" }[s.stage] ||
     "·";
-  return `<button class="step ${s.truncated ? "warn" : ""} ${selected ? "active" : ""}" aria-current="${selected}" data-stage="${i}" aria-controls="step-panels">
+  return `<button class="step ${s.truncated || s.error ? "warn" : ""} ${selected ? "active" : ""}" aria-current="${selected}" data-stage="${i}" aria-controls="step-panels">
  <i>${icon}</i><span><b>${esc(label.toUpperCase())}</b><small>${esc(description)}</small></span>
  <span><small>Tokens</small>${esc(s.generatedTokens ?? s.answer?.generatedTokens ?? "—")}${s.limit ? " / " + esc(s.limit) : ""}</span>
  <span><small>Time</small>${fmt(s.elapsedMs)}</span></button>`;
@@ -219,6 +309,7 @@ function beginInference(turns, row) {
   const last = t.steps.at(-1);
   if (last) {
     if (d.previous?.stage === last.stage) Object.assign(last, d.previous);
+    if (last.response) applyResponse(last, last.response);
     last.pending = false;
   }
   const n = (t.counts.get(d.stage) || 0) + 1;
@@ -249,10 +340,17 @@ function finishInference(turns, row) {
   };
   if (prev?.inProgress && prev.id === t.id) {
     complete.startedAtMs = prev.startedAtMs;
+    // A journal write or frame error can end a request before its budget.
+    for (const prior of prev.steps.slice(complete.steps.length)) {
+      if (!prior.response && !prior.prompt && !prior.input) break;
+      complete.steps.push(prior);
+    }
     complete.steps.forEach((step, i) => {
       const prior = prev.steps[i];
       if (prior?.stage !== step.stage) return;
+      if (prior.prompt != null) step.prompt = prior.prompt;
       if (prior.thinkingTrace === false) step.thinkingTrace = false;
+      if (prior.response) applyResponse(step, prior.response);
       if (prior.input) step.input = prior.input;
       if (prior.thinking) step.thinking = prior.thinking;
     });

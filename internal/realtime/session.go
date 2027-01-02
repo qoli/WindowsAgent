@@ -301,8 +301,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 				progress["source"] = p.Header
 			}
 			if n := len(t.Branches); n > 0 {
-				// Only expose validated, already redacted answers. The final
-				// result is published by the authoritative turn record.
+				// Preserve the validated summary for older readers.
 				progress["previous"] = t.Branches[n-1]
 			}
 			if err := s.journal.appendEvent("inference.start", progress, false); err != nil {
@@ -310,8 +309,13 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			}
 		}
 		var journalErr error
+		var decoded *qwen4.Answer
+		var decodedMS float64
 		ctx := ctx
 		if s.journal != nil {
+			ctx = qwen4.WithResponseTrace(ctx, func(answer qwen4.Answer, ms float64) {
+				decoded, decodedMS = &answer, ms
+			})
 			ctx = qwen4.WithInputTrace(ctx, func(input qwen4.ModelInput) {
 				journalErr = s.journal.appendEvent("inference.input", map[string]any{
 					"id": t.ID, "stage": stage, "index": len(t.Budgets), "input": input,
@@ -326,6 +330,14 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 			res, e = s.stream.AskDecision(ctx, *decision, limit)
 		} else {
 			res, e = s.stream.Ask(ctx, prompt, limit)
+		}
+		if s.journal != nil {
+			if decoded == nil {
+				decoded, decodedMS = res.Answer, res.ElapsedMS
+			}
+			if err := s.journal.recordResponse(t.ID, stage, len(t.Budgets), decoded, decodedMS, e); err != nil {
+				return "", err
+			}
 		}
 		if journalErr != nil {
 			return "", journalErr

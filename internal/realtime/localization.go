@@ -58,6 +58,14 @@ func requests(tools locator.Tools, d Decision) ([]locator.Request, error) {
 }
 
 func (s *Session) localize(ctx context.Context, t *Turn, r locator.Request, ask func(Stage, string) (string, error)) (point Point, err error) {
+	index := len(t.Locations)
+	if s.journal != nil {
+		if err := s.journal.appendEvent("locator.start", map[string]any{
+			"id": t.ID, "index": index, "op": t.Op, "request": r,
+		}, false); err != nil {
+			return Point{}, err
+		}
+	}
 	started := time.Now()
 	trace := Localization{Request: r}
 	defer func() {
@@ -68,6 +76,13 @@ func (s *Session) localize(ctx context.Context, t *Turn, r locator.Request, ask 
 			trace.Point = &point
 		}
 		t.Locations = append(t.Locations, trace)
+		if s.journal != nil {
+			if logErr := s.journal.Record("locator.result", map[string]any{
+				"id": t.ID, "index": index, "location": trace,
+			}); logErr != nil {
+				err = logErr
+			}
+		}
 	}()
 	p := t.Sample
 	if r.Tool == locator.VLM {

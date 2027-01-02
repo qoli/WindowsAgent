@@ -44,3 +44,11 @@ func (n *Native) traceInput(ctx context.Context, r generation) {
 	}
 	sink(input)
 }
+
+type responseSinkKey struct{}
+
+// WithResponseTrace observes decoded output before cancellation or frame
+// invalidation can drop the result. The callback must not authorize an action.
+func WithResponseTrace(ctx context.Context, sink func(Answer, float64)) context.Context {
+	return context.WithValue(ctx, responseSinkKey{}, sink)
+}

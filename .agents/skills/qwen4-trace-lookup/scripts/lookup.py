@@ -150,7 +150,11 @@ def lookup(args):
         result["journalId"] = manifest["journalId"]
     if args.guide:
         result["guide"] = manifest.get("configuration", {}).get("task", {}).get("guide")
-    starts, inputs, turns, actions = [], {}, [], []
+    starts, inputs, responses, turns, actions = [], {}, {}, [], []
+    tool = stage if stage and stage.startswith("locate-") else None
+    if tool == "locate-vlm":
+        stage = "locate"
+    locations = {}
     previous = proof_id = None
     for line, event, d in events(log):
         if event == "turn":
@@ -162,6 +166,12 @@ def lookup(args):
             elif previous == tid:
                 turns.append(t)
                 result["turnLine"] = line
+        elif tool and event in ("locator.start", "locator.result") and d.get("id") == tid:
+            loc = locations.setdefault(d["index"], {})
+            if event == "locator.start":
+                loc.update(locatorStartLine=line, location={"request": d["request"], "pending": True})
+            else:
+                loc.update(locatorResultLine=line, location=d["location"])
         elif event in ("submission", "receipt"):
             call = d.get("call", {}).get("callId")
             if tid is None or call == tid:
@@ -179,6 +189,10 @@ def lookup(args):
             starts.append((line, d))
         elif tid and event == "inference.input" and d.get("id") == tid and d.get("stage") == stage:
             inputs[d["index"]] = (line, d["input"])
+        elif tid and event == "inference.response" and d.get("id") == tid and d.get("stage") == stage:
+            if d["index"] in responses:
+                raise ValueError("duplicate response at request index")
+            responses[d["index"]] = (line, d)
     result["actions"] = actions
     if tid is None:
         assessment = log.with_name("assessment.json")
@@ -192,11 +206,27 @@ def lookup(args):
     if len(turns) > 1:
         raise ValueError("duplicate turn ID")
     t = turns[0] if turns else {}
+    if tool:
+        for idx, location in enumerate(t.get("locations") or []):
+            locations.setdefault(idx, {})["location"] = location
+        matches = [(idx, loc) for idx, loc in sorted(locations.items())
+                   if loc["location"]["request"]["tool"] == tool]
+        if not matches or (number and number > len(matches)):
+            raise ValueError("locator call not found")
+        if not number and len(matches) > 1:
+            raise ValueError("ambiguous locator call, specify occurrence")
+        idx, loc = matches[(number or 1) - 1]
+        result.update(turnId=tid, op=t.get("op"), stage=tool, endpointIndex=idx,
+                      elapsedMs=loc["location"].get("elapsedMs"), **loc)
+        if tool != "locate-vlm":
+            return result
     branches = t.get("branches") or []
     steps = t.get("tokenBudgets") or branches
-    if not steps or stage == "proof":
+    if not steps or stage == "proof" or len(starts) > len(steps):
         steps = [d for _, d in starts]
     indexes = [i for i, step in enumerate(steps) if step["stage"] == stage]
+    if tool and len(indexes) < (number or 1):
+        return result
     if not indexes or (number and number > len(indexes)):
         raise ValueError("turn, stage or occurrence not found")
     if number is None and len(indexes) > 1:
@@ -212,13 +242,21 @@ def lookup(args):
     if branch and branch["stage"] != stage:
         raise ValueError("inconsistent branch at request index")
     answer = branch.get("answer", {})
-    result.update(turnId=tid, stage=stage, index=i, op=t.get("op"),
+    result.update(turnId=tid, stage=tool or stage, index=i, op=t.get("op"),
                   frame=branch.get("frame") or request.get("frame") or t.get("frame"),
                   generatedTokens=step.get("generatedTokens", answer.get("generatedTokens")),
                   elapsedMs=step.get("elapsedMs", branch.get("elapsedMs")),
                   truncated=step.get("truncated"), error=step.get("error"),
                   redacted=step.get("responseRedacted", False),
                   response=answer.get("text") or step.get("rejectedResponse") or step.get("partial"))
+    if i in responses:
+        line, record = responses[i]
+        result.update(responseLine=line, redacted=record.get("responseRedacted", False),
+                      redactionReason=record.get("redactionReason"), finish=record.get("finish"),
+                      response=None if record.get("responseRedacted") else record.get("text"))
+        for key in ("generatedTokens", "elapsedMs", "truncated", "error"):
+            if key in record:
+                result[key] = record[key]
     result["inputLine"], data = inputs.get(i, (None, {}))
     result["inputTokens"] = len(data["ids"]) if "ids" in data else answer.get("promptTokens")
     if args.prompt:

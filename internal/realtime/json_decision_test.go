@@ -3,6 +3,8 @@ package realtime
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -113,6 +115,7 @@ func TestIncompleteDragNeverRunsDetector(t *testing.T) {
 		e, m, _ := liveEpisodeFixture(t, "READY", "items", reply)
 		f := &fakeDetector{}
 		s := e.session
+		s.journal = e.log
 		s.task.ObservePrompt = "Find a move"
 		s.scope = DesktopScope()
 		if err := s.SetLocators(nil, f); err != nil {
@@ -120,6 +123,32 @@ func TestIncompleteDragNeverRunsDetector(t *testing.T) {
 		}
 		if _, err := s.Next(context.Background(), allowBoundary); err != locator.ErrRequest || len(f.frames) != 0 || len(m.prompts) != 3 {
 			t.Fatal(err, len(f.frames), m.prompts)
+		}
+		raw, err := os.ReadFile(filepath.Join(e.log.root, "events.jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+			var row struct {
+				Event string
+				Data  struct {
+					ID, Stage, Text string
+					Index           int
+				}
+			}
+			if err := json.Unmarshal([]byte(line), &row); err != nil {
+				t.Fatal(err)
+			}
+			if row.Event == "inference.response" && row.Data.Stage == "decide" {
+				count++
+				if row.Data.Text != reply || row.Data.Index != 2 || row.Data.ID == "" {
+					t.Fatal(row)
+				}
+			}
+		}
+		if count != 1 {
+			t.Fatal("missing or duplicate response", count)
 		}
 	}
 }

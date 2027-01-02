@@ -1,0 +1,48 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+
+function inspector() {
+  const context = vm.createContext({
+    document: { querySelector: () => ({}) },
+    fetch: () => new Promise(() => {}),
+  });
+  const run = source => vm.runInContext(source, context);
+  for (const file of ["trace", "inspector"])
+    run(fs.readFileSync(require.resolve("./" + file + ".js"), "utf8"));
+  run(`selected = stage = 0; turns = [];
+    episode = {manifest: {configuration: {task: {goal: "Goal", guide: "Guide"}}}};`);
+  return run;
+}
+
+test("Guide shows and compares every configured stage separately", () => {
+  const run = inspector();
+  run("const task = episode.manifest.configuration.task");
+  for (const name of ["stability", "observe", "decide", "locate", "extra"]) {
+    const before = run("guideComparison(task)");
+    run(`task.${name}Prompt = "<${name}>\\nline two"`);
+    assert.notEqual(run("guideComparison(task)"), before);
+    assert.ok(run("guide()").includes("&#60;" + name + "&#62;\nline two"));
+  }
+});
+
+test("Guide preserves per-call prompts and Raw after completion without a manifest", () => {
+  const run = inspector();
+  run(`episode.incomplete = true;
+    const data = {id: "t", stage: "locate"};
+    beginInference(turns, {data: {...data, prompt: "first"}});
+    beginInference(turns, {data: {...data, prompt: "second"}});
+    attachInput(turns[0], {...data, index: 1, input: {text: "recorded"}});
+    guideChoice = {turn: 0, step: 1};`);
+  assert.match(run("guide()"), /second/);
+  run(`finishInference(turns, {data: {turn: {id: "t", branches: [data, data]}}});`);
+  const html = run("guide()");
+  assert.match(html, /LOCATE #2/);
+  assert.match(html, /second/);
+  assert.doesNotMatch(html, /first/);
+  assert.match(html, /data-guide-raw="1" >Raw/);
+  run("guideChoice.step = 0");
+  assert.match(run("guide()"), /data-guide-raw="0" disabled/);
+  assert.match(run("guide()"), /first/);
+});
