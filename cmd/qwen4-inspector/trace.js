@@ -182,13 +182,21 @@ function actPoints(t) {
   }).join("");
 }
 
-function locatorPanels(s) {
+// A discard is recorded after the turn, independently of the model response.
+// Show the turn outcome once, on the last visible step (including locators).
+function discardReason(t, i) {
+  if (!t.id || t.proof || i !== t.steps.length - 1) return "";
+  return t.events?.find(e => e.event === "discard" && e.data?.proposal === t.id)
+    ?.data.reason || "";
+}
+
+function locatorPanels(s, notice) {
   const { request, point, failure, result } = s.location;
   const title = esc(s.label.toUpperCase() + " · " + s.endpoint);
   const output = s.pending ? "定位中…" : json({ failure, point, result });
   return `<section class="reply"><h3>Result · 定位結果<small>${title}</small>
     <button data-copy-response ${s.pending ? "disabled" : ""}>複製結果</button></h3>
-    <div class="response-body"><pre>${esc(output)}</pre></div></section>
+    ${notice}<div class="response-body"><pre>${esc(output)}</pre></div></section>
     <section class="prompt"><h3>Request · 工具參數<small>${title}</small></h3>
     <pre>${esc(json(request))}</pre></section>`;
 }
@@ -196,14 +204,15 @@ function locatorPanels(s) {
 function inferencePanels(t, i, episodeIndex) {
   const s = t.steps[i];
   if (!s) return "";
-  if (s.location && !s.model) return locatorPanels(s);
+  const discard = discardReason(t, i);
+  const notice = discard
+    ? `<div class="runtime-error warn" role="status">Go Runtime · 本輪未派發<br><code>${esc(discard)}</code></div>`
+    : "";
+  if (s.location && !s.model) return locatorPanels(s, notice);
   const label = esc((s.label || s.stage).toUpperCase());
   const prompt = s.prompt ?? "此紀錄未保存該次提示詞。";
   const finalDecision = (s.stage === "decide" || s.stage === "act") && i === t.steps.length - 1;
-  const discard = finalDecision && t.events?.find(
-    e => e.event === "discard" && e.data?.proposal === t.id,
-  )?.data.reason;
-  const rejection = discard === "LOCATE_INVALID_REQUEST"
+  const rejection = finalDecision && discard === "LOCATE_INVALID_REQUEST"
     ? "（定位請求無效，未派發）"
     : finalDecision && (s.rejectedResponse || discard === "REALTIME_INVALID_DECISION")
       ? "（指令格式無效，未派發）" : "";
@@ -235,7 +244,7 @@ function inferencePanels(t, i, episodeIndex) {
   return `<section class="reply" aria-labelledby="response-title">
  <h3 id="response-title">Response · 回應${rejection}${s.truncated ? "（截斷）" : ""}<small>${label}</small>
  <button type="button" data-copy-response${raw && !s.responseRedacted ? "" : " disabled"}>複製回應</button></h3>
- <div class="response-body"><pre><span>${esc(response)}</span></pre>${parsed}</div>
+ ${notice}<div class="response-body"><pre><span>${esc(response)}</span></pre>${parsed}</div>
  ${s.stage === "act" ? actPoints(t) : ""}</section>
  <section class="prompt" aria-labelledby="prompt-title">
  <h3 id="prompt-title">Prompt · 提示詞<small>${label}</small>
@@ -286,6 +295,7 @@ function stepRow(t, s, i, selected) {
       inspect: "檢查",
     }[s.stage] || "推理";
   const point = s.location?.point;
+  const discarded = discardReason(t, i);
   const description = s.location
     ? s.endpoint + " · " + (s.pending ? "定位中" : s.error ||
       (point ? "(" + point.x + ", " + point.y + ")" : "未記錄座標"))
@@ -297,8 +307,8 @@ function stepRow(t, s, i, selected) {
   const icon = s.location ? "⌖" :
     { stability: "◷", observe: "▧", read: "▧", decide: "◇", act: "◇", locate: "⌖", proof: "✓", zoom: "⌕" }[s.stage] ||
     "·";
-  return `<button class="step ${s.truncated || s.error ? "warn" : ""} ${selected ? "active" : ""}" aria-current="${selected}" data-stage="${i}" aria-controls="step-panels">
- <i>${icon}</i><span><b>${esc(label.toUpperCase())}</b><small>${esc(description)}</small></span>
+  return `<button class="step ${discarded || s.truncated || s.error ? "warn" : ""} ${selected ? "active" : ""}" aria-current="${selected}" data-stage="${i}" aria-controls="step-panels">
+ <i>${icon}</i><span><b>${esc(label.toUpperCase())}</b><small>${esc(description)}${discarded ? " · 未派發" : ""}</small></span>
  <span><small>Tokens</small>${esc(s.generatedTokens ?? s.answer?.generatedTokens ?? "—")}${s.limit ? " / " + esc(s.limit) : ""}</span>
  <span><small>Time</small>${fmt(s.elapsedMs)}</span></button>`;
 }

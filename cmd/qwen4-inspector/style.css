@@ -965,3 +965,10 @@ body:has(#history[open]) { overflow: hidden; }
 }
 #history-list small { display: block; margin-top: 4px; }
 #history-status { font-size: 13px; }
+.runtime-error {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--amber);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

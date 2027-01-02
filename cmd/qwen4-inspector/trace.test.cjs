@@ -462,3 +462,21 @@ test("ACT keeps both direct points with the model response and no extra requests
   assert.equal(mixed.steps[2].prompt, "find it");
   assert.doesNotMatch(inferencePanels(mixed, 1), /終點 · point/);
 });
+
+test("Go discard arrives after the response and only marks the matching final step", () => {
+  const t = { id: "t", events: [], steps: [
+    { stage: "observe" }, { stage: "decide", response: { text: "raw reply" } },
+  ] };
+  const render = () => inferencePanels(t, 1);
+  assert.doesNotMatch(render(), /Go Runtime/);
+  t.events.push({ event: "discard", data: { proposal: "t", reason: "REALTIME_INVALID_DECISION" } });
+  assert.match(render(), /Go Runtime.*REALTIME_INVALID_DECISION[\s\S]*raw reply/);
+  assert.match(stepRow(t, t.steps[1], 1, true), /warn.*active[\s\S]*未派發/);
+  assert.doesNotMatch(inferencePanels(t, 0), /Go Runtime/);
+  t.steps.push({ stage: "locate-object", location: { request: {} }, label: "locator" });
+  t.events[0].data.reason = "OTHER_RUNTIME_ERROR";
+  assert.doesNotMatch(render(), /Go Runtime/);
+  assert.match(inferencePanels(t, 2), /Go Runtime.*OTHER_RUNTIME_ERROR/);
+  t.events[0].data.proposal = "other";
+  assert.doesNotMatch(inferencePanels(t, 2), /Go Runtime/);
+});
