@@ -233,7 +233,8 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 				}
 			}
 		}
-		if err != nil && !invalidAnswer(err) && err != errNoInputs && !errors.Is(err, ErrSuperseded) && !errors.Is(err, qwen4.ErrChanged) {
+		if err != nil && !invalidAnswer(err) && err != errNoInputs && err != qwen4.ErrModelTransport &&
+			!errors.Is(err, ErrSuperseded) && !errors.Is(err, qwen4.ErrChanged) {
 			s.terminal = true
 		}
 	}()

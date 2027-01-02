@@ -8,6 +8,8 @@ import (
 	"net/url"
 
 	"github.com/coder/websocket"
+
+	"github.com/qoli/WindowsAgent/internal/qwen4"
 )
 
 type serverEvent struct {
@@ -29,7 +31,7 @@ func (g *generator) receive(ctx context.Context) (serverEvent, error) {
 	var event serverEvent
 	kind, b, err := g.conn.Read(ctx)
 	if err != nil {
-		return event, errTransport
+		return event, socketError(err)
 	}
 	if kind != websocket.MessageText || json.Unmarshal(b, &event) != nil || event.Type == "" {
 		return event, errProtocol
@@ -40,6 +42,17 @@ func (g *generator) receive(ctx context.Context) (serverEvent, error) {
 	return event, nil
 }
 
+func socketError(err error) error {
+	switch websocket.CloseStatus(err) {
+	case -1:
+		return connectionError(err)
+	case websocket.StatusNormalClosure, websocket.StatusGoingAway, websocket.StatusNoStatusRcvd, websocket.StatusServiceRestart:
+		return qwen4.ErrModelTransport
+	default:
+		return errRejected
+	}
+}
+
 func (g *generator) connect(ctx context.Context) error {
 	addr := g.config.Endpoint + "?model=" + url.QueryEscape(g.config.Model)
 	conn, resp, err := websocket.Dial(ctx, addr, &websocket.DialOptions{
@@ -47,9 +60,9 @@ func (g *generator) connect(ctx context.Context) error {
 	})
 	if err != nil {
 		if resp != nil {
-			return fmt.Errorf("%w: WebSocket HTTP %d", errTransport, resp.StatusCode)
+			return fmt.Errorf("%w: WebSocket HTTP %d", errRejected, resp.StatusCode)
 		}
-		return errTransport
+		return connectionError(err)
 	}
 	g.conn = conn
 	g.conn.SetReadLimit(8 << 20)
@@ -76,8 +89,8 @@ func (g *generator) socket(ctx context.Context, b []byte) (result apiResult, err
 			return result, err
 		}
 	}
-	if g.conn.Write(ctx, websocket.MessageText, b) != nil {
-		return result, errTransport
+	if err = g.conn.Write(ctx, websocket.MessageText, b); err != nil {
+		return result, socketError(err)
 	}
 	var id string
 	for {

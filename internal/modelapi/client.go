@@ -3,6 +3,7 @@ package modelapi
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -22,11 +23,24 @@ import (
 )
 
 var (
-	errProtocol  = errors.New("MODEL_API_INVALID_RESPONSE")
-	errTransport = errors.New("MODEL_API_TRANSPORT")
-	errRejected  = errors.New("MODEL_API_REQUEST_REJECTED")
-	errModel     = errors.New("MODEL_API_MODEL_MISMATCH")
+	errProtocol = errors.New("MODEL_API_INVALID_RESPONSE")
+	errRejected = errors.New("MODEL_API_REQUEST_REJECTED")
+	errModel    = errors.New("MODEL_API_MODEL_MISMATCH")
 )
+
+// HTTP/2 resets need not wrap a net.OpError or EOF. Classify the failure
+// at the transfer boundary, without leaking URLs or matching error text.
+// Explicit TLS and protocol failures still stop the episode.
+func connectionError(err error) error {
+	var cert *tls.CertificateVerificationError
+	var record tls.RecordHeaderError
+	var protocol *http.ProtocolError
+	if errors.As(err, &cert) || errors.As(err, &record) || errors.As(err, &protocol) ||
+		errors.Is(err, http.ErrSchemeMismatch) || errors.Is(err, websocket.ErrMessageTooBig) {
+		return errProtocol
+	}
+	return qwen4.ErrModelTransport
+}
 
 // One owner serializes requests. No network operation is retried.
 type generator struct {
@@ -277,13 +291,13 @@ func (g *generator) Generate(ctx context.Context, r qwen4.ImageRequest) (qwen4.A
 func (g *generator) post(ctx context.Context, b []byte, result any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.config.Endpoint, bytes.NewReader(b))
 	if err != nil {
-		return errTransport
+		return qwen4.ErrRequest
 	}
 	req.Header.Set("Authorization", "Bearer "+g.key)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := g.client.Do(req)
 	if err != nil {
-		return errTransport
+		return connectionError(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -291,7 +305,10 @@ func (g *generator) post(ctx context.Context, b []byte, result any) error {
 	}
 	const limit = 8 << 20
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil || len(raw) > limit || json.Unmarshal(raw, result) != nil {
+	if err != nil {
+		return connectionError(err)
+	}
+	if len(raw) > limit || json.Unmarshal(raw, result) != nil {
 		return errProtocol
 	}
 	return nil

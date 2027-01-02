@@ -305,8 +305,17 @@ profile uses `https://api.openai.com/v1/responses` with `store: false`.
 
 Responses accepts a model-specific subset of `none`, `minimal`, `low`,
 `medium`, `high`, `xhigh` and `max`. The server validates availability
-and model-specific parameters. A rejected setting or connection failure
-ends the episode without retrying or switching providers.
+and model-specific parameters. A rejected setting ends the episode.
+
+### Remote inference disconnects
+
+If a Responses, Chat Completions or Realtime connection drops during
+inference, the runner records `MODEL_API_TRANSPORT` and discards that turn.
+The next turn starts with four fresh Stability frames in the same episode.
+The runner preserves prior receipts and never resends the failed request,
+switches providers or acts on partial output. Each interrupted turn counts
+as a discard, with no synthetic `WAIT`. STOP and deadlines still apply.
+An input transport failure or missing receipt remains terminal.
 
 ### Chat Completions gateways
 

@@ -161,6 +161,7 @@ func TestNoPartialAnswersOrFallback(t *testing.T) {
 		want     error
 	}{
 		{401, "fixture-key", errRejected},
+		{200, `{"model":`, errProtocol},
 		{200, `{"model":"gpt-5.4-mini","status":"completed"}`, errModel},
 		{200, `{"model":"gpt-5.4","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}`, qwen4.ErrLimit},
 		{200, `{"model":"gpt-5.4","status":"completed","output":[{"type":"function_call"}],"usage":{"input_tokens":10,"output_tokens":3}}`, errProtocol},
@@ -174,6 +175,101 @@ func TestNoPartialAnswersOrFallback(t *testing.T) {
 		a, err := g.Generate(context.Background(), tinyInput())
 		if !errors.Is(err, tc.want) || strings.Contains(err.Error(), "fixture-key") || a.Text != "" || calls.Load() != 1 {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestResponsesDisconnectNeverReturnsPartialAction(t *testing.T) {
+	var calls atomic.Int32
+	g := localGenerator(t, Responses, func(w http.ResponseWriter, r *http.Request) {
+		switch calls.Add(1) {
+		case 1:
+			panic(http.ErrAbortHandler) // connection lost before headers
+		case 2:
+			w.Header().Set("Content-Length", "500")
+			fmt.Fprint(w, `{"model":"gpt-5.4","status":"completed"`)
+		default:
+			fmt.Fprint(w, `{"model":"gpt-5.4","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"DONE"}]}],"usage":{"input_tokens":100,"output_tokens":1}}`)
+		}
+	})
+	for i := int32(1); i <= 2; i++ {
+		a, err := g.Generate(context.Background(), tinyInput())
+		if err != qwen4.ErrModelTransport || a.Text != "" || calls.Load() != i {
+			t.Fatal("expected one interrupted request", a, err, calls.Load())
+		}
+	}
+	if a, err := g.Generate(context.Background(), tinyInput()); err != nil || a.Text != "DONE" || calls.Load() != 3 {
+		t.Fatal(a, err, calls.Load())
+	}
+}
+
+func TestResponsesHTTP2StreamReset(t *testing.T) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ProtoMajor != 2 {
+			t.Error("expected HTTP/2")
+		}
+		panic(http.ErrAbortHandler)
+	}))
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	defer server.Close()
+	g := generator{config: fixture(Responses), client: server.Client(), key: "fixture-key"}
+	g.config.Endpoint, g.config.TimeoutMS = server.URL, 5000
+	defer g.Close()
+	if a, err := g.Generate(context.Background(), tinyInput()); err != qwen4.ErrModelTransport || a.Text != "" {
+		t.Fatal(a, err)
+	}
+}
+
+func TestRealtimeDisconnectDropsPartialAnswerAndConnection(t *testing.T) {
+	var connections atomic.Int32
+	g := localGenerator(t, Realtime, func(w http.ResponseWriter, r *http.Request) {
+		n := connections.Add(1)
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer c.CloseNow()
+		ctx := r.Context()
+		send := func(payload string) {
+			if err := c.Write(ctx, websocket.MessageText, []byte(payload)); err != nil {
+				t.Error(err)
+			}
+		}
+		send(`{"type":"session.created","session":{"model":"gpt-realtime-2.1"}}`)
+		if _, _, err := c.Read(ctx); err != nil {
+			t.Error(err)
+			return
+		}
+		send(`{"type":"response.created","response":{"id":"r"}}`)
+		if n == 1 {
+			send(`{"type":"response.output_text.delta","delta":"DONE"}`)
+			return
+		}
+		send(`{"type":"response.done","response":{"id":"r","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"READY"}]}],"usage":{"input_tokens":34,"output_tokens":2}}}`)
+	})
+	if a, err := g.Generate(context.Background(), tinyInput()); err != qwen4.ErrModelTransport || a.Text != "" || g.conn != nil || connections.Load() != 1 {
+		t.Fatal(a, err, connections.Load())
+	}
+	if a, err := g.Generate(context.Background(), tinyInput()); err != nil || a.Text != "READY" || connections.Load() != 2 {
+		t.Fatal(a, err, connections.Load())
+	}
+}
+
+func TestTransportRecoveryExcludesRejections(t *testing.T) {
+	g := localGenerator(t, Realtime, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "denied", http.StatusForbidden)
+	})
+	if _, err := g.Generate(context.Background(), tinyInput()); !errors.Is(err, errRejected) {
+		t.Fatal(err)
+	}
+	if err := socketError(websocket.CloseError{Code: websocket.StatusPolicyViolation}); err != errRejected {
+		t.Fatal(err)
+	}
+	for _, err := range []error{http.ErrSchemeMismatch, http.ErrNotSupported, websocket.ErrMessageTooBig} {
+		if connectionError(err) != errProtocol {
+			t.Fatal("protocol failure treated as a disconnect", err)
 		}
 	}
 }

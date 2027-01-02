@@ -3,7 +3,32 @@ package realtime
 import (
 	"context"
 	"testing"
+
+	"github.com/qoli/WindowsAgent/internal/qwen4"
 )
+
+type interruptedDestination struct{ *fakeLive }
+
+func (s interruptedDestination) Ask(ctx context.Context, prompt string, limit int) (qwen4.Result, error) {
+	if prompt == locatePrompt("slot") {
+		return qwen4.Result{}, qwen4.ErrModelTransport
+	}
+	return s.fakeLive.Ask(ctx, prompt, limit)
+}
+
+func TestDisconnectDuringSecondLocateDiscardsWholeDrag(t *testing.T) {
+	e, m, h := liveEpisodeFixture(t, "READY", "two items", "DRAG tile | slot", "300,500", "READY", "updated", "DONE")
+	e.config.Scope = DesktopScope()
+	s := interruptedDestination{m}
+	e.stream, e.session.stream = s, s
+	if err := e.run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if a := e.result; a.End != "model_done" || a.Decisions != 2 || a.Discarded != 1 || a.ByStage[Locate].Requests != 2 ||
+		a.Inputs != 0 || a.Receipts != 0 || h.preflight != 0 || h.calls != 0 || m.barriers != 1 || len(m.windows) != 2 {
+		t.Fatal(a, h)
+	}
+}
 
 func TestLocatePointInExplanation(t *testing.T) {
 	for _, tc := range []struct {

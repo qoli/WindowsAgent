@@ -2,11 +2,16 @@ package qwen4
 
 import (
 	"context"
+	"errors"
 	"io"
 	"sync/atomic"
 
 	"github.com/qoli/WindowsAgent/internal/evidencereader"
 )
+
+// ErrModelTransport means a remote inference lost its connection before a
+// complete answer arrived. It never describes the frame or input transport.
+var ErrModelTransport = errors.New("MODEL_API_TRANSPORT")
 
 // Engine owns inference for one episode. Implementations share Stream's
 // binding checks, frame handles, barriers and cancellation.

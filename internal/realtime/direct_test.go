@@ -26,6 +26,50 @@ func directFixture(t *testing.T, replies ...string) (*episode, *fakeLive, *fixtu
 	return e, m, h
 }
 
+type interruptedACT struct {
+	*fakeLive
+	calls int
+}
+
+func (s *interruptedACT) AskDecision(ctx context.Context, p qwen4.DecisionPrompt, limit int) (qwen4.Result, error) {
+	s.calls++
+	if s.calls == 2 || s.calls == 3 {
+		return qwen4.Result{}, qwen4.ErrModelTransport
+	}
+	return s.fakeLive.AskDecision(ctx, p, limit)
+}
+
+func TestDirectDisconnectStartsFreshTurnsAndPreservesReceipt(t *testing.T) {
+	const click = `{"action":"click","target":{"tool":"point","x":500,"y":500},"reason":"second action"}`
+	e, m, h := directFixture(t, "READY", directDrag, "READY", "READY", "READY", click, "READY", `{"action":"done"}`)
+	stream := &interruptedACT{fakeLive: m}
+	e.stream, e.session.stream = stream, stream
+	e.config.Limits.Decisions = 3
+	if err := e.run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	a := e.result
+	if a.End != "model_done" || a.Discarded != 2 || a.Decisions != 3 || a.Waits != 0 ||
+		a.Inputs != 2 || a.Receipts != 2 || h.preflight != 2 || h.calls != 2 ||
+		a.ByStage[Act].Requests != 5 || len(m.windows) != 5 || m.barriers != 4 {
+		t.Fatal(a, h, m.barriers)
+	}
+	for i := 1; i < len(m.windows); i++ {
+		if m.windows[i][0].Sequence <= m.windows[i-1][3].Sequence {
+			t.Fatal("reused a pre-disconnect frame")
+		}
+	}
+	recovered := m.prompts[5]
+	if !strings.Contains(recovered, acknowledged) || !strings.Contains(recovered, "DRAG") ||
+		strings.Contains(recovered, qwen4.ErrModelTransport.Error()) || !strings.Contains(m.prompts[7], "second action") {
+		t.Fatal("delivery history lost or contaminated")
+	}
+	raw, err := os.ReadFile(filepath.Join(e.log.root, "events.jsonl"))
+	if err != nil || strings.Count(string(raw), `"reason":"MODEL_API_TRANSPORT"`) != 2 {
+		t.Fatal("missing transport discard evidence", err)
+	}
+}
+
 func TestDirectDragReceipt(t *testing.T) {
 	e, m, h := directFixture(t, "WAIT", "READY", directDrag, "READY", `{"action":"done"}`)
 	m.guardChange = true

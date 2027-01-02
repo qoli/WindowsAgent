@@ -212,6 +212,16 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 	return err
 }
 
+// An unsent turn cannot be resumed on the next frame. Drop the whole
+// proposal and exclude captures already in flight when it failed.
+func (e *episode) discardTurn(t Turn, reason error) error {
+	e.result.Discarded++
+	if err := e.log.Record("discard", map[string]any{"proposal": t.ID, "reason": reason.Error()}); err != nil {
+		return err
+	}
+	return e.stream.Barrier()
+}
+
 func (e *episode) run(ctx context.Context) error {
 	e.session.journal = e.log
 	e.session.scope = e.config.Scope
@@ -237,6 +247,14 @@ func (e *episode) run(ctx context.Context) error {
 			if err2 := e.log.Record("turn", map[string]any{"turn": t, "source": t.Sample.Header, "pullStartedAt": t.Sample.PulledAt.UTC(), "pullMs": t.Sample.Transit().Milliseconds()}); err2 != nil {
 				return err2
 			}
+		}
+		// Only inference can take this path. Keep the last real receipt and
+		// feedback intact. Never replay a request or an uncertain dispatch.
+		if err == qwen4.ErrModelTransport {
+			if err := e.discardTurn(t, err); err != nil {
+				return err
+			}
+			continue
 		}
 		if err == nil {
 			if err = e.check(ctx); err != nil {
@@ -267,11 +285,7 @@ func (e *episode) run(ctx context.Context) error {
 				stage = Locate
 			}
 			e.session.feedback = string(stage) + " returned " + err.Error() + ". No input was sent."
-			e.result.Discarded++
-			if logErr := e.log.Record("discard", map[string]any{"proposal": t.ID, "reason": err.Error()}); logErr != nil {
-				return logErr
-			}
-			if err = e.stream.Barrier(); err != nil {
+			if err := e.discardTurn(t, err); err != nil {
 				return err
 			}
 			continue

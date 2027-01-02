@@ -22,6 +22,11 @@ import (
 // Exercise the actual HTTP payloads and loop on a synthetic panel. The
 // server, source frames and pointer driver never access a real desktop.
 func TestToolProfileEpisode(t *testing.T) {
+	t.Run("normal", func(t *testing.T) { runToolProfileEpisode(t, false) })
+	t.Run("disconnect", func(t *testing.T) { runToolProfileEpisode(t, true) })
+}
+
+func runToolProfileEpisode(t *testing.T, disconnect bool) {
 	type spec struct {
 		width, height, limit, images int
 		effort                       string
@@ -42,6 +47,12 @@ func TestToolProfileEpisode(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		i := int(calls.Add(1) - 1)
+		// Interrupt Decide once. The next request must be a new four-image
+		// Stability window, never a second Decide on the old image.
+		interrupt := disconnect && i == 2
+		if disconnect && i > 2 {
+			i -= 3
+		}
 		if i >= len(requests) {
 			t.Error("unexpected extra call")
 			w.WriteHeader(400)
@@ -88,6 +99,9 @@ func TestToolProfileEpisode(t *testing.T) {
 		if n != want.images || (i == 2 && !strings.Contains(text.String(), "Blue control")) || (i == 6 && !strings.Contains(text.String(), "Green control")) {
 			t.Error("incorrect frame count or context", i, n)
 		}
+		if interrupt {
+			panic(http.ErrAbortHandler)
+		}
 		fmt.Fprintf(w, `{"model":%q,"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":%q}}],"usage":{"prompt_tokens":320,"completion_tokens":4}}`, body.Model, step.answer)
 	}))
 	defer server.Close()
@@ -126,10 +140,22 @@ func TestToolProfileEpisode(t *testing.T) {
 	if closeErr := j.Close(); closeErr != nil {
 		t.Fatal(closeErr)
 	}
-	if err != nil || a.End != "handoff" || a.Receipts != 1 || calls.Load() != 7 || c.hub.Stats().LiveReaders != 0 || <-connected != 200 {
+	wantCalls := int32(7)
+	if disconnect {
+		wantCalls += 3
+	}
+	if err != nil || a.End != "handoff" || a.Receipts != 1 || a.Inputs != 1 || a.Decisions != 2 || calls.Load() != wantCalls || c.hub.Stats().LiveReaders != 0 || <-connected != 200 {
 		t.Fatal(err, a, calls.Load())
 	}
 	turns := replayTurns(t, dir)
+	if disconnect {
+		if len(turns) != 3 || a.Discarded != 1 || a.Waits != 0 || len(turns[0].Budgets) != 3 ||
+			turns[0].Budgets[2].Failure != "MODEL_API_TRANSPORT" || turns[0].Op != "" ||
+			len(turns[1].StabilityFrames) != 4 || turns[1].StabilityFrames[0].Sequence <= turns[0].Frame.Sequence {
+			t.Fatal("missing transport discard or fresh turn", a)
+		}
+		turns = turns[1:]
+	}
 	if len(turns) != 2 || turns[0].Point != (realtime.Point{X: 1281, Y: 720}) || turns[1].Frame.Sequence <= turns[0].Frame.Sequence {
 		t.Fatal("native coordinate mapping or receipt barrier", turns[0].Point)
 	}

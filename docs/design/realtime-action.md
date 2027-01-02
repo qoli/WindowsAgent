@@ -70,6 +70,7 @@ Test the production episode path with these independent oracles:
 | Stability replies READY despite motion | Continue on the fourth frame. Pixel changes cannot suppress a valid proposal. |
 | ACT chooses two points for a drag | One ACT request, both original and native coordinates, one guarded drag, no locator inference |
 | ACT mixes a point and a local locator | Run just the selected locator on the pinned image. Preserve endpoint order and dispatch only after both resolve. |
+| The remote model connection drops before a complete answer | Record the failed inference and discard the turn. Acquire four new frames for Stability. Keep the previous receipt and never dispatch a partially located proposal. |
 | Replace A by B during prefill in the same foreground | Finish A exactly once, honor its command, use the newest eligible frame on the next turn |
 | Same pixels at a higher sequence or continuous animation | Make progress and use the newest published image for the next turn |
 | Change pixels after a decision without changing foreground or display | Preserve the command and observe the effect on the next frame |
@@ -138,6 +139,16 @@ and the stage prompt to the selected endpoint. The API supplies no input
 tools. The existing Go parser, permissions, evidence barriers, cancellation
 and foreground checks apply to every model. The experimental API adapters
 require signed-in Windows acceptance before live deployment.
+
+A remote inference interrupted by a lost connection ends only that turn.
+The runner records `MODEL_API_TRANSPORT` on the request and a `discard`
+event, advances the capture barrier, and starts again at Stability. It
+keeps the same episode, model selection, history and budgets. A decision
+already parsed before a Locate interruption still counts. The adapter
+never resends the failed request. The next turn may open a new connection.
+This path only applies before input preflight. API rejections, invalid
+protocol responses, deadlines, cancellation, device failures and uncertain
+writes retain their terminal behavior.
 
 ## Resident inference
 
