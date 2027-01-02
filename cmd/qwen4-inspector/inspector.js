@@ -314,8 +314,8 @@ function replay() {
         : "") +
       details("Events", json(events))
     );
-  const frame = t.source
-    ? `<img alt="" data-src="episode/${episode.key}/${t.proof ? "proof" : esc(t.frame.sha256)}">`
+  const frame = t.source && (t.proof || t.frame.sha256)
+    ? `<img class="current-frame" hidden alt="" data-src="episode/${episode.key}/${t.proof ? "proof" : esc(t.frame.sha256)}">`
     : "";
   const actions = actionTimings(events);
   const action =
@@ -351,8 +351,8 @@ function replay() {
 
  ${details("Episode events · " + events.length, json(events.map((e) => [e.sequence, e.at, e.event])))}`;
 }
-let targetObserver;
-function wire() {
+let targetObserver, frameRetry;
+function wire(prior) {
   if (!$("#prev")) return;
   $("#prev").onclick = () => choose(selected - 1);
   $("#next").onclick = () => choose(selected + 1);
@@ -390,20 +390,66 @@ function wire() {
   const rail = $(".rail"),
     active = $(".rail .active");
   rail.scrollLeft = active.offsetLeft - rail.clientWidth / 2;
-  const img = $(".screen img");
+  wireFrame(prior);
+}
+
+function previousFrame() {
+  const t = turns[selected], prev = turns[selected - 1];
+  if (!t?.inProgress || result || journalClosed || t.proof || !prev?.frame?.sha256 ||
+      prev.proof || prev.inProgress || !prev.source) return null;
+  return "episode/" + episode.key + "/" + prev.frame.sha256;
+}
+
+function wireFrame(prior) {
+  const screen = $(".screen"), img = $(".current-frame"), missing = $("#missing");
+  const t = turns[selected];
+  const preview = previousFrame();
+  let old, veil;
+  function fit(image) {
+    screen.style.aspectRatio = image.naturalWidth + "/" + image.naturalHeight;
+  }
+  if (preview && !img?.naturalWidth && preview !== img?.dataset.src) {
+    old = prior?.dataset.src === preview && prior.naturalWidth ? prior : new Image();
+    old.className = "previous-frame";
+    old.dataset.src = preview;
+    old.alt = "";
+    old.hidden = true;
+    veil = document.createElement("div");
+    veil.className = "frame-overlay";
+    veil.innerHTML = '<b role="status">上一幀</b>';
+    veil.hidden = true;
+    screen.append(old, veil);
+    old.onload = () => {
+      if (!screen.contains(old) || img?.naturalWidth) return;
+      fit(old);
+      missing.hidden = true;
+      old.hidden = veil.hidden = false;
+    };
+    old.onerror = () => {
+      old.hidden = veil.hidden = true;
+      missing.hidden = false;
+    };
+    if (old === prior) old.onload();
+    else old.src = preview;
+  }
   if (!img) return;
   img.onerror = () => {
-    if (img !== $(".screen img")) return;
+    if (img !== $(".current-frame")) return;
     img.hidden = true;
-    $("#missing").textContent = turns[selected].inProgress
-      ? "等待 Runner 寫入此幀影像…"
-      : "找不到此幀影像";
+    const waiting = t.inProgress && !journalClosed && !result;
+    missing.textContent = waiting ? "等待 Runner 寫入此幀影像…" : "找不到此幀影像";
+    if (waiting) frameRetry = setTimeout(() => {
+      if (img === $(".current-frame") && turns[selected] === t && !journalClosed && !result)
+        img.src = img.dataset.src;
+    }, 2000);
   };
   img.onload = () => {
-    if (img !== $(".screen img")) return;
-    const screen = $(".screen");
-    screen.style.aspectRatio = img.naturalWidth + "/" + img.naturalHeight;
-    const t = turns[selected];
+    if (img !== $(".current-frame")) return;
+    old?.remove();
+    veil?.remove();
+    missing.hidden = true;
+    img.hidden = false;
+    fit(img);
     const points = pointerTargets(t, img.naturalWidth, img.naturalHeight);
     if (!points.length) return;
     const key = $(".target-key");
@@ -653,14 +699,16 @@ function render() {
     .querySelectorAll("nav button")
     .forEach((b) => b.classList.toggle("active", b.dataset.page === page));
   targetObserver?.disconnect();
-  const priorImage = $(".screen img");
+  clearTimeout(frameRetry);
+  const priorImage = $(".current-frame");
+  const prior = $(".previous-frame") ?? priorImage;
   $("#page").innerHTML =
     page === "Guide"
       ? guide()
       : page === "Performance"
         ? performancePage()
         : replay();
-  const nextImage = $(".screen img");
+  const nextImage = $(".current-frame");
   // During inference the PNG may not exist yet. Retry on the completed turn.
   if (
     nextImage &&
@@ -668,7 +716,7 @@ function render() {
     (priorImage.naturalWidth || turns[selected].inProgress)
   )
     nextImage.replaceWith(priorImage);
-  if (page === "Replay" || live) wire();
+  if (page === "Replay" || live) wire(prior);
   if ($("#compare"))
     $("#compare").onchange = e => loadComparison(e.target.value);
 }

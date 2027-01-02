@@ -209,6 +209,24 @@ article {
 .screen img[hidden] {
   display: none;
 }
+.frame-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: start;
+  padding: 10px;
+  background: rgb(0 0 0 / 42%);
+  pointer-events: none;
+}
+.frame-overlay b {
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: #ffda33;
+  color: #000;
+  font-size: clamp(14px, 1.4vw, 18px);
+  font-weight: 800;
+}
 .screen:fullscreen {
   width: 100%;
   height: 100%;
