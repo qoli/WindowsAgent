@@ -206,7 +206,11 @@ per-stage prompts. Optional multiline prompts apply only to their own stage.
    per endpoint. A drag uses `target` and `destination`.
 3. **Locate** validates both requests before detection. Detector arguments
    come directly from Decide. By default
-   PP-OCR reads a label near a required 8×8 ROI cell. SAM 3 finds visual objects and
+   PP-OCR reads a label near a required 8×8 ROI cell. If the first crop has
+   no match or only low-confidence matches, Locate retries once on the same
+   frame with each edge extended by 25% of the crop's corresponding dimension,
+   clipped to the frame. A miss can then use the existing wider search.
+   Multiple confident exact matches remain ambiguous. SAM 3 finds visual objects and
    Grounding DINO Tiny finds the required container on the same full frame. Go filters object centers
    by the container before resolving the requested spatial
    order and native center. Only explicitly enabled `locate-vlm` uses the

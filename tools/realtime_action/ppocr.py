@@ -291,6 +291,7 @@ class PPOCR:
         start = time.monotonic()
         w, h = frame.image.size
         region = region or View.ocr_region(frame.image.size, candidate["poi"])
+        initial = region
         anchor = None
         full = View.full((w, h))
         misses = clips = attempt = 0
@@ -315,16 +316,28 @@ class PPOCR:
                 check_bounds(hit, region)
             except Stop as reason:
                 expanded = region
-                # Two miss expansions and two independent clipping repairs.
+                # Jitter the crop once before the usual wider searches.
                 # Never discard an anchor established by a partially visible hit.
                 if (
+                    stage == "locate"
+                    and attempt == 1
+                    and region != full
+                    and reason.code in {"TEXT_NOT_FOUND", "TEXT_LOW_CONFIDENCE"}
+                ):
+                    dx, dy = max(1, region.width // 4), max(1, region.height // 4)
+                    expanded = View(
+                        max(0, region.left - dx), max(0, region.top - dy),
+                        min(w, region.right + dx), min(h, region.bottom + dy),
+                    )
+                elif (
                     reason.code == "TEXT_NOT_FOUND"
                     and region != full
                     and stage != "preflight"
                     and (not local or misses == 0)
                 ):
                     misses += 1
-                    expanded = expand_search(region, w, h) if misses == 1 else full
+                    base = region if clips else initial
+                    expanded = expand_search(base, w, h) if misses == 1 else full
                 elif reason.code == "TEXT_CLIPPED" and clips < 2:
                     clips += 1
                     expanded = expand(region, hit.box, w, h)

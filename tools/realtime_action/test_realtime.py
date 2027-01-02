@@ -314,6 +314,39 @@ class Expansion(unittest.TestCase):
     def resolve(self):
         return self.reader.resolve(self.frame, self.c, 1, "selected")
 
+    def test_locate_jitters_once_on_missing_or_weak_text(self):
+        hit = Match("7", View(175, 225, 187, 240), 0.88, 0.999)
+        weak = Match("7", View(202, 250, 212, 262), 0.9, 0.82)
+        original = View(181, 225, 437, 376)
+        for first in ([], [weak]):
+            self.reader.read.reset_mock()
+            self.reader.read.side_effect = [first, [hit]]
+            result = self.reader.resolve(
+                self.frame, dict(text="7", poi=[2, 3]), 1, "locate", region=original
+            )
+            self.assertEqual(result.center, (181, 232))
+            self.assertEqual(self.reader.read.call_args_list, [
+                call(self.frame.image, original),
+                call(self.frame.image, View(117, 188, 501, 413)),
+            ])
+
+    def test_locate_keeps_wide_search_and_stops_on_ambiguity(self):
+        original = View(0, 0, 200, 100)
+        self.reader.read.return_value = []
+        with self.assertRaisesRegex(Stop, "TEXT_NOT_FOUND"):
+            self.reader.resolve(self.frame, self.c, 1, "locate", region=original)
+        self.assertEqual(self.reader.read.call_args_list, [
+            call(self.frame.image, original),
+            call(self.frame.image, View(0, 0, 250, 125)),
+            call(self.frame.image, View(0, 0, 400, 300)),
+            call(self.frame.image, View(0, 0, 1200, 1200)),
+        ])
+        self.reader.read.reset_mock()
+        self.reader.read.return_value = [HIT, HIT]
+        with self.assertRaisesRegex(Stop, "TEXT_AMBIGUOUS"):
+            self.reader.resolve(self.frame, self.c, 1, "locate", region=original)
+        self.reader.read.assert_called_once_with(self.frame.image, original)
+
     def test_resolver_miss_keeps_last_local_evidence_without_full_screen(self):
         self.reader.read.side_effect = [[], []]
         hit, lines, region = self.reader.search(
