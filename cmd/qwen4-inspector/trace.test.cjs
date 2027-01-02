@@ -438,3 +438,27 @@ test("live OCR before VLM keeps the original model indexes and one row per endpo
     tokenBudgets: [{ stage: "decide" }, { stage: "locate", elapsedMs: 70 }] } } });
   check();
 });
+
+test("ACT keeps both direct points with the model response and no extra requests", () => {
+  const act = { stage: "act", prompt: "Choose now", response: {text: "raw drag"} };
+  const original = { op: "DRAG", steps: [{ stage: "stability" }, act], locations: [
+    { request: {tool: "point", x: 0, y: 999}, point: {x: 0, y: 1439} },
+    { request: {tool: "point", x: 500, y: 500}, point: {x: 1281, y: 720} },
+  ] };
+  const shown = traceTurn(original);
+  assert.equal(shown.steps.length, 2);
+  assert.equal(shown.steps[1], act);
+  const html = inferencePanels(shown, 1);
+  assert.match(html, /raw drag/);
+  assert.match(html, /Choose now/);
+  assert.match(html, /起點 · point \(0, 999\) → \(0, 1439\) px/);
+  assert.match(html, /終點 · point \(500, 500\) → \(1281, 720\) px/);
+  assert.match(stepRow(shown, act, 1, true), /直接行動/);
+  original.locations[1] = { request: {tool: "locate-vlm"}, point: {x: 5,y: 7} };
+  original.steps.push({stage:"locate", prompt:"find it"});
+  const mixed = traceTurn(original);
+  assert.equal(mixed.steps.length, 3);
+  assert.equal(mixed.steps[2].endpoint, "終點");
+  assert.equal(mixed.steps[2].prompt, "find it");
+  assert.doesNotMatch(inferencePanels(mixed, 1), /終點 · point/);
+});

@@ -18,8 +18,10 @@ The [Python CLI](streaming/README.md) is a separate experiment.
 2. Go provides tools, streaming and the [inference loop](../../docs/design/realtime-action.md#required-loop-and-acceptance).
    For authorized interaction use `--enable-input` and supply only the task
    by default. Use explicit grants or limits only when the user requires them.
-3. Observe suggests an action using the goal, current image and `task.observePrompt`.
-   Decide checks the suggestion against the image and full guide and returns one JSON action. For each pointer endpoint it supplies all arguments for an enabled
+3. After Stability returns READY, the default staged mode runs Observe and
+   Decide on the fourth frame. [Direct mode](../../cmd/realtime-action/README.md#direct-mode)
+   uses a single ACT request to read that frame and return one JSON action.
+   ACT may supply a normalized `point` directly. For other pointer endpoints the model supplies all arguments for an enabled
    [locator](../../cmd/realtime-action/README.md#pointer-targets) on the same frame.
    Text and object localization are enabled by default. VLM localization requires opt-in. The model checks the effect
    on a new frame after the receipt. The Go runner accepts `CLICK`, `RIGHT`, `MOVE`, `DRAG`,

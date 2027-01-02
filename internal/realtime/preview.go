@@ -16,6 +16,13 @@ type DecisionPreview struct {
 	Target    string
 }
 
+func (p DecisionPreview) mode() Mode {
+	if p.Stage == Act {
+		return Direct
+	}
+	return Staged
+}
+
 func (p DecisionPreview) Prompt(task Task) (string, error) {
 	if p.Stage == Locate {
 		target := strings.TrimSpace(p.Target)
@@ -54,11 +61,12 @@ func (p DecisionPreview) Prompt(task Task) (string, error) {
 		return task.stabilityPrompt(), nil
 	case Observe:
 		return task.observePrompt(), nil
-	case "", Decide:
-		if err := p.Locators.Validate(); err != nil {
+	case "", Decide, Act:
+		tools, err := p.mode().Locators(p.Locators)
+		if err != nil {
 			return "", err
 		}
-		s := Session{task: task, scope: DesktopScope(), locators: p.Locators}
+		s := Session{mode: p.mode(), task: task, scope: DesktopScope(), locators: tools}
 		return s.renderDecisionPrompt(strings.TrimSpace(p.Reading), p.DebugDone)
 	default:
 		return "", ErrTask
@@ -67,20 +75,21 @@ func (p DecisionPreview) Prompt(task Task) (string, error) {
 
 // Parse checks command syntax only. A model's reason is not independent proof.
 func (p DecisionPreview) Parse(text string) (Decision, error) {
+	tools, err := p.mode().Locators(p.Locators)
+	if err != nil {
+		return Decision{}, err
+	}
+	if p.Stage == Act {
+		return parseJSONDecision(text, p.DebugDone, tools)
+	}
 	d, err := parseCommand(text, p.DebugDone)
 	if err != nil && strings.Contains(text, "{") {
-		if err := p.Locators.Validate(); err != nil {
-			return Decision{}, err
-		}
-		return parseJSONDecision(text, p.DebugDone, p.Locators)
+		return parseJSONDecision(text, p.DebugDone, tools)
 	}
 	if err != nil {
 		return Decision{}, err
 	}
-	if err = p.Locators.Validate(); err != nil {
-		return Decision{}, err
-	}
-	if _, err = requests(p.Locators, d); err != nil {
+	if _, err = requests(tools, d); err != nil {
 		return Decision{}, err
 	}
 	return d, nil

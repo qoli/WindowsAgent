@@ -75,7 +75,11 @@ func Run(ctx context.Context, cfg Config, rt Runtime, j *Journal) (Assessment, e
 		cfg.Limits.MaxAgeMS = 5000
 	} // Largest age supported by Evidence.
 	cfg.Scope = fixedScope(cfg.Scope)
-	cfg.Locators = cfg.Locators.Effective()
+	locators, err := planMode(rt.Plan).Locators(cfg.Locators)
+	if err != nil {
+		return a, err
+	}
+	cfg.Locators = locators
 	start := time.Now()
 	if cfg.Limits.Seconds > 0 {
 		var cancel context.CancelFunc
@@ -84,7 +88,7 @@ func Run(ctx context.Context, cfg Config, rt Runtime, j *Journal) (Assessment, e
 	}
 	ctx, stop := j.Watch(ctx)
 	defer stop()
-	err := execute(ctx, cfg, rt, j, &a)
+	err = execute(ctx, cfg, rt, j, &a)
 	if cause := context.Cause(ctx); cause != nil && !errors.Is(err, cause) {
 		err = errors.Join(err, cause)
 	}
@@ -119,9 +123,11 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 	limit := OutputLimit(rt.Plan)
 	manifest["maxTokens"] = limit
 	tools := ToolIdentities(rt.Plan)
+	mode := planMode(rt.Plan)
+	manifest["mode"] = mode
 	if tools != nil {
 		manifest["tools"] = tools
-		manifest["runtimeSource"] = Decide
+		manifest["runtimeSource"] = mode.DecisionStage()
 	}
 	if err = j.document("manifest.json", manifest); err != nil {
 		return err
@@ -191,6 +197,7 @@ func execute(ctx context.Context, cfg Config, rt Runtime, j *Journal, a *Assessm
 	if err != nil {
 		return err
 	}
+	session.mode = mode
 	if err = session.SetLocators(cfg.Locators, &rt.Locators); err != nil {
 		return err
 	}

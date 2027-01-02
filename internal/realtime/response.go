@@ -48,7 +48,7 @@ func (j *Journal) recordResponse(id string, stage Stage, index int, a *qwen4.Ans
 			data["truncated"] = true
 			text = a.Partial
 		}
-		if stage == Decide && redactDecision(text) {
+		if stage.isDecision() && redactDecision(text) {
 			data["responseRedacted"] = true
 			data["redactionReason"] = "possible_literal_text"
 		} else if text != "" {

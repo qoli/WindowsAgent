@@ -1,6 +1,44 @@
 # Go Realtime Action 推理設定速查
 
-指標定位預設開啟 `locate-text` 與 `locate-object`。文字定位必須提供 8×8 網格的單格 ROI，左上角為 [1,1]。物件定位忽略舊請求中的 `roi`。SAM 3 在全圖搜尋物件。物件定位必須提供非空的 `container`，由 Grounding DINO Tiny 在同一張全圖搜尋容器。可用 `--dino-python` 與 `--dino-model` 指定其 Python 環境與本機模型目錄。Go 保留中心落在最高分容器框內的物件，再按 `relation` 排序。
+## 選擇推理模式
+
+在推理設定檔最外層指定 `mode`，也可用 `--mode` 覆寫。這個選項和模型的 `reasoning.mode` 分開。兩種模式都先讓 Stability 看四幀。它回答 `WAIT` 時立即結束本輪，回答 `READY` 時後續工具共用第四幀。
+
+| 模式 | READY 後的推理 | 省略 episode 的 `locators` 時可選用 |
+| --- | --- | --- |
+| `staged`（預設） | Observe → Decide | `locate-text`、`locate-object` |
+| `direct` | 一次 ACT，直接讀圖、選擇動作並給出完整參數 | `point`、`locate-text`、`locate-object` |
+
+在 `direct` 中，只有 ACT 可用遠端模型，也可以全部在本機執行。Stability 和選用的 VLM 定位使用本機 Qwen4。下例沿用同目錄下的本機設定檔。
+
+```json
+{
+  "mode": "direct",
+  "tools": {
+    "stability": { "profile": "inference-qwen4.json", "reasoningEffort": "off", "width": 512, "height": 288 },
+    "act": {
+      "api": "openai-responses", "model": "gpt-6.1-terra",
+      "reasoningEffort": "medium", "maxOutputTokens": 5120,
+      "width": 1920, "height": 1080
+    },
+    "locate": { "profile": "inference-qwen4.json", "reasoningEffort": "off" }
+  }
+}
+```
+
+ACT 會收到畫面、目標、指南、完成條件、可用操作、定位工具、保留的歷史與回執，以及可選的 `task.actPrompt`。它不讀 `observePrompt` 和 `decidePrompt`。需要沿用的任務指引請放入 `guide` 或 `actPrompt`。使用 `realtime-action-preview --stage act` 可離線查看提示詞，加上 `--reply` 可檢查模型回覆。
+
+## 指標定位
+
+episode 明列的 `locators` 會取代預設清單。只接受直接座標時可用 `["point"]`。要同時保留所有本機工具，使用 `["point","locate-text","locate-object","locate-vlm"]`。拖曳兩端可分別選不同工具。
+
+```json
+{"action":"drag","target":{"tool":"point","x":119,"y":293},"destination":{"tool":"point","x":166,"y":293},"reason":"畫面可見來源和目的地。"}
+```
+
+`point` 只適用於 ACT。以全圖左上角 (0,0)、右下角 (999,999) 為基準，向右增加 x、向下增加 y。兩軸都必須是 0 到 999 的整數。Go 分別依原生寬高換算，Inspector 在 ACT 回應下顯示原值與像素位置。換算不增加推理請求。任一端參數無效時不派發，下一輪由模型重新選擇。
+
+文字定位必須提供 8×8 網格的單格 ROI，左上角為 [1,1]。物件定位忽略舊請求中的 `roi`。SAM 3 在全圖搜尋物件。物件定位必須提供非空的 `container`，由 Grounding DINO Tiny 在同一張全圖搜尋容器。可用 `--dino-python` 與 `--dino-model` 指定其 Python 環境與本機模型目錄。Go 保留中心落在最高分容器框內的物件，再按 `relation` 排序。
 
 `relation` 用 `@1` 指定第一順位，`@2` 指定第二順位。例如 `"LEFT@1, BOTTOM@2"` 取最左欄中最下方的物件，`"BOTTOM@1, LEFT@2"` 取最底排中最左方的物件。標記優先於書寫順序。只指定一個方向時可寫 `"RIGHT@1"`。舊版未標記的陣列仍依原順序執行。
 要用 VLM，請在 episode 頂層的 `locators` 清單中加入 `locate-vlm`。
@@ -74,11 +112,11 @@
 
 Stability 收到按時間排列的四幀。若回覆 `READY`，Observe、Decide 和 Locate 共用第四幀，分別從原生像素取得指定尺寸。不同解析度不改變定位的 0–999 座標或原生派發範圍。`MOVE`、`CLICK` 等操作由 Decide 選擇，需要座標時再呼叫 Locate。
 
-`tools` 只接受 `stability`、`observe`、`decide` 和 `locate`。舊檔請移除[已退役的工具](../../docs/design/realtime-action-tools-retired.md)。
+`tools` 接受 `stability`、`observe`、`decide`、`act` 和 `locate`。舊檔請移除[已退役的工具](../../docs/design/realtime-action-tools-retired.md)。
 
 ### 沿用現有模型設定檔
 
-若已有單一模型的 JSON，可將上例中的 `tools` 換成下列物件。每個 `profile` 指向一份完整設定檔，可用絕對路徑，或相對於主設定檔的路徑。引用檔須有 `api` 和 `model`，不能再含 `tools`。
+若已有單一模型的 JSON，可將上例中的 `tools` 換成下列物件。每個 `profile` 指向一份完整設定檔，可用絕對路徑，或相對於主設定檔的路徑。引用檔須有 `api` 和 `model`，不能再含頂層 `tools` 或 `mode`。
 
 ```json
 {
@@ -104,7 +142,7 @@ Stability 收到按時間排列的四幀。若回覆 `READY`，Observe、Decide 
 }
 ```
 
-啟動時會驗證所有工具，第一次使用時才啟動對應的推理程序或讀取 API 金鑰。相同模型、執行設定與尺寸的本機 Qwen4 可共用程序。不同模型或尺寸可能同時常駐，需預留額外記憶體。請逐一確認每個遠端服務都獲准接收相應的畫面、提示詞及上下文。
+啟動時會驗證本輪模式啟用的工具，第一次使用時才啟動對應的推理程序或讀取 API 金鑰。相同模型、執行設定與尺寸的本機 Qwen4 可共用程序。不同模型或尺寸可能同時常駐，需預留額外記憶體。請逐一確認每個遠端服務都獲准接收相應的畫面、提示詞及上下文。
 
 ## 如何選參數
 
@@ -196,9 +234,9 @@ Responses 專用欄位預設全部省略。詳見 [Responses 官方參數](https
 .build/qwen4/realtime-action --check-all --config "$INFERENCE_CONFIG"
 ```
 
-- `--check` 檢查四個實際工具、FPS 和影像重用條件。只要工具各自有完整設定，就不用另外啟動或驗證未使用的全域模型。加上 `--episode` 可一併驗證任務，結果標示為 `episodeChecked`。
+- `--check` 檢查 `configuration.activeTools` 列出的工具、FPS 和影像重用條件。只要工具各自有完整設定，就不用另外啟動或驗證未使用的全域模型。加上 `--episode` 可一併驗證任務，結果標示為 `episodeChecked`。
 - `--check-all` 額外驗證已宣告的全域模型，以及檔案中被命令列覆蓋的設定與引用檔。兩種檢查都會拒絕拼錯的欄位、重複鍵與未知工具，都不讀取 API 金鑰、不送圖，也無法驗證帳號權限。
 - `configuration.fields` 的 `source` 表示取值來源，`value` 表示有效值，`resetBy` 標記清除來源。路徑、端點和金鑰來源會遮蔽。驗證失敗時程序回傳非零退出碼，`event` 為 `rejected`，`error` 說明原因。若已解析到工具層，可從 `configuration.rejections` 分別查閱各工具的錯誤。
-- 檢查結果和 `manifest.json` 內的 `runtime`、`maxTokens` 以 Decide 為摘要，`runtimeSource` 為 `decide`。請用 `tools` 核對各工具的實際值。執行時可對照 `inference.start` 的 `runtime` 與 API 回傳的 `answer.resolvedModel`。
+- 檢查結果和 `manifest.json` 內的 `mode` 標示推理模式，`runtimeSource` 指出 `runtime`、`maxTokens` 來自 `decide` 或 `act`。請用 `tools` 核對各工具的實際值。執行時可對照 `inference.start` 的 `runtime` 與 API 回傳的 `answer.resolvedModel`。
 
 任務指南、操作授權、串流 FPS、回合限制與推理設定分開。停止詞由現有回覆格式與模型結束符號控制。工具選擇、跨回合記憶、截斷策略、回應儲存和自動切換後端都不開放在設定檔中覆寫。

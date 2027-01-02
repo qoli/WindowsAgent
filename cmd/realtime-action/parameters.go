@@ -93,7 +93,7 @@ func (c *inferenceConfig) flags(fs *flag.FlagSet) []parameter {
 		switch field {
 		case "reasoningEffort", "reasoningMode":
 			group = "reasoning"
-		case "tools":
+		case "tools", "mode":
 			group = "tools"
 		default:
 			for _, f := range reflect.VisibleFields(reflect.TypeOf(c.Sampling)) {
@@ -144,7 +144,8 @@ func (c *inferenceConfig) flags(fs *flag.FlagSet) []parameter {
 	add(chat, "api-key-file", &c.APIKeyFile, "absolute path to a single-line provider key instead of apiKeyEnv and envFile")
 	add(local, "strata-profile", &c.StrataProfile, "required absolute private Strata Metal profile")
 	var names []string
-	for _, stage := range realtime.InferenceTools() {
+	add(all, "mode", &c.Mode, "inference loop: staged (default) or direct (local stability, one act, optional local VLM)")
+	for _, stage := range realtime.KnownTools() {
 		names = append(names, string(stage))
 	}
 	add(all, "tools", &c.Tools, "JSON field patches by inference tool ("+strings.Join(names, ", ")+"). Each may select a profile file and override its fields")

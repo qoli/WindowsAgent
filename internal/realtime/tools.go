@@ -3,6 +3,7 @@ package realtime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"slices"
@@ -10,10 +11,39 @@ import (
 	"github.com/qoli/WindowsAgent/internal/qwen4"
 )
 
-// InferenceTools includes all reachable branches, even when a particular
-// frame requires no pointer location.
+type Mode string
+
+const (
+	Staged Mode = "staged"
+	Direct Mode = "direct"
+)
+
+func (m Mode) DecisionStage() Stage {
+	if m == Direct {
+		return Act
+	}
+	return Decide
+}
+
+func (m Mode) Stages(vlm bool) []Stage {
+	stages := []Stage{Stability}
+	if m != Direct {
+		stages = append(stages, Observe)
+	}
+	stages = append(stages, m.DecisionStage())
+	if vlm {
+		stages = append(stages, Locate)
+	}
+	return stages
+}
+
+// InferenceTools is the original staged plan, including optional VLM.
 func InferenceTools() []Stage {
-	return []Stage{Stability, Observe, Decide, Locate}
+	return Staged.Stages(true)
+}
+
+func KnownTools() []Stage {
+	return append(InferenceTools(), Act)
 }
 
 // LivePlan requires a complete mapping. Decide supplies the summary identity
@@ -24,19 +54,34 @@ func LivePlan(resolved map[Stage]InferencePlan) (InferencePlan, error) {
 
 // PlanForLocators excludes the VLM worker entirely when unavailable to Decide.
 func PlanForLocators(resolved map[Stage]InferencePlan, vlm bool) (InferencePlan, error) {
-	stages := InferenceTools()
-	if !vlm {
-		stages = slices.DeleteFunc(stages, func(s Stage) bool { return s == Locate })
+	return Staged.Plan(resolved, vlm)
+}
+
+// A direct turn has at most one remote inference, even for two VLM endpoints.
+func (m Mode) Plan(resolved map[Stage]InferencePlan, vlm bool) (InferencePlan, error) {
+	if m != Staged && m != Direct {
+		return nil, ErrTask
 	}
+	stages := m.Stages(vlm)
 	for _, stage := range stages {
 		if _, nested := resolved[stage].(*toolPlan); nested || resolved[stage] == nil {
 			return nil, ErrTask
+		}
+		if m == Direct && stage != Act && resolved[stage].Identity().API != "qwen4" {
+			return nil, fmt.Errorf("tools.%s: direct mode requires local qwen4, only tools.act can be remote", stage)
 		}
 	}
 	if len(resolved) != len(stages) {
 		return nil, ErrTask
 	}
-	return &toolPlan{InferencePlan: resolved[Decide], plans: maps.Clone(resolved)}, nil
+	return &toolPlan{InferencePlan: resolved[m.DecisionStage()], plans: maps.Clone(resolved)}, nil
+}
+
+func planMode(p InferencePlan) Mode {
+	if group, ok := p.(*toolPlan); ok && group.plans[Act] != nil {
+		return Direct
+	}
+	return Staged
 }
 
 type toolPlan struct {

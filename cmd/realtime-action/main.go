@@ -197,13 +197,17 @@ func run() (retErr error) {
 	if err != nil {
 		return reject(err)
 	}
+	c.Locators, err = resolved.Mode.Locators(c.Locators)
+	if err != nil {
+		return reject(err)
+	}
 	p := resolved.plan
 	if !explicitReuse {
 		*reuse = resolved.localOnly()
 	}
 	if offline {
-		checked := map[string]any{"event": "checked", "protocol": realtime.Protocol, "runtime": p.Identity(), "runtimeSource": realtime.Decide, "maxTokens": realtime.OutputLimit(p), "input": *input, "reuseIdentical": *reuse, "fps": *fps, "configuration": resolved, "episodeChecked": *file != ""}
-		checked["locators"] = c.Locators.Effective()
+		checked := map[string]any{"event": "checked", "protocol": realtime.Protocol, "runtime": p.Identity(), "runtimeSource": resolved.Mode.DecisionStage(), "mode": resolved.Mode, "maxTokens": realtime.OutputLimit(p), "input": *input, "reuseIdentical": *reuse, "fps": *fps, "configuration": resolved, "episodeChecked": *file != ""}
+		checked["locators"] = c.Locators
 		if *socket != "" {
 			checked["frameProtocol"] = devicesocket.FrameProtocol
 			if *input {

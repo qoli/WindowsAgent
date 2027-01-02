@@ -21,6 +21,7 @@ import (
 
 type inferenceConfig struct {
 	modelapi.Config
+	Mode          string                             `json:"mode,omitempty"`
 	Tools         map[realtime.Stage]json.RawMessage `json:"tools,omitempty"`
 	StrataProfile string                             `json:"strataProfile,omitempty"`
 }
@@ -55,6 +56,7 @@ type setting struct {
 }
 type layer map[string]setting
 type document struct {
+	mode  realtime.Mode
 	base  layer
 	tools map[realtime.Stage]layer
 }
@@ -88,11 +90,20 @@ func (s schema) read(file, source string, referenced bool) (document, error) {
 	if referenced && raw["tools"] != nil {
 		return document{}, fmt.Errorf("%s: referenced profiles cannot contain tools", source)
 	}
+	if referenced && raw["mode"] != nil {
+		return document{}, fmt.Errorf("%s: mode belongs to the root configuration", source)
+	}
 	return s.parse(raw, source)
 }
 
 func (s schema) parse(raw map[string]json.RawMessage, source string) (document, error) {
 	var d document
+	if value, ok := raw["mode"]; ok {
+		delete(raw, "mode")
+		if json.Unmarshal(value, &d.mode) != nil || d.mode != realtime.Staged && d.mode != realtime.Direct {
+			return d, fmt.Errorf("%s.mode: expected staged or direct", source)
+		}
+	}
 	if value, ok := raw["tools"]; ok {
 		delete(raw, "tools")
 		var stages map[realtime.Stage]map[string]json.RawMessage
@@ -101,7 +112,7 @@ func (s schema) parse(raw map[string]json.RawMessage, source string) (document, 
 		}
 		d.tools = make(map[realtime.Stage]layer)
 		for _, name := range slices.Sorted(maps.Keys(stages)) {
-			if !slices.Contains(realtime.InferenceTools(), name) {
+			if !slices.Contains(realtime.KnownTools(), name) {
 				return d, fmt.Errorf("%s.tools: unknown inference tool %q", source, name)
 			}
 			path := source + ".tools." + string(name)
@@ -150,7 +161,7 @@ func (s schema) fields(raw map[string]json.RawMessage, source string, tool bool)
 			if strings.HasPrefix(source, "cli.") || k == "customVision" && string(v) != "false" || k == "vision" && (json.Unmarshal(v, &file) != nil || !filepath.IsAbs(file)) {
 				return fmt.Errorf("%s: custom vision is retired, use the model's Strata profile", path)
 			}
-		case !ok || k == "tools" || group != "" && p.Group != group:
+		case !ok || k == "tools" || k == "mode" || group != "" && p.Group != group:
 			return fmt.Errorf("%s: unknown or misplaced inference field", path)
 		case string(v) == "null":
 			if !tool || !p.resettable() {
@@ -191,7 +202,7 @@ func (s schema) fields(raw map[string]json.RawMessage, source string, tool bool)
 
 func (p parameter) resettable() bool {
 	switch p.Field {
-	case "", "tools", "api", "model", "strataProfile", "endpoint", "apiKeyFile", "apiKeyEnv", "envFile":
+	case "", "tools", "mode", "api", "model", "strataProfile", "endpoint", "apiKeyFile", "apiKeyEnv", "envFile":
 		return false
 	}
 	return true

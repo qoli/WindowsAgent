@@ -49,7 +49,12 @@ The viewer creates no additional store and has no control endpoints.
 - **Performance** summarizes recorded inference requests. A missing
   assessment leaves the stream open and cannot establish liveness.
 
-Inference Trace lists each recorded `turn.locations` endpoint in request
+In [direct mode](../realtime-action/README.md#direct-mode), a ready turn
+shows Stability then ACT. Each `point` appears under the ACT response
+with its 0–999 coordinates and native pixel position. Conversion adds
+no inference row or token usage. Mixed drags retain their endpoint labels.
+
+Inference Trace lists each recorded locator call in `turn.locations` in request
 order (newest first in Live), including detector failures. The runner emits
 `locator.start` and `locator.result` with a turn ID and zero-based endpoint
 index. Older runs show the same tools at turn completion. A VLM locator and
@@ -61,7 +66,7 @@ For a [per-tool profile](../realtime-action/README.md#per-tool-inference),
 Live and Replay show the selected step's model, vision dimensions, effort
 and token limit. Guide lists all resolved tools. Older episodes retain the
 global vision size. Local Qwen4 defaults to `off` and accepts `low`. Live and Replay display the
-prompt and response for Observe, Decide and each Locate request. The Inspector can still
+prompt and response for Observe, Decide, ACT and each Locate request. The Inspector can still
 show `inference.thinking` events recorded in historical episodes.
 
 Rebuild the [Go runner](../realtime-action/README.md) for trace version 2.

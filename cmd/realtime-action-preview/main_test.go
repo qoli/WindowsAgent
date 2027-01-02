@@ -69,3 +69,23 @@ func TestPreviewEndpoint(t *testing.T) {
 		t.Fatal(out.String(), err)
 	}
 }
+
+func TestActPreview(t *testing.T) {
+	const task = `{"goal":"open menu","guide":"Read the label.","condition":"menu visible","actPrompt":"Select on screen","reading":"stale","observePrompt":"old read","decidePrompt":"old action"}`
+	var out strings.Builder
+	err := previewWithTools(strings.NewReader(task), &out, realtime.Act, false, false, "point")
+	if err != nil || !strings.Contains(out.String(), "Select on screen") || !strings.Contains(out.String(), `"tool":"point"`) ||
+		strings.Contains(out.String(), "old ") || strings.Contains(out.String(), "stale") || strings.Contains(out.String(), "locate-") {
+		t.Fatal(err, out.String())
+	}
+	out.Reset()
+	err = run(strings.NewReader(`{"action":"move","target":{"tool":"point","x":0,"y":999}}`), &out, realtime.Act, false, true)
+	if err != nil || !strings.Contains(out.String(), `"targetTool":"point"`) {
+		t.Fatal(err, out.String())
+	}
+	for _, v := range []string{`null`, `""`, `" "`} {
+		if err := run(strings.NewReader(strings.Replace(task, `"Select on screen"`, v, 1)), &out, realtime.Act, false, false); err == nil {
+			t.Fatal(v)
+		}
+	}
+}

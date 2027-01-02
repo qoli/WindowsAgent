@@ -48,8 +48,11 @@ const (
 	Stability Stage = "stability"
 	Observe   Stage = "observe"
 	Decide    Stage = "decide"
+	Act       Stage = "act"
 	Locate    Stage = "locate"
 )
+
+func (stage Stage) isDecision() bool { return stage == Decide || stage == Act }
 
 type Inference struct {
 	Frame       FrameRef     `json:"frame"`
@@ -121,6 +124,7 @@ type Boundary func(context.Context, Stage, *evidencereader.Sample, Proposal) err
 // One owner advances the session. Input execution is asynchronous and
 // there is no queue of decisions or tool requests.
 type Session struct {
+	mode                    Mode
 	locators                locator.Tools
 	detector                Detector
 	tools                   map[Stage]qwen4.Identity
@@ -202,8 +206,8 @@ func invalidAnswer(err error) bool {
 	return errors.As(err, &miss) || err == locator.ErrDisabled || err == locator.ErrRequest || err == qwen4.ErrOutput || err == ErrOutput || err == ErrPoint
 }
 
-// Next asks Stability about four fresh captures. WAIT ends the turn before
-// Observe. READY pins the newest capture for all remaining stages.
+// Next asks Stability about four fresh captures. WAIT ends the turn immediately.
+// READY pins the newest capture for all remaining stages.
 func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) {
 	if s.terminal {
 		return t, ErrClosed
@@ -214,13 +218,15 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	if check == nil {
 		return t, ErrTask
 	}
+	decisionStage := s.mode.DecisionStage()
+	jsonDecision := decisionStage == Act || s.task.ObservePrompt != ""
 	var rawDecision string
 	defer func() {
 		// Preserve rejected output only for the journal, never as a parsed action.
 		if n := len(t.Budgets); s.journal != nil && err == ErrOutput && n > 0 && n == len(t.Branches) {
 			b := &t.Budgets[n-1]
-			if b.Stage == Decide && t.Branches[n-1].Answer.Text == "" {
-				if s.task.ObservePrompt != "" || literalTextCommand.MatchString(rawDecision) {
+			if b.Stage.isDecision() && t.Branches[n-1].Answer.Text == "" {
+				if jsonDecision || literalTextCommand.MatchString(rawDecision) {
 					b.ResponseRedacted = true
 				} else {
 					b.RejectedResponse = rawDecision
@@ -361,7 +367,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		}
 		if res.Answer != nil {
 			// Unparsed decisions can contain literal TEXT payloads.
-			if stage != Decide && budget.Truncated {
+			if !stage.isDecision() && budget.Truncated {
 				budget.Partial = res.Answer.Partial
 			}
 			n := res.Answer.Tokens
@@ -399,7 +405,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		}
 		s.lastFullFrame = t.Frame
 		t.Branches = append(t.Branches, Inference{Frame: t.Frame, Stage: stage, Answer: *a, ElapsedMS: res.ElapsedMS, VisionMS: res.VisionMS, ReusedImage: res.ReusedImage})
-		if stage == Decide {
+		if stage.isDecision() {
 			rawDecision = a.Text
 			t.Branches[len(t.Branches)-1].Answer.Text = ""
 		}
@@ -412,15 +418,15 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		return infer(stage, prompt, nil)
 	}
 	decide := func() (string, error) {
-		// Select Decide before trimming so native plans use their own tokenizer.
-		if err := s.selectTool(Decide); err != nil {
+		// Select the decision model before trimming with its tokenizer.
+		if err := s.selectTool(decisionStage); err != nil {
 			return "", err
 		}
 		prompt, err := s.buildDecisionPrompt(t.Reading, false)
 		if err != nil {
 			return "", err
 		}
-		return infer(Decide, prompt.String(), &prompt)
+		return infer(decisionStage, prompt.String(), &prompt)
 	}
 	boundary := func(stage Stage) error {
 		if ctx.Err() != nil {
@@ -456,12 +462,14 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		s.pending = &copy
 		return t, nil
 	}
-	t.Reading, err = ask(Observe, s.task.observePrompt())
-	if err != nil {
-		return t, err
-	}
-	if err = boundary(Observe); err != nil {
-		return t, err
+	if decisionStage != Act {
+		t.Reading, err = ask(Observe, s.task.observePrompt())
+		if err != nil {
+			return t, err
+		}
+		if err = boundary(Observe); err != nil {
+			return t, err
+		}
 	}
 	answer, err := decide()
 	if err != nil {
@@ -472,7 +480,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 		return t, qwen4.ErrChanged
 	default:
 	}
-	if s.task.ObservePrompt != "" {
+	if jsonDecision {
 		t.Decision, err = parseJSONDecision(answer, false, s.locators)
 	} else {
 		t.Decision, err = parseDecision(answer)
@@ -485,7 +493,7 @@ func (s *Session) Next(ctx context.Context, check Boundary) (t Turn, err error) 
 	} else {
 		t.Branches[len(t.Branches)-1].Answer.Text = answer
 	}
-	if err = boundary(Decide); err != nil {
+	if err = boundary(decisionStage); err != nil {
 		return t, err
 	}
 	endpoints, e := requests(s.locators, t.Decision)

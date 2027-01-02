@@ -235,3 +235,60 @@ func TestDisabledVLMDoesNotResolveProfile(t *testing.T) {
 		t.Fatal("missing VLM profile ignored while enabled")
 	}
 }
+
+func TestDirectModeConfiguration(t *testing.T) {
+	const remote = `"api":"openai-responses","model":"remote-fixture","reasoningEffort":"medium"`
+	for _, doc := range []string{
+		`{"mode":null,` + remote + `}`, `{"mode":"typo",` + remote + `}`,
+		`{"tools":{"act":{"mode":"direct"}},` + remote + `}`,
+		`{"language":{"mode":"direct"},` + remote + `}`,
+	} {
+		if _, err := resolveTest(t, doc, false); err == nil {
+			t.Fatal("invalid root mode accepted", doc)
+		}
+	}
+	if _, err := resolveTest(t, `{"mode":"direct",`+remote+`}`, false); err == nil || !strings.Contains(err.Error(), "tools.stability") {
+		t.Fatal(err)
+	}
+	doc := `{"mode":"direct",` + remote + `,"tools":{"act":{"profile":"does-not-exist.json"}}}`
+	r, err := resolveTest(t, doc, false, "--mode", "staged")
+	if err != nil || r.Mode != realtime.Staged || len(r.Active) != 4 || r.Fields["tools.act"] != nil {
+		t.Fatal(err, r.Mode)
+	}
+	if _, err = resolveTest(t, doc, true, "--mode", "staged"); err == nil || !strings.Contains(err.Error(), "tools.act.profile") {
+		t.Fatal(err)
+	}
+	r, err = resolveTest(t, `{`+remote+`,"tools":{"decide":{"profile":"does-not-exist.json"}}}`, false, "--mode", "direct", "--tools", `{"act":{"maxOutputTokens":5120}}`)
+	if err == nil || !strings.Contains(err.Error(), "tools.stability") || strings.Contains(err.Error(), "tools.decide") ||
+		r.Mode != realtime.Direct || r.Fields["tools.act"]["maxOutputTokens"].Value != 5120 || r.Fields["tools.observe"] != nil {
+		t.Fatal(r.Mode, err)
+	}
+}
+
+func TestDirectLocalStabilityAndOptionalLocate(t *testing.T) {
+	model, profile := os.Getenv("QWEN4_TEST_MODEL"), os.Getenv("QWEN4_TEST_PROFILE")
+	if model == "" || profile == "" {
+		t.Skip("requires local checkpoint metadata and Strata profile")
+	}
+	const act = `{"api":"openai-responses","model":"test","reasoningEffort":"medium","width":1920,"height":1080,"maxOutputTokens":5120}`
+	for _, vlm := range []bool{false, true} {
+		fs := flag.NewFlagSet("test", flag.ContinueOnError)
+		var c inferenceConfig
+		params := c.flags(fs)
+		if err := fs.Parse([]string{"--mode", "direct", "--model", model, "--strata-profile", profile, "--tools", `{"act":` + act + `}`}); err != nil {
+			t.Fatal(err)
+		}
+		r, err := resolveActive(fs, "", params, false, false, vlm)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := realtime.ToolIdentities(r.plan)
+		a := ids[realtime.Act]
+		if r.Mode != realtime.Direct || r.localOnly() || r.plan.Identity() != a || len(ids) != len(realtime.Direct.Stages(vlm)) || ids[realtime.Stability].API != "qwen4" || (ids[realtime.Locate].API == "qwen4") != vlm || a.Model != "test" || a.ReasoningEffort != "medium" || a.Width != 1920 || a.Height != 1080 || a.MaxOutputTokens != 5120 {
+			t.Fatal(ids)
+		}
+	}
+	if _, err := resolveTest(t, "", false, "--mode", "direct", "--model", model, "--strata-profile", profile, "--tools", `{"locate":`+act+`}`); err == nil || !strings.Contains(err.Error(), "tools.locate") {
+		t.Fatal(err)
+	}
+}

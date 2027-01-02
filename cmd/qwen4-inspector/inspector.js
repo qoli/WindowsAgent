@@ -474,7 +474,7 @@ function guideRequests() {
   const t = list[n];
   const shown = traceTurn(t).steps[stage];
   const i = guideChoice?.step ?? Math.max(0, shown?.location && !shown.model
-    ? t.steps.findLastIndex(s => s.stage === "decide")
+    ? t.steps.findLastIndex(s => s.stage === "decide" || s.stage === "act")
     : t.steps.indexOf(shown?.model ?? shown));
   const step = t.steps[i];
   const options = list.map((turn, j) =>
@@ -515,7 +515,7 @@ function guide() {
   const m = episode.manifest,
     c = m.configuration,
     t = c.task;
-  const prompts = guidePrompts(t).map(([name, value]) => {
+  const prompts = guidePrompts(t, m.mode).map(([name, value]) => {
     if (name === "OBSERVE" && !value)
       return card("Read · 舊版指南首行", observationGuidance(t));
     return card(esc(name) + " · 專用提示詞", value || "快照未設定專用提示詞");
@@ -524,7 +524,7 @@ function guide() {
  <div class="stack">${card("Snapshot · " + (episode.verified ? "指南雜湊相符" : "⚠ 指南雜湊未通過驗證"), [m.start, m.episodePath || "未記錄來源路徑", m.guideSha256].join("\n"))}
  ${episode.journal?.taskId ? details("Journal · 第 " + episode.journal.episodeIndex + " 輪 · HANDOFF " + episode.journal.handoffRound, json(episode.journal)) : ""}
  ${card("Limits · 預算", json(c.limits))}${details("Scope · 權限", json(c.scope), true)}${details("Runtime", json(m.runtime))}${m.tools ? details("Tools · 各步驟設定", json(m.tools)) : ""}</div></div>
- ${catalog.length > 1 ? `<article class="timeline"><label class="compare">比較指南<select id="compare">${catalog.map((x, i) => (i === index ? "" : `<option value="${i}" ${i === compare ? "selected" : ""}>${esc(episodeLabel(x))}</option>`)).join("")}</select> → 目前版本</label><pre>${diff(guideComparison(catalog[compare].manifest.configuration.task), guideComparison(t))}</pre></article>` : ""}`;
+ ${catalog.length > 1 ? `<article class="timeline"><label class="compare">比較指南<select id="compare">${catalog.map((x, i) => (i === index ? "" : `<option value="${i}" ${i === compare ? "selected" : ""}>${esc(episodeLabel(x))}</option>`)).join("")}</select> → 目前版本</label><pre>${diff(guideComparison(catalog[compare].manifest.configuration.task, catalog[compare].manifest.mode), guideComparison(t, m.mode))}</pre></article>` : ""}`;
 }
 function timingReport() {
   const actions = actionTimings(events);
@@ -563,6 +563,7 @@ function performancePage() {
     "observe",
     "read",
     "decide",
+    "act",
     "locate",
     "zoom",
     "inspect",

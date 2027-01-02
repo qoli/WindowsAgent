@@ -46,3 +46,16 @@ test("Guide preserves per-call prompts and Raw after completion without a manife
   assert.match(run("guide()"), /data-guide-raw="0" disabled/);
   assert.match(run("guide()"), /first/);
 });
+
+test("direct guide uses ACT and links detector steps to its originating request", () => {
+  const run = inspector();
+  run(`episode.manifest.mode = "direct";
+    Object.assign(episode.manifest.configuration.task, {actPrompt: "direct prompt", decidePrompt: "inactive prompt"});
+    turns = [{op: "CLICK", steps: [{stage:"stability"}, {stage:"act", prompt:"act request"}],
+      locations:[{request: {tool:"locate-text"}}]}];
+    stage = 2;`);
+  const html = run("guide()");
+  assert.match(html, /direct prompt/);
+  assert.match(html, /act request/);
+  assert.doesNotMatch(html, /inactive prompt|舊版指南首行/);
+});

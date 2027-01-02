@@ -82,7 +82,7 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 		return nil
 	case Observe:
 		return nil
-	case Decide:
+	case Decide, Act:
 		e.result.Decisions++
 		if !a.Op.input() {
 			return nil
@@ -94,7 +94,7 @@ func (e *episode) boundary(ctx context.Context, stage Stage, p *evidencereader.S
 			return nil
 		}
 	case Locate:
-		// Each endpoint belongs to the decision already counted at Decide.
+		// Both endpoints belong to the same decision.
 	default:
 		return ErrOutput
 	}
@@ -182,7 +182,7 @@ func (e *episode) issue(ctx context.Context, t Turn) error {
 			}
 			latest = current
 		}
-		// A completed decision belongs to Qwen4. Pixel drift is diagnostic only.
+		// A completed decision belongs to the model. Pixel drift is diagnostic only.
 		if latest.SHA256 != fresh.SHA256 {
 			changes = measureChanges(g, latest, t.Proposal)
 		}
@@ -259,7 +259,7 @@ func (e *episode) run(ctx context.Context) error {
 			}
 		}
 		if invalidAnswer(err) {
-			stage := Decide
+			stage := e.session.mode.DecisionStage()
 			if n := len(t.Budgets); n > 0 {
 				stage = t.Budgets[n-1].Stage
 			}

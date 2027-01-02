@@ -32,6 +32,7 @@ type Task struct {
 	StabilityPrompt string `json:"stabilityPrompt,omitempty"`
 	ObservePrompt   string `json:"observePrompt,omitempty"`
 	DecidePrompt    string `json:"decidePrompt,omitempty"`
+	ActPrompt       string `json:"actPrompt,omitempty"`
 	LocatePrompt    string `json:"locatePrompt,omitempty"`
 	Guide           string `json:"guide"`
 	Condition       string `json:"condition"`
@@ -218,7 +219,7 @@ func (t Task) validate() error {
 	if t.Guide == "" || t.Goal == "" || t.Condition == "" {
 		return ErrTask
 	}
-	return validateText(t.Guide, t.Goal, t.Condition, t.StabilityPrompt, t.ObservePrompt, t.DecidePrompt, t.LocatePrompt)
+	return validateText(t.Guide, t.Goal, t.Condition, t.StabilityPrompt, t.ObservePrompt, t.DecidePrompt, t.ActPrompt, t.LocatePrompt)
 }
 
 // Optional prompt fields are empty only when omitted by the episode loader.
@@ -275,18 +276,34 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool) (qwen4.Decisi
 		scope = Scope{}
 	}
 	var system, prefix, current string
-	if s.task.ObservePrompt != "" {
-		system = decisionSystem(s.locators)
-		if scope.Keyboard != nil && slices.Contains(scope.Operations, Text) {
+	direct := s.mode == Direct
+	if direct || s.task.ObservePrompt != "" {
+		guidance := s.task.DecidePrompt
+		if direct {
+			system = actSystem(scope, s.locators)
+			guidance = s.task.ActPrompt
+		} else {
+			system = decisionSystem(s.locators)
+		}
+		keyboard := scope.Keyboard != nil || direct && scope.Desktop
+		if keyboard && slices.Contains(scope.Operations, Text) {
 			system += "\n輸入文字用 text 欄位放完整字串，格式為 {\"action\":\"text\",\"text\":\"…\"}，不帶 target。"
 		}
-		if scope.Keyboard != nil && slices.Contains(scope.Operations, Press) {
+		if keyboard && slices.Contains(scope.Operations, Press) {
 			system += "\n短按單鍵用 keys 陣列，格式為 {\"action\":\"press\",\"keys\":[\"Key_…\"]}，填入一個可用鍵名，不帶 target。"
+		}
+		if direct && slices.Contains(scope.Operations, Chord) {
+			system += "\n組合鍵用 chord，keys 陣列填入 2 至 8 個不同的 Key_* 鍵名。"
+		}
+		if direct && slices.Contains(scope.Operations, Hold) {
+			system += fmt.Sprintf("\n按住用 hold，keys 陣列填 1 至 8 個不同的 Key_* 鍵名，holdMs 填 1 至 %d 的整數。", maxHoldMS)
 		}
 		if debugDone {
 			system += "\n完成時在 reason 說明可見的完成證據。"
 		}
-		if !scope.Desktop {
+		if direct && len(scope.Operations) == 0 {
+			system += "\n本輪只可選 wait、handoff 或 done。"
+		} else if direct || !scope.Desktop {
 			grants, _ := json.Marshal(scope)
 			system += "\n可用操作為 wait、handoff、done 和以下授權範圍內的動作：" + string(grants)
 			if r := scope.Region; r != nil {
@@ -294,13 +311,17 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool) (qwen4.Decisi
 			}
 		}
 		prefix = "目標：" + s.task.Goal + "\n\n指南：\n" + s.task.Guide + "\n\n完成條件：" + s.task.Condition + "\n\n"
-		if s.task.DecidePrompt != "" {
-			prefix += "決策指引：\n" + s.task.DecidePrompt + "\n\n"
+		if guidance != "" {
+			prefix += "決策指引：\n" + guidance + "\n\n"
 		}
 		if s.feedback != "" {
 			current = "Last attempt: " + s.feedback + "\n"
 		}
-		current += "Observe：\n" + read
+		if direct {
+			current += "當前畫面如下。"
+		} else {
+			current += "Observe：\n" + read
+		}
 	} else {
 		instructions := scope.inputPolicy(debugDone)
 		instructions += "\nHANDOFF may include a brief reason."
@@ -340,7 +361,7 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool) (qwen4.Decisi
 		if model, ok := s.stream.(interface {
 			FitsDecision(qwen4.DecisionPrompt, int) bool
 		}); ok {
-			return model.FitsDecision(p, s.outputLimit(Decide))
+			return model.FitsDecision(p, s.outputLimit(s.mode.DecisionStage()))
 		}
 		return true
 	}
@@ -365,7 +386,9 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool) (qwen4.Decisi
 		// Re-anchor the question after the visual block without duplicating
 		// receipts, readings, targets or literal arguments.
 		tail := ""
-		if system != "" {
+		if direct {
+			tail = "\n依當前畫面選擇一個動作，回答完整的 JSON 物件。"
+		} else if system != "" {
 			tail = "\n根據畫面、指南和 Observe 的候選行動，現在應該做哪一步？"
 		} else if read != "" {
 			if i < len(s.history) {

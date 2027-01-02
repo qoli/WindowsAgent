@@ -197,11 +197,7 @@ func resolveInference(fs *flag.FlagSet, path string, params []parameter, reuse, 
 	return resolveActive(fs, path, params, reuse, full, true)
 }
 func resolveActive(fs *flag.FlagSet, path string, params []parameter, reuse, full, vlm bool) (*resolution, error) {
-	active := realtime.InferenceTools()
-	if !vlm {
-		active = slices.DeleteFunc(active, func(stage realtime.Stage) bool { return stage == realtime.Locate })
-	}
-	result := &resolution{Active: active, Fields: make(map[string]map[string]fieldInfo), Full: full}
+	result := &resolution{Mode: realtime.Staged, Fields: make(map[string]map[string]fieldInfo), Full: full}
 	r := resolver{schema: make(schema), path: path, files: make(map[string]layer), plans: make(map[string]realtime.InferencePlan), report: result}
 	for _, p := range params {
 		r.schema[p.Field] = p
@@ -221,6 +217,13 @@ func resolveActive(fs *flag.FlagSet, path string, params []parameter, reuse, ful
 	if err != nil {
 		return result, err
 	}
+	if file.mode != "" {
+		result.Mode = file.mode
+	}
+	if cli.mode != "" {
+		result.Mode = cli.mode
+	}
+	result.Active = result.Mode.Stages(vlm)
 	replace := fs.Lookup("replace-tools").Value.String() == "true"
 	root := file.base.merge(cli.base)
 	plans := make(map[realtime.Stage]realtime.InferencePlan)
@@ -250,7 +253,14 @@ func resolveActive(fs *flag.FlagSet, path string, params []parameter, reuse, ful
 	}
 	stages := result.Active
 	if full {
-		stages = realtime.InferenceTools()
+		// Validate dormant patches too, without inventing bindings for
+		// absent tools or starting inactive workers.
+		stages = slices.Clone(stages)
+		for _, stage := range realtime.KnownTools() {
+			if !slices.Contains(stages, stage) && (file.tools[stage] != nil || cli.tools[stage] != nil) {
+				stages = append(stages, stage)
+			}
+		}
 	}
 	for _, stage := range stages {
 		name := "tools." + string(stage)
@@ -285,6 +295,6 @@ func resolveActive(fs *flag.FlagSet, path string, params []parameter, reuse, ful
 	if err = errors.Join(failures...); err != nil {
 		return result, err
 	}
-	result.plan, err = realtime.PlanForLocators(plans, vlm)
+	result.plan, err = result.Mode.Plan(plans, vlm)
 	return result, err
 }

@@ -3,6 +3,7 @@ package realtime
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/qoli/WindowsAgent/internal/evidencereader"
@@ -13,16 +14,31 @@ type Detector interface {
 	Detect(context.Context, *evidencereader.Sample, locator.Request) (locator.Result, error)
 }
 
+// Explicit lists are exact. Only direct turns can provide a point themselves.
+func (m Mode) Locators(tools locator.Tools) (locator.Tools, error) {
+	if err := tools.Validate(); err != nil {
+		return nil, err
+	}
+	if m == Direct && tools == nil {
+		return append(locator.Tools{locator.Point}, tools.Effective()...), nil
+	}
+	if m != Direct && slices.Contains(tools, locator.Point) {
+		return nil, errors.New("point requires direct mode")
+	}
+	return tools.Effective(), nil
+}
+
 // SetLocators binds the immutable selection before standalone replay begins.
 // Run manages detector lifetime for live episodes.
 func (s *Session) SetLocators(tools locator.Tools, d Detector) error {
 	if s.turns != 0 {
 		return ErrPending
 	}
-	if err := tools.Validate(); err != nil {
+	selected, err := s.mode.Locators(tools)
+	if err != nil {
 		return err
 	}
-	s.locators = tools.Effective()
+	s.locators = selected
 	s.detector = d
 	return nil
 }
@@ -85,6 +101,9 @@ func (s *Session) localize(ctx context.Context, t *Turn, r locator.Request, ask 
 		}
 	}()
 	p := t.Sample
+	if r.Tool == locator.Point {
+		return Point{nativeAxis(*r.X, p.Width), nativeAxis(*r.Y, p.Height)}, nil
+	}
 	if r.Tool == locator.VLM {
 		coords, e := ask(Locate, s.task.locatePrompt(r.Target))
 		if e != nil {

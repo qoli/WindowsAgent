@@ -8,9 +8,10 @@ task, enabled locators, input grants and limits. WindowsAgent supplies
 Windows frames and literal input. An independent [local device](device-protocol.md)
 can supply frames and pointer input over a Unix socket.
 
-A turn starts with four frames. Stability can wait or let Observe and
-Decide proceed on the fourth frame. For pointer actions, Decide chooses
-a locator for each endpoint and Locate resolves it on that same frame.
+A turn starts with four frames. Stability can wait or let the model
+proceed on the fourth frame. The default `staged` mode runs Observe then
+Decide. [Direct mode](#direct-mode) runs ACT once. Each pointer endpoint
+uses the tool selected by the decision model on that same frame.
 After input, the next turn needs fresh frames. A clean exit can mean
 either **model completion or handoff**. [Check the outcome](#read-the-result)
 against fresh evidence after exit.
@@ -43,7 +44,7 @@ against fresh evidence after exit.
 ```
 
 Only `task.goal`, `task.guide` and `task.condition` are required.
-Include `task.observePrompt` for the JSON decision format used below.
+In staged mode include `task.observePrompt` for the JSON decision format used below.
 This example grants no input unless launched with `--enable-input`.
 
 ```json
@@ -77,9 +78,10 @@ frame selection, built-in output instructions and input permissions.
 | Stability | Four ordered images, the full guide, optional `stabilityPrompt`, then the built-in readiness question. |
 | Observe | The fourth image and `Goal: {goal}\n\n{observePrompt}`. Put the visual question and desired answer format here. Observe has no guide, condition, history or receipts in this mode. |
 | Decide | The fourth image, enabled locator choices, goal, guide, condition, optional `decidePrompt`, retained history, feedback when available and the multiline Observe answer. |
-| Locate | The fourth image and one endpoint at a time. Decide supplies complete detector requests. Optional `locatePrompt` guides VLM coordinate requests. |
+| ACT | In direct mode, the fourth image, available actions and locators, goal, guide, condition, optional `actPrompt`, retained history and feedback. |
+| Locate | The fourth image and one endpoint at a time. Decide or ACT supplies complete detector requests. Optional `locatePrompt` guides VLM coordinate requests. |
 
-**Omitting `observePrompt` changes two stages.** Observe uses the trimmed
+**In staged mode, omitting `observePrompt` changes two stages.** Observe uses the trimmed
 first line of the guide as its question. Decide uses the [legacy command
 grammar](#legacy-decisions) and supplies detector arguments inline. In that
 mode only VLM coordinate requests use `locatePrompt`.
@@ -109,6 +111,7 @@ without opening a profile, reading credentials or running an episode.
 
 | Setting | CLI | Meaning |
 | --- | --- | --- |
+| `mode` | `--mode` | Root only. `staged` (default) or `direct`. Independent of `reasoning.mode`. |
 | `api` | `--api` | `qwen4` (default), `openai-realtime` (WebSocket), `openai-responses` (HTTPS), or `openai-chat-completions` (Chat Completions) |
 | `model` | `--model` | Absolute local checkpoint directory or remote model ID |
 | `reasoningEffort` | `--reasoning-effort` | Local Qwen4 accepts `off` (default) or `low`. Realtime and Responses require a value. Omit for Chat Completions to leave the provider default intact. |
@@ -124,6 +127,44 @@ without opening a profile, reading credentials or running an episode.
 | `expectedResponseModel` | `--expected-response-model` | Chat Completions only. Exact model ID the gateway must report when it resolves an alias. |
 | `maxTokensField` | `--max-tokens-field` | Chat Completions only. Send the budget as `max_completion_tokens` (default) or `max_tokens`. |
 | `tools` | `--tools` | JSON field patches per tool. Add `--replace-tools` to clear the file's tool table first. |
+
+### Direct mode
+
+Use a local Qwen4 base or reference a local profile for Stability and any
+enabled VLM worker. Only `tools.act` can use a remote API in this mode.
+ACT can also run locally. Each `READY` turn makes one ACT request.
+Stability `WAIT` skips it. ACT uses JSON even when the episode has no
+`observePrompt`. The runner omits Observe and Decide and their dedicated
+guidance. Put any instructions they previously supplied into the shared
+guide or `task.actPrompt` as appropriate.
+
+```json
+{
+  "mode": "direct",
+  "tools": {
+    "stability": { "profile": "inference-qwen4.json", "reasoningEffort": "off", "width": 512, "height": 288 },
+    "act": {
+      "api": "openai-responses", "model": "gpt-6.1-terra",
+      "reasoningEffort": "medium", "maxOutputTokens": 5120,
+      "width": 1920, "height": 1080
+    },
+    "locate": { "profile": "inference-qwen4.json", "reasoningEffort": "off" }
+  }
+}
+```
+
+With no episode `locators` field, ACT can choose `point`, `locate-text` or
+`locate-object`. An explicit list replaces these defaults. For example,
+`"locators":["point","locate-vlm"]` allows either tool per endpoint.
+ACT supplies normalized integers from 0 through 999 on each axis of
+the full image. The origin is the top left. X increases rightward and Y
+downward. Go maps each axis to `round(value × (nativeSize − 1) / 999)`.
+No detector or model runs for a point. Both endpoints must be valid before
+localization starts. The normal scope, motion, guard and receipt rules apply.
+
+```json
+{"action":"drag","target":{"tool":"point","x":119,"y":293},"destination":{"tool":"point","x":166,"y":293},"reason":"The tile and slot are visible."}
+```
 
 ### Per-tool inference
 
@@ -154,7 +195,7 @@ beside this file, use local Stability and two remote APIs for the other steps.
 
 Each tool inherits the effective top level unless it selects a full
 `profile` with its own defaults. Resolve relative profile paths beside the
-main file. Referenced files cannot contain `tools`. Tool fields apply last
+main file. Referenced files cannot contain `tools` or root `mode`. Tool fields apply last
 and replace whole values, including `logitBias`. Switching `api` keeps only
 dimensions, output budget and timeout. Specify the new model and required
 options together. Changing endpoints clears inherited credential sources.
@@ -168,7 +209,7 @@ cleared this way. An explicit numeric zero retains its own meaning.
 
 Stability uses four ordered frames. The remaining steps resize the same
 newest native frame independently and retain its coordinate basis. Only
-`stability`, `observe`, `decide` and `locate` are valid tool keys. Remove
+`stability`, `observe`, `decide`, `act` and `locate` are valid tool keys. Remove
 [retired settings](../../docs/design/realtime-action-tools-retired.md) before launching. Input operations such as MOVE and CLICK have no model request.
 Check authorization for each remote destination. Workers start on first use.
 Matching local model, grid and worker settings allow sharing when request
@@ -315,16 +356,17 @@ the repository, command arguments, episode JSON and profile JSON.
 
 Use the same profile when attaching. Checks read no API key and make no
 provider request. With or without `--episode`, the default active tools are
-`stability`, `observe` and `decide`. An episode enabling `locate-vlm` adds
+`stability`, `observe` and `decide`. Direct mode uses `stability` and `act`.
+An episode enabling `locate-vlm` adds
 `locate`. See `.configuration.activeTools`. The live launcher and `--check`
-resolve active tools. `--check-all` also validates the inactive Locate
-profile, declared base and superseded file settings. It leaves the active
+resolve active tools. `--check-all` also validates declared inactive tool
+profiles, the declared base and superseded file settings. It leaves the active
 set unchanged. Omit `--episode` to check inference settings alone.
 Both reject unknown fields and retired tool names. Inspect
 `.configuration.fields["tools.observe"]` for field values, sources and
 explicit resets. In offline checks, configuration failures emit a `rejected` event with
-an error and exit nonzero. The check and manifest use Decide for the
-`runtime` and `maxTokens` summary (`runtimeSource: decide`).
+an error and exit nonzero. In the check and manifest, `runtimeSource`
+identifies the tool supplying `runtime` and `maxTokens`, either `decide` or `act`.
 `tools` lists effective settings for each active tool. The journal
 includes the selected `runtime` in `inference.start` and the returned model ID in
 `answer.resolvedModel` for API calls. Provider credentials and URLs are
@@ -349,15 +391,15 @@ layout is settled enough to act on. A binding change discards the window.
 
 The prompt has two layers. The internal instructions explain how to compare
 the frames and restrict the answer to `READY` or `WAIT`. The external layer
-includes the same complete `task.guide` sent to Decide, with line breaks intact.
+includes the same complete `task.guide` sent to Decide or ACT, with line breaks intact.
 Use `task.stabilityPrompt` for additional cues about motion and transitions. Stability uses those details to assess motion. It leaves the
 reading question and action selection to later stages. It receives no
 execution history, receipts or pixel measurements.
 
 - `WAIT` ends this turn immediately. It spends one decision and no input.
-  There is no Observe, Decide, Locate, preflight, dispatch or receipt.
+  It skips all later inference, preflight, dispatch and receipt.
   The next turn starts with fresh captures after the wait barrier.
-- `READY` continues to Observe, Decide and any Locate calls with only
+- `READY` continues to the selected mode and any requested locators with only
   the fourth image pinned. Only the decision counts toward the decision budget.
 - Any other answer discards the turn without issuing input.
 
@@ -441,24 +483,25 @@ The full native image must match even inside a decorative motion region.
 ## Pointer targets
 
 The optional top-level **episode** field `"locators":["locate-text","locate-object"]`
-lists enabled tools. This is also the default. Decide sees only enabled
+lists enabled tools. This is the staged default. Direct mode adds `point`
+when the list is omitted. The decision model sees only enabled
 tools. An empty list, unknown names and duplicates are invalid. To opt in
 to the VLM, append `"locate-vlm"`. Its model and provider follow the
 inference profile's `tools.locate` settings, inheriting the base profile
 (local Qwen4 by default). A profile alone does not enable it. Normal checks
 skip the disabled VLM profile. Full configuration checks still validate it.
 
-Decide sees selection guidance for each enabled locator. A button identified
+The decision model sees selection guidance for each enabled locator. A button identified
 by its printed label, including a single letter or digit, uses the exact
 visible text with `locate-text`. Use `locate-object` for an item recognizable
 by its appearance with the label hidden. Use `locate-vlm` when identifying
 the target requires scene context or complex spatial relationships.
-If localization fails and no input was sent, Decide reassesses the target
+If localization fails and no input was sent, the model reassesses the target
 and tool on the next frame. Go never switches locators automatically.
 
 ### JSON decisions
 
-With `task.observePrompt`, Decide returns one JSON object. A drag can
+ACT always returns one JSON object. Decide does so with `task.observePrompt`. A drag can
 use different locators for its two endpoints.
 
 ```json
@@ -771,7 +814,7 @@ keyed by the native BGRX digest. A `TEXT` decision and its receipts record
 the character count. The guide, model readings and images can still expose
 typed content. Keep all artifacts private.
 
-A Stability wait skips Decide. On a ready turn, Decide can return
+A Stability wait skips the decision model. On a ready turn, Decide or ACT can return
 `done` (`end=model_done`) or `handoff` (`end=handoff`). Both end the loop
 without another frame or verification request. Both allow exit status 0
 with `accepted=false`. Inspect the final stdout `result` event and
@@ -849,6 +892,9 @@ scope and has no live history, device connection or dispatcher. Pass
 
 ```sh
 jq '.task' "$EPISODE" | go run ./cmd/realtime-action-preview --stage stability
+jq '.task' "$EPISODE" | go run ./cmd/realtime-action-preview --stage act
+printf '%s' '{"action":"move","target":{"tool":"point","x":500,"y":500}}' |
+  go run ./cmd/realtime-action-preview --stage act --reply
 jq '.task' "$EPISODE" | go run ./cmd/realtime-action-preview --stage observe
 jq '.task + {reading:"Blue rectangle labeled START"}' "$EPISODE" |
   go run ./cmd/realtime-action-preview --stage decide
@@ -869,7 +915,7 @@ printf '%s' '{"target":{"tool":"locate-vlm","target":"small red icon"}}' |
 With `observePrompt`, a string target works in Locate preview only when a
 single enabled tool makes the choice unambiguous. A bare string target
 without `observePrompt` previews VLM coordinates. These shortcuts apply
-only to preview. `--reply` recognizes both JSON and legacy commands by
+only to preview. `--stage act --reply` requires JSON. Decide preview recognizes both JSON and legacy commands by
 syntax. Live Decide chooses its parser from `task.observePrompt`.
 Preview-only `--debug-done` requires a JSON `reason` or a reason on the
 legacy `DONE` line. Parsing a reply does not check live input permission.

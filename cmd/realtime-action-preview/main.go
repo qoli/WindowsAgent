@@ -14,7 +14,7 @@ import (
 )
 
 func main() {
-	stage := flag.String("stage", "decide", "render stability, observe, decide or locate")
+	stage := flag.String("stage", "decide", "render stability, observe, decide, act or locate")
 	debug := flag.Bool("debug-done", false, "require a brief visible reason on the DONE line")
 	reply := flag.Bool("reply", false, "parse a raw model reply from stdin instead of rendering a task JSON")
 	locators := flag.String("locators", "", "comma-separated enabled locator names")
@@ -33,8 +33,8 @@ func previewWithTools(in io.Reader, out io.Writer, stage realtime.Stage, debug, 
 	if err != nil {
 		return err
 	}
-	if stage != realtime.Decide && (reply || debug) {
-		return fmt.Errorf("--reply and --debug-done require --stage decide")
+	if stage != realtime.Decide && stage != realtime.Act && (reply || debug) {
+		return fmt.Errorf("--reply and --debug-done require --stage decide or act")
 	}
 	preview := realtime.DecisionPreview{Stage: stage, DebugDone: debug}
 	if tools != "" {
@@ -62,7 +62,7 @@ func previewWithTools(in io.Reader, out io.Writer, stage realtime.Stage, debug, 
 	}
 	for key, value := range map[string]string{
 		"stabilityPrompt": input.StabilityPrompt, "observePrompt": input.ObservePrompt,
-		"decidePrompt": input.DecidePrompt, "locatePrompt": input.LocatePrompt,
+		"decidePrompt": input.DecidePrompt, "actPrompt": input.ActPrompt, "locatePrompt": input.LocatePrompt,
 	} {
 		if _, supplied := fields[key]; supplied && value == "" {
 			return realtime.ErrTask

@@ -14,6 +14,7 @@ import (
 
 const (
 	GridSize = 8
+	Point    = "point"
 	Text     = "locate-text"
 	Object   = "locate-object"
 	VLM      = "locate-vlm"
@@ -33,7 +34,7 @@ func (t Tools) Validate() error {
 		return errors.New("empty locators")
 	}
 	for i, v := range t {
-		if v != Text && v != Object && v != VLM || slices.Contains(t[:i], v) {
+		if v != Text && v != Object && v != VLM && v != Point || slices.Contains(t[:i], v) {
 			return errors.New("invalid or duplicate locator")
 		}
 	}
@@ -51,6 +52,10 @@ func (t Tools) ArgumentPolicy() string {
 	s.WriteString("\n依能區分目標的可見特徵選擇定位工具。若回饋明確指出定位失敗且操作未送出，依新畫面重新評估目標特徵與工具選擇。")
 	for _, tool := range t.Effective() {
 		switch tool {
+		case Point:
+			s.WriteString(`
+point　直接指定整張畫面上的操作點。x、y 是 0 到 999（含端點）的整數，左上角為 (0,0)，右下角為 (999,999)，向右 x 增加，向下 y 增加。兩軸分別按全圖寬、高換算，不填像素或網格編號。
+{"tool":"point","x":500,"y":500}`)
 		case Text:
 			fmt.Fprintf(&s, `
 locate-text　靠文字、字母或數字辨認目標時使用，包括按鈕、選單和圖示上的標籤。text 只抄畫面原文，保留縮寫，不加物件名稱。
@@ -72,6 +77,8 @@ locate-vlm　需要結合畫面語意、複雜空間關係或多個視覺線索�
 
 type Request struct {
 	Tool      string   `json:"tool"`
+	X         *int     `json:"x,omitempty"`
+	Y         *int     `json:"y,omitempty"`
 	Text      string   `json:"text,omitempty"`
 	Container string   `json:"container,omitempty"`
 	Object    string   `json:"object,omitempty"`
@@ -112,6 +119,16 @@ func (t Tools) Parse(s string) (Request, error) {
 	var fields map[string]json.RawMessage
 	if strictjson.Validate(b) != nil || json.Unmarshal(b, &fields) != nil || json.Unmarshal(fields["tool"], &r.Tool) != nil {
 		return Request{}, ErrRequest
+	}
+	if r.Tool == Point {
+		if len(fields) != 3 || json.Unmarshal(fields["x"], &r.X) != nil || json.Unmarshal(fields["y"], &r.Y) != nil ||
+			r.X == nil || r.Y == nil || *r.X < 0 || *r.X > 999 || *r.Y < 0 || *r.Y > 999 {
+			return Request{}, ErrRequest
+		}
+		if !slices.Contains(t, Point) {
+			return Request{}, ErrDisabled
+		}
+		return r, nil
 	}
 	// Ignore legacy object regions. Only OCR uses grid coordinates.
 	if r.Tool == Object {

@@ -154,6 +154,8 @@ function traceTurn(t) {
   const counts = new Map();
   for (const [index, location] of locations.entries()) {
     const tool = location.request?.tool || "locator";
+    // ACT supplied this point. Its coordinate conversion is not a worker call.
+    if (tool === "point") continue;
     const model = tool === "locate-vlm" ? models.shift() : null;
     const n = (counts.get(tool) || 0) + 1;
     counts.set(tool, n);
@@ -169,6 +171,15 @@ function traceTurn(t) {
     });
   }
   return { ...t, steps: steps.concat(models) };
+}
+
+function actPoints(t) {
+  const drag = (t.op || t.liveOp) === "DRAG";
+  return (t.locations ?? t.liveLocations ?? []).map(({request, point}, index) => {
+    if (request?.tool !== "point" || !point) return "";
+    const endpoint = drag ? (index ? "終點" : "起點") : "目標";
+    return `<p>${endpoint} · point (${esc(request.x)}, ${esc(request.y)}) → (${esc(point.x)}, ${esc(point.y)}) px</p>`;
+  }).join("");
 }
 
 function locatorPanels(s) {
@@ -188,7 +199,7 @@ function inferencePanels(t, i, episodeIndex) {
   if (s.location && !s.model) return locatorPanels(s);
   const label = esc((s.label || s.stage).toUpperCase());
   const prompt = s.prompt ?? "此紀錄未保存該次提示詞。";
-  const finalDecision = s.stage === "decide" && i === t.steps.length - 1;
+  const finalDecision = (s.stage === "decide" || s.stage === "act") && i === t.steps.length - 1;
   const discard = finalDecision && t.events?.find(
     e => e.event === "discard" && e.data?.proposal === t.id,
   )?.data.reason;
@@ -224,7 +235,8 @@ function inferencePanels(t, i, episodeIndex) {
   return `<section class="reply" aria-labelledby="response-title">
  <h3 id="response-title">Response · 回應${rejection}${s.truncated ? "（截斷）" : ""}<small>${label}</small>
  <button type="button" data-copy-response${raw && !s.responseRedacted ? "" : " disabled"}>複製回應</button></h3>
- <div class="response-body"><pre><span>${esc(response)}</span></pre>${parsed}</div></section>
+ <div class="response-body"><pre><span>${esc(response)}</span></pre>${parsed}</div>
+ ${s.stage === "act" ? actPoints(t) : ""}</section>
  <section class="prompt" aria-labelledby="prompt-title">
  <h3 id="prompt-title">Prompt · 提示詞<small>${label}</small>
  <button data-input>${s.input ? "Raw · 上下文" : "查看上下文"}</button></h3>
@@ -239,17 +251,21 @@ function observationGuidance(task) {
   return task.observePrompt ?? task.guide.split("\n", 1)[0].trim();
 }
 
-function guidePrompts(task) {
-  const keys = ["stabilityPrompt", "observePrompt", "decidePrompt", "locatePrompt"];
+function guidePrompts(task, mode) {
+  const keys = mode === "direct"
+    ? ["stabilityPrompt", "actPrompt", "locatePrompt"]
+    : ["stabilityPrompt", "observePrompt", "decidePrompt", "locatePrompt"];
   for (const key of Object.keys(task).sort())
-    if (key.endsWith("Prompt") && !keys.includes(key)) keys.push(key);
+    if (key.endsWith("Prompt") && !keys.includes(key) &&
+        !(mode === "direct" && ["observePrompt", "decidePrompt"].includes(key)) &&
+        !(mode === "staged" && key === "actPrompt")) keys.push(key);
   return keys.map(key => [key.slice(0, -6).toUpperCase(), task[key]]);
 }
 
-function guideComparison(task) {
+function guideComparison(task, mode) {
   return [
     ["Goal", task.goal], ["Guide", task.guide],
-    ...guidePrompts(task), ["Proof", task.condition],
+    ...guidePrompts(task, mode), ["Proof", task.condition],
   ].map(([label, text]) => "[" + label + "]\n" + (text ?? "")).join("\n");
 }
 
@@ -263,6 +279,7 @@ function stepRow(t, s, i, selected) {
         : "讀屏",
       read: "讀屏",
       decide: "決策",
+      act: "直接行動",
       locate: "定位",
       proof: "終驗",
       zoom: "放大檢視",
@@ -278,7 +295,7 @@ function stepRow(t, s, i, selected) {
       ? "截斷"
       : s.error || name;
   const icon = s.location ? "⌖" :
-    { stability: "◷", observe: "▧", read: "▧", decide: "◇", locate: "⌖", proof: "✓", zoom: "⌕" }[s.stage] ||
+    { stability: "◷", observe: "▧", read: "▧", decide: "◇", act: "◇", locate: "⌖", proof: "✓", zoom: "⌕" }[s.stage] ||
     "·";
   return `<button class="step ${s.truncated || s.error ? "warn" : ""} ${selected ? "active" : ""}" aria-current="${selected}" data-stage="${i}" aria-controls="step-panels">
  <i>${icon}</i><span><b>${esc(label.toUpperCase())}</b><small>${esc(description)}</small></span>

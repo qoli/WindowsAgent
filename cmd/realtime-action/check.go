@@ -12,6 +12,7 @@ import (
 // allowlisted values. Neither the private layers nor the plans are serialized.
 type resolution struct {
 	plan     realtime.InferencePlan
+	Mode     realtime.Mode                   `json:"mode"`
 	Full     bool                            `json:"full"`
 	Active   []realtime.Stage                `json:"activeTools"`
 	Warnings []string                        `json:"warnings,omitempty"`

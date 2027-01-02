@@ -33,9 +33,9 @@ Continuous frame pull    → four fresh frames on the same binding
                          ↓
                       ┌─ Stability (pin fourth frame) ── WAIT → fresh turn
                       │  ↓ READY
-                      │  Observe
-                      │           ↓
-                      │  Decide ──┬── DONE / HANDOFF → Astra
+                      │  staged                 direct
+                      │  Observe → Decide   or   ACT
+                      │           ├── DONE / HANDOFF → Astra
                       │           ├── WAIT → fresh turn
                       │           ↓
                       │  Locate each pointer target, if any
@@ -49,7 +49,9 @@ Continuous frame pull    → four fresh frames on the same binding
 
 Astra supplies one guide. The selected model owns every visual judgment. Each turn
 starts with four eligible captures on one binding. Stability sees all four.
-Observe, Decide and all Locate requests share only the fourth image. New publications keep
+The trusted launcher chooses `mode`. The default `staged` path runs Observe and
+Decide. The `direct` path runs ACT once. Both paths use only the fourth
+image for the decision and any locator requests. New publications keep
 replacing the latest slot during prefill and decoding. A pixel change
 cannot interrupt inference or veto a valid command. The host records
 the change even if it affects the target. The model checks the effect using
@@ -66,6 +68,8 @@ Test the production episode path with these independent oracles:
 |---|---|
 | Stability replies WAIT | One request, one decision, no reading, preflight, input or receipt. A fresh capture barrier precedes the next turn. |
 | Stability replies READY despite motion | Continue on the fourth frame. Pixel changes cannot suppress a valid proposal. |
+| ACT chooses two points for a drag | One ACT request, both original and native coordinates, one guarded drag, no locator inference |
+| ACT mixes a point and a local locator | Run just the selected locator on the pinned image. Preserve endpoint order and dispatch only after both resolve. |
 | Replace A by B during prefill in the same foreground | Finish A exactly once, honor its command, use the newest eligible frame on the next turn |
 | Same pixels at a higher sequence or continuous animation | Make progress and use the newest published image for the next turn |
 | Change pixels after a decision without changing foreground or display | Preserve the command and observe the effect on the next frame |
@@ -119,11 +123,11 @@ episode. Each tool's effective `api` selects local Qwen4, OpenAI Realtime,
 Responses or a Chat Completions adapter. Configuration stays outside the
 guide and task. All tools share one Evidence feed and one turn owner.
 Changing encoders preserves the pinned native image and coordinate basis.
-Decide uses its own tokenizer and output budget when fitting local history.
+Decide or ACT uses its own tokenizer and output budget when fitting local history.
 Workers start on demand. A local worker can share visual features across
 requests with different sampling settings when its model and grid match.
-The manifest records resolved tool settings and identifies Decide as the
-source of the summary runtime. A fully specified tool table needs no base
+The manifest records the mode and resolved tool settings. Its runtime
+summary comes from Decide or ACT. A fully specified tool table needs no base
 worker. Offline `--check-all` also validates a declared base and settings
 superseded by command-line options.
 Each adapter implements one frame and decision contract. With Chat
@@ -158,7 +162,7 @@ immediately before Stability. Its four references appear in `stabilityFrames`.
 Every branch records the fourth frame's sequence, digest and epoch.
 Local Qwen4 Stability defaults to 512 × 288, independent of the base grid.
 Observe and Locate on the same worker share an image checkpoint for the
-current frame. Decide shares a text checkpoint across turns. Both paths
+current frame. Decide and ACT share a text checkpoint across turns. Both paths
 use the same current visual features. Checkpoint eviction can increase
 prefill work without changing the history sent to the model.
 The [session](../../internal/realtime/session.go) calls the worker directly.
@@ -182,18 +186,28 @@ The [Go session](../../internal/realtime/session.go) has one owner, one
 immutable task with a goal, guide, visible completion condition and fixed
 per-stage prompts. Optional multiline prompts apply only to their own stage.
 
+In [direct mode](../../cmd/realtime-action/README.md#direct-mode), ACT replaces
+steps 1 and 2 below. Local Qwen4 runs Stability and any requested VLM
+localization. Only ACT can use a remote model. It sees the goal, guide,
+completion condition, optional `task.actPrompt`, granted actions, enabled
+locators, retained history, feedback and pinned image. It returns one JSON
+action. Each pointer endpoint may use an enabled local locator or a direct
+`point` with integer x and y from 0 to 999 inclusive, measured from the
+top left of the full frame. A point maps to native pixels without a worker.
+Both modes share validation, dispatch, cancellation and receipt handling.
+
 0. **Stability** asks the model whether the screen is settled enough to use.
    One request contains four separate full-screen images in capture order.
    Internal instructions define the comparison and the two valid replies.
    The external layer is the complete, unchanged `task.guide` shared with
-   Decide, followed by any `task.stabilityPrompt` for task-specific motion cues.
+   Decide or ACT, followed by any `task.stabilityPrompt` for task-specific motion cues.
    Stability receives no execution history or pixel statistics.
    All four must be fresh after a receipt or wait. Sequence numbers must
    increase even when pixels are identical. A binding change discards
    the window. The model decides whether visible motion matters.
    `WAIT` uses the ordinary wait barrier and ends the turn immediately.
    `READY` continues on the fourth frame without spending a decision.
-   Any other answer is discarded before Observe.
+   Any other answer is discarded before further inference.
 1. **Observe** uses the pinned full image, goal and complete `task.observePrompt`
    to suggest useful actions with visible targets or explain the visible state.
    It receives no guide, completion condition, history or receipt. Decide sees
@@ -208,7 +222,7 @@ per-stage prompts. Optional multiline prompts apply only to their own stage.
    Pointer actions supply one complete [locator request](../../cmd/realtime-action/README.md#pointer-targets)
    per endpoint. A drag uses `target` and `destination`.
 3. **Locate** validates both requests before detection. Detector arguments
-   come directly from Decide. By default
+   come directly from Decide or ACT. By default
    PP-OCR reads a label near a required 8×8 ROI cell. If the first crop has
    no match or only low-confidence matches, Locate retries once on the same
    frame with each edge extended by 25% of the crop's corresponding dimension,
