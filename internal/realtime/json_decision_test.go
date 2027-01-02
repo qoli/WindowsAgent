@@ -101,6 +101,29 @@ func TestJSONToolSelection(t *testing.T) {
 	}
 }
 
+func TestDragEqualPriorityDestination(t *testing.T) {
+	const reply = `{"action":"drag","target":{"tool":"locate-object","object":"green jewel","container":"bottom row of left grid","relation":"RIGHT@1, TOP@2"},"destination":{"tool":"locate-object","object":"empty slot","container":"right side of left grid","relation":"TOP@1, RIGHT@1"}}`
+	e, _, _ := liveEpisodeFixture(t, "READY", "choices", reply)
+	f := &fakeDetector{result: locator.Result{
+		Containers: []locator.Box{{Bounds: [4]float64{0, 0, 100, 100}, Score: .95}},
+		Boxes: []locator.Box{
+			{Bounds: [4]float64{90, 80, 100, 90}, Score: .99},
+			{Bounds: [4]float64{10, 0, 20, 10}, Score: .95},
+			{Bounds: [4]float64{70, 20, 80, 30}, Score: .8},
+		},
+	}}
+	s := e.session
+	s.scope = DesktopScope()
+	s.task.ObservePrompt = "Suggest a move."
+	if err := s.SetLocators(nil, f); err != nil {
+		t.Fatal(err)
+	}
+	turn, err := s.Next(context.Background(), allowBoundary)
+	if err != nil || len(turn.Locations) != 2 || turn.Point != (Point{95, 85}) || turn.To != (Point{75, 25}) {
+		t.Fatal(turn, err)
+	}
+}
+
 func TestJSONEndpointRequiresLocatorArguments(t *testing.T) {
 	for _, bad := range []string{`"card"`, `{"tool":"locate-object","object":"red jewel"}`, `{"tool":"locate-text","text":"Settings"}`, `{"description":"card"}`, `{"tool":"locate-object"}`, `{"tool":"locate-text","description":" "}`, `{"tool":"locate-object","tool":"locate-text","description":"label"}`} {
 		if _, err := (DecisionPreview{}).Parse(`{"action":"click","target":` + bad + `}`); err == nil {

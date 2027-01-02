@@ -65,7 +65,7 @@ roi 必填，使用全圖 %[1]d×%[1]d 網格 [column,row]，由左到右、由�
 			s.WriteString(`
 locate-object　遮住文字後仍能靠外形、顏色或圖案辨認目標時使用。object 用簡短英文描述物件外觀，不含標籤文字或功能名稱。container 必填，用一個英文名詞描述包住目標的容器外形，如 panel、box、grid，不含方位。
 position 填容器中心在整張畫面的九宮格方位，從 top left、top、top right、left、center、right、bottom left、bottom、bottom right 選一個。
-relation 可省略，預設取最高分。單一方向用 @1 選最左、最右、最上或最下（LEFT、RIGHT、TOP、BOTTOM）。若並列，可加另一軸的 @2。
+relation 可省略，預設取最高分。單一方向用 @1 選最左、最右、最上或最下（LEFT、RIGHT、TOP、BOTTOM）。若並列，可加另一軸的 @2。兩軸同級時（如 TOP@1, RIGHT@1 或 TOP@2, RIGHT@2），按容器寬高分別換算距離，選最靠近指定角落的物件。
 {"tool":"locate-object","object":"red circle","container":"panel","position":"left","relation":"LEFT@1, BOTTOM@2"}`)
 		case VLM:
 			s.WriteString(`
@@ -186,43 +186,41 @@ func (t Tools) Parse(s string) (Request, error) {
 	if strings.TrimSpace(label) == "" || strings.ContainsAny(label, "\r\n\x00") {
 		return Request{}, ErrRequest
 	}
-	if _, err := r.directions(); err != nil {
+	if _, _, err := r.directions(); err != nil {
 		return Request{}, err
 	}
 	return r, nil
 }
 
 // Keep the original labels for the journal. Legacy arrays use their list order.
-func (r Request) directions() ([]string, error) {
+func (r Request) directions() (directions []string, joint bool, err error) {
 	if len(r.Relation) > 2 {
-		return nil, ErrRequest
+		return nil, false, ErrRequest
 	}
 	ordered := slices.Clone(r.Relation)
 	var ranks [2]string
 	for i, label := range r.Relation {
 		d, rank, tagged := strings.Cut(label, "@")
 		if !slices.Contains([]string{"TOP", "BOTTOM", "LEFT", "RIGHT"}, d) {
-			return nil, ErrRequest
+			return nil, false, ErrRequest
 		}
 		if tagged {
 			if rank != "1" && !(rank == "2" && len(r.Relation) == 2) {
-				return nil, ErrRequest
+				return nil, false, ErrRequest
 			}
 			ranks[i] = rank
 		}
 		ordered[i] = d
 	}
-	if ranks[0] != "" && ranks[0] == ranks[1] {
-		return nil, ErrRequest
-	}
+	joint = ranks[0] != "" && ranks[0] == ranks[1]
 	// A single explicit priority also determines the other direction's slot.
-	if ranks[0] == "2" || ranks[1] == "1" {
+	if !joint && (ranks[0] == "2" || ranks[1] == "1") {
 		slices.Reverse(ordered)
 	}
 	if len(r.Relation) == 2 && horizontal(ordered[0]) == horizontal(ordered[1]) {
-		return nil, ErrRequest
+		return nil, false, ErrRequest
 	}
-	return ordered, nil
+	return ordered, joint, nil
 }
 
 func (r Request) hasRequiredScope() bool {
@@ -361,9 +359,16 @@ func (r Request) Resolve(v *Result, w, h int) (int, int, error) {
 	if len(boxes) == 0 {
 		return 0, 0, Miss("OBJECT_NOT_FOUND")
 	}
-	directions, err := r.directions()
+	directions, joint, err := r.directions()
 	if err != nil {
 		return 0, 0, err
+	}
+	if joint {
+		if v.SelectedContainer == nil {
+			return 0, 0, ErrRequest
+		}
+		best := nearestCorner(boxes, container, directions)
+		return int(best.axis("LEFT")), int(best.axis("TOP")), nil
 	}
 	for i, d := range directions {
 		extreme := math.Inf(1)
@@ -393,4 +398,31 @@ func (r Request) Resolve(v *Result, w, h int) (int, int, error) {
 		}
 	}
 	return int(best.axis("LEFT")), int(best.axis("TOP")), nil
+}
+
+// nearestCorner compares squared distances in the selected container's unit square.
+func nearestCorner(boxes []Box, container Box, directions []string) Box {
+	x, y := directions[0], directions[1]
+	if !horizontal(x) {
+		x, y = y, x
+	}
+	left, top, right, bottom := container.Bounds[0], container.Bounds[1], container.Bounds[2], container.Bounds[3]
+	cx, cy := left, top
+	if x == "RIGHT" {
+		cx = right
+	}
+	if y == "BOTTOM" {
+		cy = bottom
+	}
+	best := boxes[0]
+	bestDistance := math.Inf(1)
+	for _, b := range boxes {
+		dx := (b.axis("LEFT") - cx) / (right - left)
+		dy := (b.axis("TOP") - cy) / (bottom - top)
+		distance := dx*dx + dy*dy
+		if distance < bestDistance || (distance == bestDistance && b.Score > best.Score) {
+			best, bestDistance = b, distance
+		}
+	}
+	return best
 }

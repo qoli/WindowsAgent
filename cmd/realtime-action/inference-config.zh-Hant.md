@@ -43,6 +43,9 @@ episode 明列的 `locators` 會取代預設清單。只接受直接座標時可
 文字定位必須提供 8×8 網格的單格 ROI，左上角為 [1,1]。物件定位忽略舊請求中的 `roi`。SAM 3 在全圖搜尋物件。物件定位必須提供非空的 `container`，由 Grounding DINO Tiny 在同一張全圖搜尋容器。可用 `--dino-python` 與 `--dino-model` 指定其 Python 環境與本機模型目錄。`container` 用英文外形名詞，`position` 填容器中心在全圖的九宮格方位，例如 `"top right"`。Go 從分數高於 0.30 的容器選擇中心最接近方位錨點的框，兩軸錨點分別為 25%、50%、75%。等距或舊請求未提供方位時取最高分。Go 保留中心落在選中框內的物件，再按 `relation` 排序。
 
 `relation` 用 `@1` 指定第一順位，`@2` 指定第二順位。例如 `"LEFT@1, BOTTOM@2"` 取最左欄中最下方的物件，`"BOTTOM@1, LEFT@2"` 取最底排中最左方的物件。標記優先於書寫順序。只指定一個方向時可寫 `"RIGHT@1"`。舊版未標記的陣列仍依原順序執行。
+
+兩軸同級時，例如 `"TOP@1, RIGHT@1"` 或 `"RIGHT@2, TOP@2"`，選擇中心最靠近容器右上角的物件。水平與垂直距離分別除以容器寬、高後計算歐氏距離。距離相同時取信心分數較高者。
+
 要用 VLM，請在 episode 頂層的 `locators` 清單中加入 `locate-vlm`。
 下文推理設定的 `tools.locate` 只指定 VLM 的模型與參數，不會啟用它。
 詳見[定位工具與依賴](README.md#pointer-targets)。

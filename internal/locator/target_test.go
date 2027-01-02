@@ -180,6 +180,8 @@ func TestRelationPriority(t *testing.T) {
 		{`"LEFT@2","BOTTOM@1"`, 55, 65},
 		{`"BOTTOM@1","LEFT@2"`, 55, 65},
 		{`"RIGHT@1"`, 55, 65},
+		{`"LEFT@1","TOP@1"`, 5, 5},
+		{`"TOP@2","RIGHT@2"`, 55, 65},
 		{`"LEFT","BOTTOM"`, 5, 35},
 		{`"BOTTOM","LEFT@1"`, 5, 35},
 	} {
@@ -192,10 +194,52 @@ func TestRelationPriority(t *testing.T) {
 			t.Fatal(tc, r, x, y, err)
 		}
 	}
-	for _, labels := range []string{`"LEFT@1","TOP@1"`, `"TOP@2","RIGHT@2"`, `"LEFT@0"`, `"TOP@2"`, `"TOP@3"`, `"LEFT@"`, `"LEFT@1","RIGHT@2"`, `"MIDDLE@1"`} {
+	for _, labels := range []string{`"LEFT@1","LEFT@1"`, `"TOP@2","BOTTOM@2"`, `"LEFT@0"`, `"TOP@2"`, `"TOP@3"`, `"LEFT@"`, `"LEFT@1","RIGHT@2"`, `"MIDDLE@1"`} {
 		if _, err := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","container":"panel","relation":[` + labels + `]}`); err != ErrRequest {
 			t.Fatal(labels, err)
 		}
+	}
+}
+
+func TestEqualPriorityCorner(t *testing.T) {
+	// A wide, offset container makes pixel distance favor the rightmost box.
+	v := Result{Containers: []Box{{[4]float64{100, 50, 500, 150}, .95}}, Boxes: []Box{
+		{[4]float64{175, 50, 185, 60}, .98},
+		{[4]float64{475, 125, 485, 135}, .99},
+		{[4]float64{395, 70, 405, 80}, .6},
+		{[4]float64{495, 45, 505, 55}, .30},
+		{[4]float64{496, 45, 506, 55}, 1},
+	}}
+	for _, tc := range []struct {
+		relation string
+		x, y     int
+	}{
+		{"TOP@1, RIGHT@1", 400, 75},
+		{"RIGHT@1, TOP@1", 400, 75},
+		{"TOP@2, RIGHT@2", 400, 75},
+		{"LEFT@1, TOP@1", 180, 55},
+		{"BOTTOM@2, RIGHT@2", 480, 130},
+		{"TOP@1, RIGHT@2", 180, 55},
+		{"TOP@2, RIGHT@1", 480, 130},
+	} {
+		r, err := Tools(nil).Parse(`{"tool":"locate-object","object":"tile","container":"panel","relation":"` + tc.relation + `"}`)
+		if err != nil {
+			t.Fatal(tc, err)
+		}
+		if x, y, err := r.Center(v, 800, 400); err != nil || x != tc.x || y != tc.y {
+			t.Fatal(tc, x, y, err)
+		}
+	}
+}
+
+func TestEqualPriorityDistanceTie(t *testing.T) {
+	r := Request{Tool: Object, Container: "grid", Relation: Relation{"LEFT@1", "BOTTOM@1"}}
+	v := Result{Containers: []Box{{[4]float64{0, 0, 100, 100}, .9}}, Boxes: []Box{
+		{[4]float64{5, 75, 15, 85}, .7},
+		{[4]float64{15, 85, 25, 95}, .9},
+	}}
+	if x, y, err := r.Center(v, 100, 100); err != nil || x != 20 || y != 90 {
+		t.Fatal(x, y, err)
 	}
 }
 
@@ -219,7 +263,7 @@ func TestRelationText(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		dirs, err := r.directions()
+		dirs, _, err := r.directions()
 		if err != nil || strings.Join(dirs, " ") != tc.want {
 			t.Fatal(tc, dirs, err)
 		}

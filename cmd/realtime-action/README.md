@@ -591,7 +591,11 @@ The last command requires adding `locate-vlm` to the default list. The VLM-only 
   selects the bottom item in the leftmost column, even if the two entries
   are written in reverse order. `"BOTTOM@1, LEFT@2"` selects the leftmost
   item in the bottom row. A single direction uses `"RIGHT@1"`, for example.
-  Untagged legacy arrays retain list order. With two directions Go groups
+  Equal priorities such as `"TOP@1, RIGHT@1"` and `"RIGHT@2, TOP@2"`
+  select the object center nearest the top-right corner by Euclidean distance
+  after normalizing each axis by the selected container's width and height.
+  Higher confidence breaks distance ties. Untagged legacy arrays retain list
+  order. For ordered directions Go groups
   the first extreme within half the median object extent, then applies the
   tie-break. Go returns the native box center.
 - Local detectors run lazily over private pipes. Start in the checkout or
