@@ -850,10 +850,26 @@ del {
   }
 }
 
-#step-panels :is([data-input], [data-copy-response]) {
-  margin-left: auto;
+[data-copy-panel], #step-panels [data-input] {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 4px 9px;
+  line-height: 20px;
   color: var(--mint);
   font-size: 13px;
+}
+:is(summary, h3, h4, .runtime-error, .act-point) > [data-copy-panel] {
+  float: right;
+  margin-inline-start: 6px;
+}
+:is(h3, h4, .runtime-error, .act-point):has(> [data-copy-panel]) {
+  display: flow-root;
+}
+summary:has(> [data-copy-panel]) {
+  line-height: 32px;
+}
+#step-panels :is(.reply, .prompt) h3 > [data-copy-panel] {
+  margin-left: auto;
 }
 #model-input[open] {
   display: flex;

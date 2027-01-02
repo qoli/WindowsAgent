@@ -59,3 +59,33 @@ test("direct guide uses ACT and links detector steps to its originating request"
   assert.match(html, /act request/);
   assert.doesNotMatch(html, /inactive prompt|舊版指南首行/);
 });
+
+test("text cards and collapsed details have dedicated copy controls", () => {
+  const run = inspector();
+  for (const fn of ["card", "details"]) {
+    const html = run(fn + '("title", "one & two")');
+    assert.match(html, /data-copy-panel="pre">複製/);
+    assert.match(html, /one &#38; two/);
+  }
+});
+
+test("copy reads the clicked panel at tap time with whitespace intact", () => {
+  const run = inspector();
+  run(`
+    const copied = [];
+    function copyReference(text) { copied.push(text); }
+    const body = {textContent: "  first\\n", matches: () => true};
+    const button = {dataset: {copyPanel: "pre"}, closest: () => ({
+      querySelector: sel => sel === "pre" ? body : null
+    })};
+    const click = () => document.onclick({
+      target: {closest: () => button}, preventDefault() {}
+    });
+    click();
+    body.textContent = "second\\nline two";
+    click();
+    button.disabled = true;
+    click();
+  `);
+  assert.deepEqual([...run("copied")], ["  first\n", "second\nline two"]);
+});

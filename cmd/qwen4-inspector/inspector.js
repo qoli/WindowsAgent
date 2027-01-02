@@ -6,9 +6,9 @@ const fmt = (x) => (typeof x === "number" ? (x / 1000).toFixed(2) + " s" : "—"
 const json = (x) => JSON.stringify(x, null, 2);
 const num = (i) => String(i + 1).padStart(2, "0");
 const details = (title, text, open = false) =>
-  `<details ${open ? "open" : ""}><summary>${title}</summary><pre>${esc(text)}</pre></details>`;
+  `<details ${open ? "open" : ""}><summary>${title}${panelCopy("複製", !!text)}</summary><pre>${esc(text)}</pre></details>`;
 const card = (title, text) =>
-  `<article><h3 class="heading">${title}</h3><pre>${esc(text)}</pre></article>`;
+  `<article><h3 class="heading">${title}${panelCopy("複製", !!text)}</h3><pre>${esc(text)}</pre></article>`;
 let latest = "",
   active = 0,
   discoveryError = false;
@@ -123,6 +123,7 @@ function connectStream(received) {
       if (raf || !panel?.querySelector(".thinking")) return schedule();
       const box = panel.querySelector(".thinking pre");
       const tail = box.scrollHeight - box.scrollTop - box.clientHeight < 8;
+      panel.querySelector(".thinking [data-copy-panel]").disabled = !step.thinking.text;
       box.textContent = step.thinking.text || "無思考文字";
       panel.querySelector(".thinking small").textContent = thinkingLabel(
         step.thinking,
@@ -540,7 +541,7 @@ function guideRequests() {
   ).join("");
   return `<div class="guide-controls"><select id="guide-turn" aria-label="提示詞輪次">${options}</select>${tabs}</div>
     ${step ? `<div class="guide-controls"><small>${step.input ? "已保存原始輸入序列" : "未取得原始輸入序列"}</small>
-    <button data-guide-copy ${step.prompt ? "" : "disabled"}>複製提示詞</button>
+    ${panelCopy("複製提示詞", !!step.prompt)}
     <button data-guide-raw="${i}" ${step.input ? "" : "disabled"}>Raw · 上下文</button></div>
     <pre><span>${esc(step.prompt ?? "此步未保存提示詞。")}</span></pre>` : "<small>此輪未保存推理步驟。</small>"}`;
 }
@@ -581,8 +582,8 @@ function guide() {
  ${card("Limits · 預算", json(c.limits))}${details("Scope · 權限", json(c.scope), true)}${details("Runtime", json(m.runtime))}${m.tools ? details("Tools · 各步驟設定", json(m.tools)) : ""}</div></div>
  <article class="timeline"><div class="compare">
  <label>比較指南<select id="compare"><option value="">選擇紀錄</option>${options(catalog.filter(x => x.key !== episode.key), compare)}</select></label>
- <button data-compare-history>從歷史比較</button></div>
- ${compare ? (compare.incomplete ? "比較對象尚無指南" : `<pre>${diff(guideComparison(compare.manifest.configuration.task, compare.manifest.mode), guideComparison(t, m.mode))}</pre>`) : ""}</article>`;
+ <button data-compare-history>從歷史比較</button>${compare && !compare.incomplete ? panelCopy("複製差異", true, ".guide-diff") : ""}</div>
+ ${compare ? (compare.incomplete ? "比較對象尚無指南" : `<pre class="guide-diff">${diff(guideComparison(compare.manifest.configuration.task, compare.manifest.mode), guideComparison(t, m.mode))}</pre>`) : ""}</article>`;
 }
 function timingReport() {
   const actions = actionTimings(events);
@@ -607,8 +608,8 @@ function timingReport() {
       <span><small>派發間隔</small>${fmt(action?.interval)}</span>
     </div>`;
   }).join("");
-  return `<article class="timing-report"><h3>Turn performance · 逐輪耗時</h3>${average}
- ${rows ? `<div class="turn-cost cost-heading"><span>Turn</span><span>總耗時</span><span>工具 · 耗時與生成 tokens</span><span>畫面到派發</span><span>派發間隔</span></div>${rows}` : "<p>等待推理紀錄</p>"}
+  return `<article class="timing-report"><h3>Turn performance · 逐輪耗時${panelCopy("複製耗時", !!rows, ".turn-report")}</h3><div class="turn-report">${average}
+ ${rows ? `<div class="turn-cost cost-heading"><span>Turn</span><span>總耗時</span><span>工具 · 耗時與生成 tokens</span><span>畫面到派發</span><span>派發間隔</span></div>${rows}` : "<p>等待推理紀錄</p>"}</div>
  <p class="meta">總耗時從首次推理開始到寫入 Turn，包含工具之間的等待，不含後續派發。上方平均只計已確認的派發。缺少資料顯示 —。點選輪次可回放。</p></article>`;
 }
 function performancePage() {
@@ -616,7 +617,7 @@ function performancePage() {
     .flatMap((t) => traceTurn(t).steps)
     .filter((s) => Number.isFinite(s.elapsedMs))
     .map(s => s.location ? { ...s, stage: s.location.request?.tool || s.stage } : s);
-  return `<div class="stack">${timingReport()}<article><h3>Inference · 推理與工具呼叫</h3><table><thead><tr>${["Stage", "請求", "生成 tokens", "平均耗時", "截斷", "調高預算", "使用擴容", "影像重用"].map((x) => "<th>" + x + "</th>").join("")}</tr></thead><tbody>${[
+  return `<div class="stack">${timingReport()}<article><h3>Inference · 推理與工具呼叫${panelCopy("複製統計", true, "table")}</h3><table><thead><tr>${["Stage", "請求", "生成 tokens", "平均耗時", "截斷", "調高預算", "使用擴容", "影像重用"].map((x) => "<th>" + x + "</th>").join("")}</tr></thead><tbody>${[
     "stability",
     "observe",
     "read",
@@ -737,15 +738,19 @@ document.onclick = (e) => {
     guideChoice = { turn: +$("#guide-turn").value, step: +d.guideStep };
     return updateGuideRequests();
   }
-  if (d.guideCopy !== undefined)
-    return copyReference($("#guide-requests pre").textContent, b.textContent);
+  if (d.copyPanel !== undefined) {
+    e.preventDefault();
+    if (b.disabled) return;
+    const panel = b.closest("details, .runtime-error, .act-point, #guide-requests, section, article");
+    const body = panel.querySelector(d.copyPanel);
+    // Keep literal whitespace in raw text. Tables and diffs need rendered line breaks.
+    const text = body.matches("pre:not(.guide-diff), code, span") ? body.textContent : body.innerText;
+    if (text) return copyReference(text, b.textContent);
+    return;
+  }
   if (d.guideRaw !== undefined) {
     const n = +$("#guide-turn").value;
     return showInput(guideTurns()[n], +d.guideRaw, n);
-  }
-  if (d.copyResponse !== undefined && !b.disabled) {
-    const body = b.closest(".reply").querySelector(".response-body > pre");
-    return copyReference(body.textContent, b.textContent);
   }
   if (d.input !== undefined) return showInput(traceTurn(turns[selected]), stage);
   if (d.reference) return copyReference(d.reference, b.textContent);

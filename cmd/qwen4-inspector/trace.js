@@ -65,6 +65,12 @@ function thinkingLabel(x) {
     : "";
 }
 
+// Selectors are fixed by the renderer. Read the current block at click time
+// so streaming text stays current and large payloads aren't duplicated.
+function panelCopy(label = "複製", enabled = true, selector = "pre") {
+  return `<button type="button" data-copy-panel="${selector}"${enabled ? "" : " disabled"}>${label}</button>`;
+}
+
 function thinkingPanel(s) {
   if (s.thinkingTrace === false) return "";
   const x = s.thinking;
@@ -78,7 +84,7 @@ function thinkingPanel(s) {
           ? "等待 Thinking…"
           : "此版 Runner 未記錄 Thinking，請從新版 Runner 啟動的新任務查看。"
         : "此紀錄未保存 Thinking 原文。");
-  return `<section class="thinking"><h3>Thinking · 思考 <small>${esc(label)}</small></h3><pre>${esc(body)}</pre></section>`;
+  return `<section class="thinking"><h3>Thinking · 思考 <small>${esc(label)}</small>${panelCopy("複製思考", !!x?.text)}</h3><pre>${esc(body)}</pre></section>`;
 }
 
 function stabilityImages(frames, episodeIndex, pending) {
@@ -178,7 +184,7 @@ function actPoints(t) {
   return (t.locations ?? t.liveLocations ?? []).map(({request, point}, index) => {
     if (request?.tool !== "point" || !point) return "";
     const endpoint = drag ? (index ? "終點" : "起點") : "目標";
-    return `<p>${endpoint} · point (${esc(request.x)}, ${esc(request.y)}) → (${esc(point.x)}, ${esc(point.y)}) px</p>`;
+    return `<p class="act-point"><span>${endpoint} · point (${esc(request.x)}, ${esc(request.y)}) → (${esc(point.x)}, ${esc(point.y)}) px</span>${panelCopy("複製座標", true, "span")}</p>`;
   }).join("");
 }
 
@@ -195,9 +201,9 @@ function locatorPanels(s, notice) {
   const title = esc(s.label.toUpperCase() + " · " + s.endpoint);
   const output = s.pending ? "定位中…" : json({ failure, point, result });
   return `<section class="reply"><h3>Result · 定位結果<small>${title}</small>
-    <button data-copy-response ${s.pending ? "disabled" : ""}>複製結果</button></h3>
+    ${panelCopy("複製結果", !s.pending)}</h3>
     ${notice}<div class="response-body"><pre>${esc(output)}</pre></div></section>
-    <section class="prompt"><h3>Request · 工具參數<small>${title}</small></h3>
+    <section class="prompt"><h3>Request · 工具參數<small>${title}</small>${panelCopy("複製參數")}</h3>
     <pre>${esc(json(request))}</pre></section>`;
 }
 
@@ -206,7 +212,7 @@ function inferencePanels(t, i, episodeIndex) {
   if (!s) return "";
   const discard = discardReason(t, i);
   const notice = discard
-    ? `<div class="runtime-error warn" role="status">Go Runtime · 本輪未派發<br><code>${esc(discard)}</code></div>`
+    ? `<div class="runtime-error warn" role="status">Go Runtime · 本輪未派發${panelCopy("複製原因", true, "code")}<br><code>${esc(discard)}</code></div>`
     : "";
   if (s.location && !s.model) return locatorPanels(s, notice);
   const label = esc((s.label || s.stage).toUpperCase());
@@ -239,16 +245,16 @@ function inferencePanels(t, i, episodeIndex) {
       ? t.grid
       : null;
   const parsed = grid
-    ? `<h4>已解析的 GRID 請求</h4><pre>${esc(grid.Rows)} × ${esc(grid.Columns)}\n${esc(grid.Question)}</pre>`
+    ? `<h4>已解析的 GRID 請求${panelCopy("複製 GRID", true, "h4 + pre")}</h4><pre>${esc(grid.Rows)} × ${esc(grid.Columns)}\n${esc(grid.Question)}</pre>`
     : "";
   return `<section class="reply" aria-labelledby="response-title">
  <h3 id="response-title">Response · 回應${rejection}${s.truncated ? "（截斷）" : ""}<small>${label}</small>
- <button type="button" data-copy-response${raw && !s.responseRedacted ? "" : " disabled"}>複製回應</button></h3>
+ ${panelCopy("複製回應", !!raw && !s.responseRedacted)}</h3>
  ${notice}<div class="response-body"><pre><span>${esc(response)}</span></pre>${parsed}</div>
  ${s.stage === "act" ? actPoints(t) : ""}</section>
  <section class="prompt" aria-labelledby="prompt-title">
  <h3 id="prompt-title">Prompt · 提示詞<small>${label}</small>
- <button data-input>${s.input ? "Raw · 上下文" : "查看上下文"}</button></h3>
+ ${panelCopy("複製提示詞", !!s.prompt)}<button data-input>${s.input ? "Raw · 上下文" : "查看上下文"}</button></h3>
  ${s.stage === "stability" ? stabilityImages(t.stabilityFrames, episodeIndex, s.pending) : ""}
  <pre>${esc(prompt)}</pre></section>
  <div class="panels">${s.location ? details("定位參數與結果 · " + s.endpoint, json(s.location), true) : ""}${thinkingPanel(s)}

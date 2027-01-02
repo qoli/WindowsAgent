@@ -331,12 +331,12 @@ test("copy response is enabled only for visible model text", () => {
   for (const step of [{ pending: true }, { generatedTokens: 30 },
     { responseRedacted: true, answer: { text: "hidden" } }]) {
     const html = render(step);
-    assert.match(html, /data-copy-response disabled>複製回應/);
+    assert.match(html, /data-copy-panel="pre" disabled>複製回應/);
     assert.doesNotMatch(html, /hidden/);
   }
   for (const step of [{ answer: { text: "line one\nline two" } },
     { truncated: true, partial: "partial" }])
-    assert.match(render(step), /data-copy-response>複製回應/);
+    assert.match(render(step), /data-copy-panel="pre">複製回應/);
 });
 
 test("independent Observe guidance keeps the full guide and appears in comparisons", () => {
@@ -390,7 +390,7 @@ test("response-only steps survive missing budgets and redactions stay masked", (
   finishInference(turns, { data: { turn: { id: "t" } } });
   assert.match(inferencePanels(turns[0], 0), /first/);
   assert.match(inferencePanels(turns[0], 1), /已遮蔽/);
-  assert.match(inferencePanels(turns[0], 1), /data-copy-response disabled/);
+  assert.match(inferencePanels(turns[0], 1), /data-copy-panel="pre" disabled/);
 });
 
 test("both drag endpoints remain distinct, including failed detector calls", () => {
@@ -479,4 +479,25 @@ test("Go discard arrives after the response and only marks the matching final st
   assert.match(inferencePanels(t, 2), /Go Runtime.*OTHER_RUNTIME_ERROR/);
   t.events[0].data.proposal = "other";
   assert.doesNotMatch(inferencePanels(t, 2), /Go Runtime/);
+});
+
+test("tool parameters remain copyable independently of pending or failed results", () => {
+  const request = {tool: "locate-object", container: "grid", object: "blue jewel"};
+  for (const pending of [true, false]) {
+    const t = traceTurn({steps: [], locations: [{request, pending, failure: pending ? "" : "OBJECT_NOT_FOUND"}]});
+    const html = inferencePanels(t, 0);
+    assert.match(html, /Request · 工具參數.*data-copy-panel="pre">複製參數/);
+    assert.ok(html.includes(JSON.stringify(request)));
+    assert.equal(html.includes('data-copy-panel="pre" disabled>複製結果'), pending);
+  }
+});
+
+test("independent copy controls cover prompt, thinking, grid and discard reason", () => {
+  const html = inferencePanels({
+    id: "t", steps: [{stage: "decide", prompt: "go", thinking: {text: "text"}}],
+    grid: {Rows: 2, Columns: 3, Question: "where"},
+    events: [{event: "discard", data: {proposal: "t", reason: "invalid"}}],
+  }, 0);
+  for (const label of ["複製提示詞", "複製思考", "複製 GRID", "複製原因"])
+    assert.ok(html.includes('">' + label + '</button>'));
 });
