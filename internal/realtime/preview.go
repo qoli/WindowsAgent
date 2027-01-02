@@ -67,13 +67,13 @@ func (p DecisionPreview) Prompt(task Task) (string, error) {
 
 // Parse checks command syntax only. A model's reason is not independent proof.
 func (p DecisionPreview) Parse(text string) (Decision, error) {
-	if strings.HasPrefix(strings.TrimSpace(text), "{") {
+	d, err := parseCommand(text, p.DebugDone)
+	if err != nil && strings.Contains(text, "{") {
 		if err := p.Locators.Validate(); err != nil {
 			return Decision{}, err
 		}
 		return parseJSONDecision(text, p.DebugDone, p.Locators)
 	}
-	d, err := parseCommand(text, p.DebugDone)
 	if err != nil {
 		return Decision{}, err
 	}

@@ -15,7 +15,21 @@ func decisionSystem(tools locator.Tools) string {
 拖曳的起點欄位固定叫 target，終點叫 destination。外層格式為 {"action":"drag","target":{...},"destination":{...},"reason":"..."}，將兩個 {...} 各自換成上方完整的工具物件。`
 }
 
+// Keep the entire object span, including nested requests and escaped strings.
+// Strict validation below rejects multiple objects instead of picking an action.
+func decisionObject(reply string) string {
+	start, end := strings.IndexByte(reply, '{'), strings.LastIndexByte(reply, '}')
+	if start < 0 || end < start {
+		return ""
+	}
+	if strings.HasSuffix(strings.TrimSpace(reply[:start]), "[") || strings.HasPrefix(strings.TrimSpace(reply[end+1:]), "]") {
+		return ""
+	}
+	return reply[start : end+1]
+}
+
 func parseJSONDecision(s string, debugDone bool, tools locator.Tools) (Decision, error) {
+	s = decisionObject(s)
 	var fields map[string]json.RawMessage
 	b := []byte(s)
 	if !utf8.ValidString(s) || strictjson.Validate(b) != nil || !pairedEscapes(s) || json.Unmarshal(b, &fields) != nil {
