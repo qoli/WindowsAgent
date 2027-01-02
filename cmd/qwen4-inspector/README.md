@@ -168,3 +168,22 @@ above 0.30. Amber outlines
 show all object detections, including those outside the container. Only a
 successful recorded point receives a crosshair. A failed endpoint retains
 its candidates even when the runner discarded the drag.
+
+### 定位測試 · locate-object
+
+Open 定位測試 next to 歷史紀錄. The dialog takes a Journal step ID
+(`jr_YYYYMMDD_HEX/turn/locate-object/ordinal`) from the selected trace or
+the Step ID field. 載入原圖 loads that recorded PNG and the original object
+request when available. Edit the JSON and choose 執行定位 to run local
+SAM3 and Grounding DINO plus the runner's Go resolver on that frame.
+DINO, SAM3 and crosshair checkboxes only change the overlay. Results stay
+in the dialog, without modifying the journal or dispatching any input.
+
+For command-line testing run `go run ./cmd/qwen4-inspector -locator-root "$PWD"`
+from the trusted checkout after installing the managed locator environments
+and local model caches. For a macOS app bundle, package
+`tools/realtime_action/{__init__.py,locator.py}` under Contents/Resources
+with the same directory structure and an empty tools/__init__.py before
+signing. Anyone with the private URL can run local detection on a recorded
+frame. One request runs at a time, with a two-minute timeout and worker
+shutdown after 90 idle seconds. No image upload or arbitrary path is accepted.

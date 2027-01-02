@@ -15,6 +15,7 @@ import (
 // Keep IDs stable while the browser follows a different run or replays one.
 type library struct {
 	sync.RWMutex
+	locatorRoot   string
 	items         []episode
 	historyFailed bool
 	revision      uint64

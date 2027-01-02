@@ -24,6 +24,7 @@
     </nav>
     <div class="episode-tools">
       <label>Episode<select id="catalog"></select></label>
+      <button id="lab-open">定位測試</button>
       <button id="history-open">歷史紀錄</button>
     </div>
   </header>
@@ -55,6 +56,36 @@
       <button id="copy-input">複製</button>
     </div>
   </dialog>
+  <dialog id="lab" aria-labelledby="lab-title">
+    <div class="bar"><h2 id="lab-title">定位測試 · locate-object</h2><button id="lab-close">關閉</button></div>
+    <div class="lab-row">
+      <label for="lab-step">Step ID</label>
+      <input id="lab-step" placeholder="jr_…/1/locate-object/2" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button id="lab-load">載入原圖</button>
+    </div>
+    <div class="lab-grid">
+      <div>
+        <div class="lab-row">
+          <label class="container-key"><input type="checkbox" checked id="lab-dino">DINO 容器</label>
+          <label class="object-key"><input type="checkbox" checked id="lab-sam">SAM3 物件</label>
+          <label><input type="checkbox" checked id="lab-point">準心</label>
+        </div>
+        <div id="lab-screen">
+          <small>輸入 Step ID 載入 Journal 原圖</small>
+          <img hidden alt="定位測試原圖">
+          <svg class="targets" aria-hidden="true"></svg>
+        </div>
+        <div id="lab-key"></div>
+      </div>
+      <div>
+        <div class="lab-row"><label for="lab-json">Request · 工具參數</label><button id="lab-copy">複製參數</button></div>
+        <textarea id="lab-json" rows="8" spellcheck="false" autocapitalize="off"></textarea>
+        <div class="lab-row"><button class="active" id="lab-run" disabled>執行定位</button><small>只測試原圖，不派發操作</small></div>
+        <div id="lab-status" role="status"></div>
+        <section><h3>Result · 測試結果<button type="button" data-copy-panel="pre" disabled>複製結果</button></h3><pre></pre></section>
+      </div>
+    </div>
+  </dialog>
   <aside id="copy-status" hidden>
     <div class="row">
       <span role="status"></span
@@ -66,4 +97,5 @@
   <script src="timing.js"></script>
   <script src="trace.js"></script>
   <script src="inspector.js"></script>
+  <script src="lab.js"></script>
 </html>

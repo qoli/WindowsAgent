@@ -1,5 +1,5 @@
 // Command qwen4-inspector follows active runners and replays private journals.
-// It neither connects to Windows nor participates in model execution.
+// It never connects to Windows. Locator tests run locally on recorded frames.
 package main
 
 import (
@@ -23,7 +23,7 @@ import (
 	"github.com/qoli/WindowsAgent/internal/journalstore"
 )
 
-//go:embed index.html inspector.js reference.js timing.js trace.js style.css
+//go:embed index.html inspector.js reference.js timing.js trace.js lab.js style.css
 var ui embed.FS
 
 type episode struct {
@@ -211,6 +211,10 @@ var digest = regexp.MustCompile("^[0-9a-f]{64}$")
 
 func (lib *library) handler(host, base string) http.Handler {
 	mux := http.NewServeMux()
+	lab := &locatorLab{library: lib}
+	lab.workers.Root = lib.locatorRoot
+	mux.HandleFunc("GET /locator-test", lab.serve)
+	mux.HandleFunc("POST /locator-test", lab.serve)
 	mux.HandleFunc("GET /live", lib.live)
 	mux.HandleFunc("GET /catalog", lib.catalog)
 	mux.HandleFunc("GET /history", lib.catalog)
@@ -313,7 +317,13 @@ func readService(path string) (serviceConfig, error) {
 
 func main() {
 	service := flag.String("service", "", "owner-only JSON configuration for a login-launched viewer")
+	locatorRoot := flag.String("locator-root", "", "trusted checkout containing tools/realtime_action/locator.py")
 	flag.Parse()
+	if *locatorRoot == "" {
+		if exe, err := os.Executable(); err == nil && filepath.Base(filepath.Dir(exe)) == "MacOS" {
+			*locatorRoot = filepath.Join(filepath.Dir(exe), "..", "Resources")
+		}
+	}
 	var episodes []episode
 	seen := map[string]bool{}
 	cfg := serviceConfig{Episodes: flag.Args()}
@@ -364,7 +374,7 @@ func main() {
 			}
 		}
 	}
-	lib := &library{items: episodes, revision: uint64(time.Now().UnixMilli())}
+	lib := &library{locatorRoot: *locatorRoot, items: episodes, revision: uint64(time.Now().UnixMilli())}
 	if *service != "" || flag.NArg() == 0 {
 		go func() {
 			for round := 0; ; round++ {
