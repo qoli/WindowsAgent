@@ -1,4 +1,4 @@
-# Qwen4 Live Inspector
+# Realtime Action Inspector
 
 Start the viewer before or during a run. No episode selection is required.
 
