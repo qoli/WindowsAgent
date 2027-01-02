@@ -242,6 +242,32 @@ article {
   stroke-linecap: round;
   filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 1px #000);
 }
+.container-key, .targets .aim {
+  color: var(--mint);
+}
+.object-key {
+  color: var(--amber);
+}
+.targets .container-best {
+  stroke: var(--mint);
+  stroke-width: 3;
+  fill: rgb(120 255 211 / 7%);
+}
+.targets .container-box {
+  stroke: var(--mint);
+  stroke-dasharray: 6 5;
+  opacity: .75;
+}
+.targets .object-box {
+  stroke: var(--amber);
+}
+.targets .box-score {
+  fill: white;
+  stroke: #080e12;
+  stroke-width: 3;
+  paint-order: stroke;
+  font: bold 12px system-ui;
+}
 .aim-label rect {
   fill: var(--bg);
   stroke-width: 1.5;

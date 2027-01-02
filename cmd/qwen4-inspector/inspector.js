@@ -450,11 +450,27 @@ function wireFrame(prior) {
     missing.hidden = true;
     img.hidden = false;
     fit(img);
-    const points = pointerTargets(t, img.naturalWidth, img.naturalHeight);
-    if (!points.length) return;
-    const key = $(".target-key");
-    key.hidden = false;
-    key.innerHTML =
+    updateTargets();
+  };
+  if (!img.hasAttribute("src")) img.src = img.dataset.src;
+  else if (img.complete) {
+    if (img.naturalWidth) img.onload();
+    else img.onerror();
+  }
+}
+function updateTargets() {
+  const img = $(".current-frame");
+  if (!img || img.hidden || !img.naturalWidth) return;
+  targetObserver?.disconnect();
+  const t = turns[selected];
+  const overlay = $(".targets"), key = $(".target-key");
+  overlay.innerHTML = "";
+  key.hidden = true;
+  const object = objectOverlay(traceTurn(t).steps?.[stage], img.naturalWidth, img.naturalHeight);
+  const points = object ? [] : pointerTargets(t, img.naturalWidth, img.naturalHeight);
+  if (!object && !points.length) return;
+  key.hidden = false;
+  key.innerHTML = object ? object.key :
       esc(t.op) +
       " · 提案 " +
       points
@@ -464,25 +480,14 @@ function wireFrame(prior) {
         )
         .join(" → ") +
       " px";
-    const overlay = $(".targets");
-    targetObserver = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
-      overlay.innerHTML = drawTargets(
-        points,
-        img.naturalWidth,
-        img.naturalHeight,
-        width,
-        height,
-      );
-    });
-    targetObserver.observe(screen);
-  };
-  if (!img.hasAttribute("src")) img.src = img.dataset.src;
-  else if (img.complete) {
-    if (img.naturalWidth) img.onload();
-    else img.onerror();
-  }
+  targetObserver = new ResizeObserver(([entry]) => {
+    const { width, height } = entry.contentRect;
+    overlay.innerHTML = object ? object.draw(width, height) :
+      drawTargets(points, img.naturalWidth, img.naturalHeight, width, height);
+  });
+  targetObserver.observe($(".screen"));
 }
+
 // Compare complete lines without treating guide text as markup.
 function diff(left, right) {
   const a = left.split("\n"),
@@ -762,6 +767,7 @@ document.onclick = (e) => {
       b.classList.add("active");
       b.setAttribute("aria-current", "true");
       stage = next;
+      updateTargets();
       const step = t.steps[stage];
       $("#vision-summary").textContent = visionSummary(episode.manifest, step);
       const code = reference(episode.manifest, t, step.label || step.stage);

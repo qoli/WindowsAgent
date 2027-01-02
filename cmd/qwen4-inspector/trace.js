@@ -493,3 +493,54 @@ function drawTargets(points, width, height, w, h) {
       .join("")
   );
 }
+
+// Detector bounds are full-frame pixel edges. Only the recorded point is
+// authoritative for the endpoint, even when several boxes overlap.
+function objectOverlay(step, width, height) {
+  if (step?.stage !== "locate-object" || !step.location) return null;
+  const { request, result, point, failure, pending } = step.location;
+  function boxes(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter(box => {
+      const b = box?.bounds;
+      return Array.isArray(b) && b.length === 4 && b.every(Number.isFinite) &&
+        b[0] >= 0 && b[0] < b[2] && b[2] <= width &&
+        b[1] >= 0 && b[1] < b[3] && b[3] <= height &&
+        Number.isFinite(box.score) && box.score >= 0 && box.score <= 1;
+    });
+  }
+  const containers = boxes(result?.containers), objects = boxes(result?.boxes);
+  // Match locator.Request.Center's first maximum and strict threshold.
+  const best = containers.reduce((top, box) =>
+    box.score > (top?.score ?? 0.30) ? box : top, null);
+  const points = !failure && !pending && Number.isInteger(point?.x) &&
+    Number.isInteger(point?.y) && point.x >= 0 && point.x < width &&
+    point.y >= 0 && point.y < height ? [point] : [];
+  const legend = [step.endpoint];
+  if (request.container) legend.push(
+    '<span class="container-key">容器 ' + esc(request.container) + '</span>' +
+    (result ? ' × ' + containers.length + (best ? '（實線為最高分）' : '') : ''));
+  legend.push('<span class="object-key">物件 ' + esc(request.object) + '</span>' +
+    (result ? ' × ' + objects.length : ''));
+  if (points.length) legend.push('準心 (' + point.x + ', ' + point.y + ')');
+  if (pending) legend.push('定位中…');
+  if (failure) legend.push(esc(failure));
+  return {
+    key: legend.join(' · '),
+    draw(w, h) {
+      const scale = Math.min(w / width, h / height);
+      function rect(box, object) {
+        const [l, t, r, b] = box.bounds;
+        const x = (w - width * scale) / 2 + l * scale;
+        const y = (h - height * scale) / 2 + t * scale;
+        const kind = object ? "object-box" : box === best ? "container-best" : "container-box";
+        const label = object ? "" :
+          `<text class="box-score" x="${Math.max(0, Math.min(x + 3, w - 50))}" y="${Math.min(h - 3, y + 14)}">${(box.score * 100).toFixed(1)}%</text>`;
+        return `<rect class="${kind}" x="${x}" y="${y}" width="${(r-l)*scale}" height="${(b-t)*scale}"/>` + label;
+      }
+      return containers.map(box => rect(box, false)).join("") +
+        objects.map(box => rect(box, true)).join("") +
+        drawTargets(points, width, height, w, h);
+    },
+  };
+}

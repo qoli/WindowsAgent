@@ -24,6 +24,7 @@ function setup() {
     Image: Element, setTimeout: fn => timers.push(fn), pointerTargets: () => [],
   });
   const run = code => vm.runInContext(code, context);
+  run(fs.readFileSync(require.resolve("./trace.js"), "utf8"));
   run(fs.readFileSync(require.resolve("./inspector.js"), "utf8"));
   run(`episode = {key: "active"}; selected = 1;
     turns = [{frame: {sequence: 42, sha256: "old"}, source: {}},
@@ -68,4 +69,38 @@ test("never borrows another episode's image or mislabels missing frames", () => 
   assert.equal(run("selected = 0; previousFrame()"), null);
   assert.equal(run("selected = 1; journalClosed = true; previousFrame()"), null);
   assert.equal(run("journalClosed = false; turns[1].inProgress = false; previousFrame()"), null);
+});
+
+test("switching locator endpoints replaces candidates and never invents a failed target", () => {
+  const {run, img, nodes} = setup();
+  img.hidden = false;
+  img.naturalWidth = 200;
+  img.naturalHeight = 100;
+  const svg = nodes[".targets"] = {};
+  const key = nodes[".target-key"] = {};
+  run(`
+    class ResizeObserver {
+      constructor(cb) { this.cb = cb; }
+      observe() { this.cb([{contentRect: {width: 100, height: 100}}]); }
+      disconnect() {}
+    }
+    const request = {tool: "locate-object", container: "<panel>", object: "gem"};
+    const containers = [{bounds:[0,0,50,100],score:0.4}, {bounds:[50,0,200,100],score:0.6}];
+    Object.assign(turns[1], {op:"DRAG", steps:[{stage:"decide"}], locations:[
+      {request, result:{containers, boxes:[{bounds:[60,20,80,40],score:0.9}]},point:{x:70,y:30}},
+      {request, result:{containers, boxes:[]},failure:"OBJECT_NOT_FOUND"}
+    ]});
+    stage = 1; updateTargets();
+  `);
+  assert.match(svg.innerHTML, /container-best" x="25" y="25" width="75" height="50"/);
+  assert.match(svg.innerHTML, /object-box" x="30" y="35"/);
+  assert.match(svg.innerHTML, /class="aim"/);
+  assert.match(key.innerHTML, /起點.*&#60;panel&#62;.*70, 30/);
+  run("stage = 2; updateTargets()");
+  assert.match(svg.innerHTML, /container-box/);
+  assert.doesNotMatch(svg.innerHTML, /object-box|class="aim"/);
+  assert.match(key.innerHTML, /終點.*OBJECT_NOT_FOUND/);
+  run("stage = 0; updateTargets()");
+  assert.equal(svg.innerHTML, "");
+  assert.equal(key.hidden, true);
 });

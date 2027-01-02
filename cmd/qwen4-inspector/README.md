@@ -158,3 +158,10 @@ below it. Select it again to collapse. Repeated stages use their occurrence
 number within the turn, including in copied references. Missing response
 text is marked explicitly. A parsed GRID request in an older recording
 is shown separately from the model's original answer.
+
+Select a `locate-object` step in Live or Replay to inspect that endpoint on
+the original frame. Mint outlines show container candidates with scores.
+The solid outline marks the first highest score above 0.30. Amber outlines
+show all object detections, including those outside the container. Only a
+successful recorded point receives a crosshair. A failed endpoint retains
+its candidates even when the runner discarded the drag.
