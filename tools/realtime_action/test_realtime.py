@@ -255,6 +255,20 @@ class Proposals(unittest.TestCase):
                 unique(lines, HIT.text, roi)
             self.assertEqual(failure.exception.state, "ESCALATED")
 
+    def test_only_confident_candidates_compete_for_a_digit(self):
+        roi = View.full((712, 537))
+        key = Match("7", View(175, 225, 187, 240), 0.878, 0.9998)
+        weak = [
+            Match("7", View(96, 329, 107, 341), 0.903, 0.827),
+            Match("7", View(96, 103, 106, 115), 0.798, 0.8271),
+        ]
+        for lines in ([key, *weak], [*weak, key]):
+            self.assertEqual(unique(lines, "7", roi), key)
+        with self.assertRaisesRegex(Stop, "TEXT_LOW_CONFIDENCE"):
+            unique(weak, "7", roi)
+        with self.assertRaisesRegex(Stop, "TEXT_AMBIGUOUS"):
+            unique([key, *weak, Match("7", weak[0].box, 0.9, 0.99)], "7", roi)
+
     def test_fuzzy_matching_and_guardrails(self):
         roi = View.full((2560, 1440))
         for observed, request in [

@@ -101,8 +101,13 @@ def best_match(lines, text, evidence):
     if not ranked:
         raise Stop("TEXT_NOT_FOUND", "ESCALATED")
     ranked.sort(key=lambda item: item[0], reverse=True)
-    score, sim, hit = ranked[0]
-    margin = score - ranked[1][0] if len(ranked) > 1 else None
+    # Only candidates that could be accepted can make a match ambiguous.
+    eligible = [
+        item for item in ranked
+        if item[2].detection >= 0.55 and item[2].recognition >= 0.85 and item[0] >= MIN_SCORE
+    ]
+    score, sim, hit = (eligible or ranked)[0]
+    margin = score - eligible[1][0] if len(eligible) > 1 else None
     if evidence is not None:
         evidence.update(
             similarity=round(sim, 5),
@@ -111,16 +116,16 @@ def best_match(lines, text, evidence):
             detection=round(hit.detection, 5),
             recognition=round(hit.recognition, 5),
         )
+    if not eligible:
+        raise Stop("TEXT_LOW_CONFIDENCE", "ESCALATED")
     if margin is not None and (
         margin < MIN_MARGIN
         or any(
             normalized(m.text) in (target, normalized(hit.text))
-            for _, _, m in ranked[1:]
+            for _, _, m in eligible[1:]
         )
     ):
         raise Stop("TEXT_AMBIGUOUS", "ESCALATED")
-    if hit.detection < 0.55 or hit.recognition < 0.85 or score < MIN_SCORE:
-        raise Stop("TEXT_LOW_CONFIDENCE", "ESCALATED")
     return hit
 
 
