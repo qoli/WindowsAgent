@@ -18,7 +18,7 @@ from unittest.mock import Mock, patch
 
 from PIL import Image
 
-from arc import Page
+from arc import CaptureTimeout, Page
 from bridge import Cancelled, Device, messages
 
 
@@ -55,7 +55,7 @@ class Surface(Page):
         if event.get("type") == "mouseReleased":
             self.released = True
 
-    def frame(self, *, encode_png=False):
+    def frame(self, *, encode_png=False, wait=None):
         # The pixels change only once a release is actually observed.
         return (
             time.time_ns(),
@@ -74,6 +74,81 @@ DRAG = {
     "drag": [[0, 0, 0], [16000, 10, 8], [32000, 112, 68], [64000, 160, 96]],
     "releaseDelayMs": 16,
 }
+
+
+class FrameRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.conn, self.peer = socket.socketpair()
+        self.addCleanup(self.conn.close)
+        self.addCleanup(self.peer.close)
+        self.log = io.StringIO()
+        self.page = Page.__new__(Page)
+        self.page.ws = Mock()
+        self.page.ids = itertools.count(1)
+        self.page.changed = False
+        self.page.guard = Mock()
+        self.device = Device(self.page, log=self.log)
+
+    def pull(self):
+        self.device.frames(self.conn, [{"next": 1}], 15)
+
+    def test_persistent_stall_exhausts_one_pull_without_a_frame(self):
+        now = 10.0
+
+        def stall(timeout):
+            nonlocal now
+            now += timeout
+            raise TimeoutError()
+
+        self.page.ws.recv.side_effect = stall
+        with patch("time.monotonic", lambda: now):
+            with self.assertRaisesRegex(CaptureTimeout, "Page.captureScreenshot"):
+                self.pull()
+        self.assertLess(now - 10, 6.2)
+        self.assertEqual(self.device.seq, 0)
+        self.assertEqual(self.page.ws.send.call_count, 2)
+        attempts = [
+            json.loads(line)["captureTimeout"]
+            for line in self.log.getvalue().splitlines()
+        ]
+        self.assertEqual(
+            [(r["sequence"], r["attempt"], r["retry"]) for r in attempts],
+            [(1, 1, True), (1, 2, False)],
+        )
+
+    def test_client_disconnection_cancels_stalled_capture(self):
+        def stop(timeout):
+            self.peer.close()
+            raise TimeoutError()
+
+        self.page.ws.recv.side_effect = stop
+        self.pull()
+        self.assertEqual(self.device.seq, 0)
+        self.page.ws.send.assert_called_once()
+        self.assertFalse(self.log.getvalue())
+
+    def test_recheck_binding_before_replacement_capture(self):
+        self.page.guard.side_effect = [None, RuntimeError("geometry changed")]
+        with (
+            patch(
+                "arc.FrameWait.receive",
+                side_effect=CaptureTimeout("Page.captureScreenshot"),
+            ),
+            self.assertRaisesRegex(RuntimeError, "geometry changed"),
+        ):
+            self.pull()
+        self.page.ws.send.assert_called_once()
+        self.assertEqual(self.device.seq, 0)
+
+    def test_cdp_error_and_input_timeout_are_not_retried(self):
+        self.page.ws.recv.return_value = '{"id":1,"error":{"message":"failed"}}'
+        with self.assertRaisesRegex(RuntimeError, "failed"):
+            self.pull()
+        self.page.ws.recv.side_effect = TimeoutError()
+        with self.assertRaises(TimeoutError):
+            self.page.call("Input.insertText", text="fixture")
+        self.assertEqual(self.page.ws.send.call_count, 2)
+        self.assertFalse(self.log.getvalue())
 
 
 class KeyboardTests(unittest.TestCase):

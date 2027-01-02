@@ -107,6 +107,32 @@ EVENT_TAP = r"""target => {
 }"""
 
 
+class CaptureTimeout(TimeoutError):
+    def __init__(self, method):
+        super().__init__(f"Arc frame capture timed out during {method}")
+        self.method = method
+
+
+class FrameWait:
+    """One deadline shared by the binding checks and screenshot of one attempt."""
+
+    def __init__(self, deadline, check_active):
+        self.deadline = deadline
+        self.check_active = check_active
+
+    def receive(self, ws, method):
+        while True:
+            self.check_active()
+            remaining = self.deadline - time.monotonic()
+            if remaining <= 0:
+                raise CaptureTimeout(method)
+            try:
+                return ws.recv(timeout=min(remaining, 0.2))
+            except TimeoutError:
+                # Poll for cancellation without sending another CDP command.
+                continue
+
+
 class Page:
     def __init__(self, stack, addr):
         self.ws = stack.enter_context(
@@ -124,11 +150,12 @@ class Page:
         self.binding = self.current()
         self.w, self.h, self.ratio = self.binding[-3:]
 
-    def call(self, method, **params):
+    def call(self, method, *, wait=None, **params):
         i = next(self.ids)
         self.ws.send(json.dumps(dict(id=i, method=method, params=params)))
         while True:
-            v = json.loads(self.ws.recv(timeout=5))
+            raw = wait.receive(self.ws, method) if wait else self.ws.recv(timeout=5)
+            v = json.loads(raw)
             method_name = v.get("method")
             if method_name == "Page.frameNavigated":
                 self.changed |= "parentId" not in v["params"]["frame"]
@@ -141,6 +168,8 @@ class Page:
                     self.changed |= not tab_url(params["url"])
             elif method_name in ("Inspector.detached", "Inspector.targetCrashed"):
                 self.changed = True
+            # A timed-out capture can still reply during the next guard.
+            # Process navigation events above, but only accept our own reply.
             if v.get("id") == i:
                 check("error" not in v, str(v.get("error")))
                 return v["result"]
@@ -150,9 +179,9 @@ class Page:
         check("exceptionDetails" not in v, "page diagnostic unavailable")
         return v["result"]["value"]
 
-    def current(self):
-        f = self.call("Page.getFrameTree")["frameTree"]["frame"]
-        v = self.call("Page.getLayoutMetrics")["cssVisualViewport"]
+    def current(self, *, wait=None):
+        f = self.call("Page.getFrameTree", wait=wait)["frameTree"]["frame"]
+        v = self.call("Page.getLayoutMetrics", wait=wait)["cssVisualViewport"]
         check(
             tab_url(f["url"]) and f["securityOrigin"] == "https://winxp.si",
             "tab identity changed",
@@ -167,28 +196,29 @@ class Page:
             f["url"].partition("#")[0],
             int(v["clientWidth"]),
             int(v["clientHeight"]),
-            self.js("window.devicePixelRatio"),
+            self.js("window.devicePixelRatio", wait=wait),
         )
 
-    def guard(self):
+    def guard(self, *, wait=None):
         check(
-            self.current() == self.binding and not self.changed,
+            self.current(wait=wait) == self.binding and not self.changed,
             "Arc document or geometry changed",
         )
 
-    def frame(self, *, encode_png=True):
-        self.guard()
+    def frame(self, *, encode_png=True, wait=None):
+        self.guard(wait=wait)
         start = time.time_ns()
         # Supplying clip (even for the full viewport) lets Chromium resize the
         # live render view. Capture the current surface, then resample locally.
         result = self.call(
             "Page.captureScreenshot",
+            wait=wait,
             format="png",
             fromSurface=True,
             optimizeForSpeed=True,
             captureBeyondViewport=False,
         )
-        self.guard()
+        self.guard(wait=wait)
         data = base64.b64decode(result["data"], validate=True)
         check(data.startswith(b"\x89PNG\r\n\x1a\n"), "empty or invalid viewport PNG")
         css = (self.w, self.h)

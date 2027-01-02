@@ -20,11 +20,11 @@ class FakePage(Page):
         source.save(stream, format="PNG")
         self.reply = base64.b64encode(stream.getvalue()).decode("ascii")
 
-    def call(self, method, **params):
+    def call(self, method, *, wait=None, **params):
         self.calls.append((method, params))
         return {"data": self.reply}
 
-    def guard(self):
+    def guard(self, *, wait=None):
         self.guards += 1
         if self.move_during_capture and self.guards > 1:
             raise RuntimeError("Arc document or geometry changed")

@@ -14,12 +14,25 @@ import socket
 import threading
 import time
 
-from arc import MAX_TEXT_CHARS, PRESS_KEYS, Page, POINTER_OPS, address, check
+from arc import (
+    MAX_TEXT_CHARS,
+    POINTER_OPS,
+    PRESS_KEYS,
+    CaptureTimeout,
+    FrameWait,
+    Page,
+    address,
+    check,
+)
 
 FRAMES = "frame-stream-v1"
 ACTIONS = "input-action-v2"
 FORMAT = "BGRX32-bottom-up"
 LIMIT = 16384
+# Leave room for pixel conversion and delivery inside the Go feed's 6.2s pull.
+# Both attempts share this window, including any frame pacing.
+FRAME_WINDOW = 5.6
+FIRST_ATTEMPT = 2.5
 
 
 def unique(fields):
@@ -75,9 +88,41 @@ class Device:
         self.seq = 0
         self.stopping = threading.Event()
 
+    def check_active(self, conn):
+        # Neither channel permits pipelining. Detect EOF without reading ahead.
+        if self.stopping.is_set() or select.select([conn], [], [], 0)[0]:
+            raise Cancelled()
+
+    def capture(self, conn, deadline):
+        first = min(time.monotonic() + FIRST_ATTEMPT, deadline)
+        for attempt, end in enumerate((first, deadline), 1):
+            self.check_active(conn)
+            started = time.monotonic()
+            try:
+                wait = FrameWait(end, lambda: self.check_active(conn))
+                frame = self.video.frame(encode_png=False, wait=wait)
+                self.check_active(conn)
+                return frame
+            except CaptureTimeout as exc:
+                now = time.monotonic()
+                retry = attempt == 1 and now < deadline and not self.video.changed
+                trace(
+                    self.log,
+                    captureTimeout=dict(
+                        sequence=self.seq + 1,
+                        attempt=attempt,
+                        method=exc.method,
+                        elapsedMs=round((now - started) * 1000),
+                        retry=retry,
+                    ),
+                )
+                if not retry:
+                    raise
+
     def frames(self, conn, requests, fps):
         last = 0
         for req in requests:
+            deadline = time.monotonic() + FRAME_WINDOW
             check(
                 set(req) == {"next"}
                 and type(req["next"]) is int
@@ -87,7 +132,10 @@ class Device:
             if self.stopping.wait(max(0, last + 1 / fps - time.monotonic())):
                 return
             last = time.monotonic()
-            start, _, pixels = self.video.frame(encode_png=False)
+            try:
+                start, _, pixels = self.capture(conn, deadline)
+            except Cancelled:
+                return
             self.seq += 1
             frame = dict(
                 sequence=self.seq,
@@ -102,12 +150,6 @@ class Device:
             trace(self.log, frame=frame)
 
     def actions(self, conn, requests):
-        def check_active():
-            # An input connection has only one in-flight command. EOF means
-            # cancellation. Never read ahead or leave a button depressed.
-            if self.stopping.is_set() or select.select([conn], [], [], 0)[0]:
-                raise Cancelled()
-
         pending = None
         for index, req in enumerate(requests, 1):
             check(
@@ -151,9 +193,9 @@ class Device:
                     "missing matching preflight or fresh guard",
                 )
                 pending = None
-                check_active()
+                self.check_active(conn)
                 send(conn, id=index, state="ACCEPTED")
-                observed = self.mouse.project(req, check_active)
+                observed = self.mouse.project(req, lambda: self.check_active(conn))
                 trace(self.log, id=index, observed=observed)
                 send(conn, id=index, state="COMPLETED")
             except Cancelled:

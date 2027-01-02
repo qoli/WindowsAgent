@@ -19,9 +19,13 @@ from PIL import Image
 from websockets.sync.server import serve
 
 
-def cdp(ws, events):
+def screenshot(color):
     data = io.BytesIO()
-    Image.new("RGB", (6, 4), (11, 22, 33)).save(data, "PNG")
+    Image.new("RGB", (6, 4), color).save(data, "PNG")
+    return {"data": base64.b64encode(data.getvalue()).decode()}
+
+
+def cdp(ws, events, *, stall=False):
     frame = dict(
         id="tab",
         loaderId="loader",
@@ -36,10 +40,24 @@ def cdp(ws, events):
         "Page.getFrameTree": {"frameTree": {"frame": frame}},
         "Page.getLayoutMetrics": {"cssVisualViewport": viewport},
         "Runtime.evaluate": {"result": {"value": 2}},
-        "Page.captureScreenshot": {"data": base64.b64encode(data.getvalue()).decode()},
+        "Page.captureScreenshot": screenshot((11, 22, 33)),
     }
+    captures = 0
+    pending = None
     for msg in ws:
         req = json.loads(msg)
+        if pending is not None:
+            # Deliver the old pixels as the next CDP call starts.
+            ws.send(
+                json.dumps(dict(id=pending, result=replies["Page.captureScreenshot"]))
+            )
+            replies["Page.captureScreenshot"] = screenshot((44, 55, 66))
+            pending = None
+        if req["method"] == "Page.captureScreenshot":
+            captures += 1
+            if stall and captures == 3:  # snapshot, first frame, then drag guard
+                pending = req["id"]
+                continue
         if req["method"] == "Input.dispatchMouseEvent":
             events.append(req["params"])
         ws.send(json.dumps(dict(id=req["id"], result=replies[req["method"]])))
@@ -47,7 +65,7 @@ def cdp(ws, events):
 
 def connect(stack, path):
     sock = stack.enter_context(socket.socket(socket.AF_UNIX))
-    sock.settimeout(3)
+    sock.settimeout(6.2)
     sock.connect(str(path))
     reader = stack.enter_context(sock.makefile("rb"))
 
@@ -65,11 +83,14 @@ class StandaloneTests(unittest.TestCase):
     def test_independent_input_client(self):
         self.run_client(True)
 
-    def run_client(self, enable_input):
+    def test_late_screenshot_does_not_break_pending_drag(self):
+        self.run_client(True, stall=True)
+
+    def run_client(self, enable_input, *, stall=False):
         events = []
         with (
             tempfile.TemporaryDirectory() as folder,
-            serve(lambda ws: cdp(ws, events), "127.0.0.1", 0) as server,
+            serve(lambda ws: cdp(ws, events, stall=stall), "127.0.0.1", 0) as server,
         ):
             root = Path(folder).resolve()
             path = root / "s"
@@ -110,18 +131,32 @@ class StandaloneTests(unittest.TestCase):
                     )
                     self.assertEqual(path.stat().st_mode & 0o777, 0o600)
                     with ExitStack() as stack:
-                        self.exchange(stack, path, enable_input, events)
+                        self.exchange(stack, path, enable_input, events, stall)
                     _, err = proc.communicate(timeout=5)
                     self.assertEqual(proc.returncode, 0, err)
                     self.assertFalse(path.exists())
                     self.assertTrue((out / "first.png").exists())
+                    if stall:
+                        log = (out / "device.jsonl").read_text().splitlines()
+                        records = [json.loads(line) for line in log]
+                        retries = [r for r in records if "captureTimeout" in r]
+                        self.assertEqual(len(retries), 1)
+                        timeout = retries[0]["captureTimeout"]
+                        self.assertEqual(timeout["method"], "Page.captureScreenshot")
+                        self.assertEqual(timeout["sequence"], 2)
+                        self.assertTrue(timeout["retry"])
+                        frames = [r["frame"] for r in records if "frame" in r]
+                        self.assertEqual([f["sequence"] for f in frames], [1, 2])
+                        self.assertGreater(
+                            frames[1]["capturedNs"], retries[0]["timeNs"]
+                        )
                 finally:
                     if proc.poll() is None:
                         proc.kill()
                     server.shutdown()
                     thread.join(2)
 
-    def exchange(self, stack, path, enable_input, events):
+    def exchange(self, stack, path, enable_input, events, stall):
         video, frames = connect(stack, path)
         hello = video(
             protocol="frame-stream-v1",
@@ -146,7 +181,8 @@ class StandaloneTests(unittest.TestCase):
                 [n, 3, 2],
             )
             frame = frames.read(24)
-            self.assertEqual(frame[:3], bytes([33, 22, 11]))
+            expected = [66, 55, 44] if stall and n == 2 else [33, 22, 11]
+            self.assertEqual(frame[:3], bytes(expected))
             self.assertEqual(hashlib.sha256(frame).hexdigest(), header["sha256"])
             if enable_input and n == 1:
                 reply = mouse(

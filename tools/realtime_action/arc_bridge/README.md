@@ -17,6 +17,22 @@ uses the same episode loop for a local device and for WindowsAgent.
 - The Go CLI owns profiles, inference, 0–999 conversion, task links and the
   journal. Switching model or effort only changes its private `--config`.
 
+## Slow captures
+
+During streaming, the bridge allows 2.5 seconds for the first frame read.
+If a CDP reply times out, it retries the complete read once on the same
+connection with the same frame sequence. It rechecks the original binding
+before and after capturing a new image. The new capture gets its own start
+timestamp. Late replies are ignored by request ID. Navigation events still
+invalidate the binding.
+
+Pacing and both attempts share a 5.6-second window for CDP reads, leaving
+time for conversion and transfer within the Go feed's 6.2-second deadline.
+Each timeout writes a `captureTimeout` record in `device.jsonl` with the
+sequence, attempt, CDP method, elapsed milliseconds and retry decision.
+An exhausted deadline, lost connection, invalid image or changed binding
+ends the stream. The bridge never reuses pixels or retries an input.
+
 ## Keyboard input
 
 Pass `--enable-input --enable-keyboard` to the bridge to also advertise
