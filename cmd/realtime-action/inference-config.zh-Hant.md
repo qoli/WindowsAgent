@@ -40,7 +40,7 @@ episode 明列的 `locators` 會取代預設清單。只接受直接座標時可
 
 在 Apple Silicon 安裝 uv 後，從倉庫根目錄執行 `go run ./tools/realtime_action/locators`。PP-OCR、SAM 3、Grounding DINO Tiny 各自使用獨立的 Python 3.12.11 虛擬環境。若模型已在自訂快取目錄，安裝時可加上 `--hf-home /絕對路徑`。可用 `--ocr-python`、`--sam-python`、`--dino-python` 個別覆寫。
 
-文字定位必須提供 8×8 網格的單格 ROI，左上角為 [1,1]。物件定位忽略舊請求中的 `roi`。SAM 3 在全圖搜尋物件。物件定位必須提供非空的 `container`，由 Grounding DINO Tiny 在同一張全圖搜尋容器。可用 `--dino-python` 與 `--dino-model` 指定其 Python 環境與本機模型目錄。Go 保留中心落在最高分容器框內的物件，再按 `relation` 排序。
+文字定位必須提供 8×8 網格的單格 ROI，左上角為 [1,1]。物件定位忽略舊請求中的 `roi`。SAM 3 在全圖搜尋物件。物件定位必須提供非空的 `container`，由 Grounding DINO Tiny 在同一張全圖搜尋容器。可用 `--dino-python` 與 `--dino-model` 指定其 Python 環境與本機模型目錄。`container` 用英文外形名詞，`position` 填容器中心在全圖的九宮格方位，例如 `"top right"`。Go 從分數高於 0.30 的容器選擇中心最接近方位錨點的框，兩軸錨點分別為 25%、50%、75%。等距或舊請求未提供方位時取最高分。Go 保留中心落在選中框內的物件，再按 `relation` 排序。
 
 `relation` 用 `@1` 指定第一順位，`@2` 指定第二順位。例如 `"LEFT@1, BOTTOM@2"` 取最左欄中最下方的物件，`"BOTTOM@1, LEFT@2"` 取最底排中最左方的物件。標記優先於書寫順序。只指定一個方向時可寫 `"RIGHT@1"`。舊版未標記的陣列仍依原順序執行。
 要用 VLM，請在 episode 頂層的 `locators` 清單中加入 `locate-vlm`。

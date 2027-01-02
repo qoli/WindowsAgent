@@ -225,3 +225,51 @@ func TestRelationText(t *testing.T) {
 		}
 	}
 }
+
+func TestPositionChoosesContainerBeforeRelation(t *testing.T) {
+	const raw = `{"tool":"locate-object","object":"gem","container":"panel","position":" TOP  RIGHT ","relation":"LEFT@1","roi":[1,1]}`
+	r, err := Tools(nil).Parse(raw)
+	if err != nil || r.Position != "top right" || r.ROI != nil {
+		t.Fatal(r, err)
+	}
+	v := Result{Containers: []Box{
+		{Bounds: [4]float64{0, 0, 400, 400}, Score: .99},
+		{Bounds: [4]float64{500, 0, 1000, 200}, Score: .31},
+		{Bounds: [4]float64{500, 0, 1000, 200}, Score: .4},
+	}, Boxes: []Box{
+		{Bounds: [4]float64{0, 0, 20, 20}, Score: .95},
+		{Bounds: [4]float64{800, 80, 820, 100}, Score: .99},
+		{Bounds: [4]float64{610, 80, 630, 100}, Score: .6},
+	}}
+	x, y, err := r.Resolve(&v, 1000, 400)
+	if err != nil || x != 620 || y != 90 || v.SelectedContainer == nil || *v.SelectedContainer != 2 {
+		t.Fatal(x, y, err, v)
+	}
+	v.Boxes = nil
+	v.Containers[2].Score = .30
+	if _, _, err = r.Resolve(&v, 1000, 400); err != Miss("OBJECT_NOT_FOUND") || v.SelectedContainer == nil || *v.SelectedContainer != 1 {
+		t.Fatal(err, v)
+	}
+	v.Containers = nil
+	if _, _, err = r.Resolve(&v, 1000, 400); err != Miss("CONTAINER_NOT_FOUND") || v.SelectedContainer != nil {
+		t.Fatal(err, v)
+	}
+}
+
+func TestPositionVocabulary(t *testing.T) {
+	for _, pos := range []string{"top left", "top", "top right", "left", "center", "right", "bottom left", "bottom", "bottom right"} {
+		r, err := Tools(nil).Parse(`{"tool":"locate-object","object":"gem","container":"panel","position":"` + pos + `"}`)
+		if err != nil || r.Position != pos {
+			t.Fatal(pos, err)
+		}
+	}
+	for _, raw := range []string{
+		`{"tool":"locate-object","object":"gem","container":"panel","position":"inside"}`,
+		`{"tool":"locate-object","object":"gem","container":"panel","position":null}`,
+		`{"tool":"locate-text","text":"OK","roi":[1,1],"position":"left"}`,
+	} {
+		if _, err := Tools(nil).Parse(raw); err != ErrRequest {
+			t.Fatal(raw, err)
+		}
+	}
+}

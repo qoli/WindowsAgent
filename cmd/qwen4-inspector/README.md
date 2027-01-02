@@ -161,7 +161,10 @@ is shown separately from the model's original answer.
 
 Select a `locate-object` step in Live or Replay to inspect that endpoint on
 the original frame. Mint outlines show container candidates with scores.
-The solid outline marks the first highest score above 0.30. Amber outlines
+The solid outline marks the container selected by Go, recorded as the
+zero-based `result.selectedContainer` index even on an object miss.
+Old recordings without a position or index use the first highest score
+above 0.30. Amber outlines
 show all object detections, including those outside the container. Only a
 successful recorded point receives a crosshair. A failed endpoint retains
 its candidates even when the runner discarded the drag.

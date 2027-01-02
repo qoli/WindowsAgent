@@ -63,9 +63,10 @@ roi 必填，使用全圖 %[1]d×%[1]d 網格 [column,row]，由左到右、由�
 {"tool":"locate-text","text":"OK","roi":[2,4]}`, GridSize)
 		case Object:
 			s.WriteString(`
-locate-object　遮住文字後仍能靠外形、顏色或圖案辨認目標時使用。object 用簡短英文描述物件外觀，不含標籤文字或功能名稱。container 必填，描述包住目標的可見區域。
+locate-object　遮住文字後仍能靠外形、顏色或圖案辨認目標時使用。object 用簡短英文描述物件外觀，不含標籤文字或功能名稱。container 必填，用一個英文名詞描述包住目標的容器外形，如 panel、box、grid，不含方位。
+position 填容器中心在整張畫面的九宮格方位，從 top left、top、top right、left、center、right、bottom left、bottom、bottom right 選一個。
 relation 可省略，預設取最高分。單一方向用 @1 選最左、最右、最上或最下（LEFT、RIGHT、TOP、BOTTOM）。若並列，可加另一軸的 @2。
-{"tool":"locate-object","object":"red circle","container":"left panel","relation":"LEFT@1, BOTTOM@2"}`)
+{"tool":"locate-object","object":"red circle","container":"panel","position":"left","relation":"LEFT@1, BOTTOM@2"}`)
 		case VLM:
 			s.WriteString(`
 locate-vlm　需要結合畫面語意、複雜空間關係或多個視覺線索才能辨認目標時使用。target 用一句能獨立定位的描述，寫明目標與附近參照物的關係。
@@ -81,6 +82,7 @@ type Request struct {
 	Y         *int     `json:"y,omitempty"`
 	Text      string   `json:"text,omitempty"`
 	Container string   `json:"container,omitempty"`
+	Position  string   `json:"position,omitempty"`
 	Object    string   `json:"object,omitempty"`
 	Target    string   `json:"target,omitempty"`
 	ROI       []int    `json:"roi,omitempty"`
@@ -151,6 +153,14 @@ func (t Tools) Parse(s string) (Request, error) {
 			}
 		case "text":
 			if r.Tool != Text || json.Unmarshal(v, &r.Text) != nil {
+				return Request{}, ErrRequest
+			}
+		case "position":
+			if r.Tool != Object || json.Unmarshal(v, &r.Position) != nil {
+				return Request{}, ErrRequest
+			}
+			r.Position = strings.ToLower(strings.Join(strings.Fields(r.Position), " "))
+			if _, ok := positionAnchors[r.Position]; !ok {
 				return Request{}, ErrRequest
 			}
 		case "container":
@@ -237,13 +247,21 @@ type Box struct {
 	Score  float64    `json:"score"`
 }
 
+// Normalized anchors in the full frame, independent of its aspect ratio.
+var positionAnchors = map[string][2]float64{
+	"top left": {.25, .25}, "top": {.5, .25}, "top right": {.75, .25},
+	"left": {.25, .5}, "center": {.5, .5}, "right": {.75, .5},
+	"bottom left": {.25, .75}, "bottom": {.5, .75}, "bottom right": {.75, .75},
+}
+
 type Result struct {
-	ContainerModel string   `json:"containerModel,omitempty"`
-	Containers     []Box    `json:"containers,omitempty"`
-	Boxes          []Box    `json:"boxes"`
-	Miss           string   `json:"miss,omitempty"`
-	Model          string   `json:"model"`
-	Viewports      [][4]int `json:"viewports"`
+	SelectedContainer *int     `json:"selectedContainer,omitempty"` // Zero-based index into Containers, set by Go.
+	ContainerModel    string   `json:"containerModel,omitempty"`
+	Containers        []Box    `json:"containers,omitempty"`
+	Boxes             []Box    `json:"boxes"`
+	Miss              string   `json:"miss,omitempty"`
+	Model             string   `json:"model"`
+	Viewports         [][4]int `json:"viewports"`
 }
 
 type Miss string
@@ -283,6 +301,12 @@ func (b Box) containsCenter(item Box) bool {
 }
 
 func (r Request) Center(v Result, w, h int) (int, int, error) {
+	return r.Resolve(&v, w, h)
+}
+
+// Resolve records the selected container even when no object matches.
+func (r Request) Resolve(v *Result, w, h int) (int, int, error) {
+	v.SelectedContainer = nil
 	if v.Miss != "" {
 		if len(v.Boxes) != 0 || r.Tool != Text || !slices.Contains([]string{"TEXT_NOT_FOUND", "TEXT_CLIPPED", "TEXT_LOW_CONFIDENCE", "TEXT_AMBIGUOUS", "TEXT_POI_TOO_DENSE", "TEXT_MOVED"}, v.Miss) {
 			return 0, 0, ErrProtocol
@@ -294,15 +318,31 @@ func (r Request) Center(v Result, w, h int) (int, int, error) {
 	}
 	var container Box
 	if r.Tool == Object && r.Container != "" {
-		for _, b := range v.Containers {
+		anchor, positioned := positionAnchors[r.Position]
+		if r.Position != "" && !positioned {
+			return 0, 0, ErrRequest
+		}
+		bestDistance := math.Inf(1)
+		for i, b := range v.Containers {
 			if !b.valid(w, h) {
 				return 0, 0, ErrProtocol
 			}
-			if b.Score > container.Score {
-				container = b
+			if b.Score <= .30 {
+				continue
+			}
+			// With no position every distance ties, preserving legacy score order.
+			distance := 0.0
+			if positioned {
+				dx := b.axis("LEFT")/float64(w) - anchor[0]
+				dy := b.axis("TOP")/float64(h) - anchor[1]
+				distance = dx*dx + dy*dy
+			}
+			if distance < bestDistance || (distance == bestDistance && b.Score > container.Score) {
+				bestDistance, container = distance, b
+				v.SelectedContainer = &i
 			}
 		}
-		if container.Score <= 0.30 {
+		if v.SelectedContainer == nil {
 			return 0, 0, Miss("CONTAINER_NOT_FOUND")
 		}
 	}

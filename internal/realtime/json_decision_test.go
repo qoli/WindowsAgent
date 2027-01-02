@@ -43,7 +43,7 @@ func TestDecisionJSON(t *testing.T) {
 
 func TestJSONDragSelectsEnabledLocatorsOnPinnedFrame(t *testing.T) {
 	const reply = `{
- "action":"drag", "target":{"tool":"locate-text","text":"Settings","roi":[2,4]}, "destination":{"tool":"locate-object","object":"red jewel","container":"left grid","relation":"LEFT@1, BOTTOM@2"}, "reason":"visible"
+ "action":"drag", "target":{"tool":"locate-text","text":"Settings","roi":[2,4]}, "destination":{"tool":"locate-object","object":"red jewel","container":"grid","position":"left","relation":"LEFT@1, BOTTOM@2"}, "reason":"visible"
  }`
 	e, m, _ := liveEpisodeFixture(t, "READY", "choices\nsecond line", reply)
 	f := &fakeDetector{result: locator.Result{Containers: []locator.Box{{Bounds: [4]float64{0, 0, 1000, 500}, Score: .95}}, Boxes: []locator.Box{{Bounds: [4]float64{20, 20, 80, 50}, Score: .9}}}}
@@ -62,7 +62,7 @@ func TestJSONDragSelectsEnabledLocatorsOnPinnedFrame(t *testing.T) {
 		t.Fatal(p)
 	}
 	src, dst := tr.Locations[0].Request, tr.Locations[1].Request
-	if src.Text != "Settings" || len(src.ROI) != 2 || src.ROI[0] != 2 || src.ROI[1] != 4 || dst.Object != "red jewel" || dst.Container != "left grid" || strings.Join(dst.Relation, ", ") != "LEFT@1, BOTTOM@2" {
+	if src.Text != "Settings" || len(src.ROI) != 2 || src.ROI[0] != 2 || src.ROI[1] != 4 || dst.Object != "red jewel" || dst.Container != "grid" || dst.Position != "left" || !strings.Contains(p, "九宮格方位") || tr.Locations[1].Result.SelectedContainer == nil || *tr.Locations[1].Result.SelectedContainer != 0 || strings.Join(dst.Relation, ", ") != "LEFT@1, BOTTOM@2" {
 		t.Fatal(src, dst)
 	}
 }

@@ -119,6 +119,6 @@ func (s *Session) localize(ctx context.Context, t *Turn, r locator.Request, ask 
 		return Point{}, e
 	}
 	trace.Result = &result
-	x, y, e := r.Center(result, p.Width, p.Height)
+	x, y, e := r.Resolve(&result, p.Width, p.Height)
 	return Point{x, y}, e
 }

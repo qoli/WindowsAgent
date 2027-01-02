@@ -242,8 +242,10 @@ Both modes share validation, dispatch, cancellation and receipt handling.
    frame with each edge extended by 25% of the crop's corresponding dimension,
    clipped to the frame. A miss can then use the existing wider search.
    Multiple confident exact matches remain ambiguous. SAM 3 finds visual objects and
-   Grounding DINO Tiny finds the required container on the same full frame. Go filters object centers
-   by the container before resolving the requested spatial
+   Grounding DINO Tiny finds the required container on the same full frame. Go uses the full-frame
+   `position` to choose the nearest container center among qualifying boxes.
+   Ties and requests without a position use the highest confidence.
+   Go filters object centers by the selected container before resolving the requested spatial
    order and native center. Only explicitly enabled `locate-vlm` uses the
    `locate` inference profile and `task.locatePrompt` for normalized
    coordinates. All searches stay on the pinned frame. An unresolved

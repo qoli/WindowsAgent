@@ -510,16 +510,18 @@ function objectOverlay(step, width, height) {
     });
   }
   const containers = boxes(result?.containers), objects = boxes(result?.boxes);
-  // Match locator.Request.Center's first maximum and strict threshold.
-  const best = containers.reduce((top, box) =>
-    box.score > (top?.score ?? 0.30) ? box : top, null);
+  // New journals record the Go selection. Only legacy requests used score alone.
+  const selected = result?.selectedContainer;
+  const best = Number.isInteger(selected) ? result.containers?.[selected] :
+    request.position ? null : containers.reduce((top, box) =>
+      box.score > (top?.score ?? 0.30) ? box : top, null);
   const points = !failure && !pending && Number.isInteger(point?.x) &&
     Number.isInteger(point?.y) && point.x >= 0 && point.x < width &&
     point.y >= 0 && point.y < height ? [point] : [];
   const legend = [step.endpoint];
   if (request.container) legend.push(
-    '<span class="container-key">容器 ' + esc(request.container) + '</span>' +
-    (result ? ' × ' + containers.length + (best ? '（實線為最高分）' : '') : ''));
+    '<span class="container-key">容器 ' + esc([request.container, request.position].filter(Boolean).join(" · ")) + '</span>' +
+    (result ? ' × ' + containers.length + (best ? '（實線為選中容器）' : '') : ''));
   legend.push('<span class="object-key">物件 ' + esc(request.object) + '</span>' +
     (result ? ' × ' + objects.length : ''));
   if (points.length) legend.push('準心 (' + point.x + ', ' + point.y + ')');

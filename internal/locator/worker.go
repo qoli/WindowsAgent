@@ -163,7 +163,7 @@ func (w *Workers) detectOne(ctx context.Context, p *evidencereader.Sample, r Req
 	if strictjson.Validate(line) != nil || json.Unmarshal(line, &reply) != nil || reply.Seq != w.seq || reply.SHA != p.SHA256 || reply.Model == "" || reply.Boxes == nil || len(reply.Viewports) == 0 || reply.Viewports[0] != r.Viewport(p.Width, p.Height) {
 		return Result{}, ErrProtocol
 	}
-	if reply.Containers != nil || reply.ContainerModel != "" || (r.Tool != Text && reply.Miss != "") {
+	if reply.SelectedContainer != nil || reply.Containers != nil || reply.ContainerModel != "" || (r.Tool != Text && reply.Miss != "") {
 		return Result{}, ErrProtocol
 	}
 	return reply.Result, nil

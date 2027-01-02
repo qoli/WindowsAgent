@@ -35,7 +35,7 @@ func TestObjectWorkers(t *testing.T) {
 				Object:          stub(&sam, `{"model":"sam","sha":"pinned","seq":1,"viewports":[[0,0,8,8]],"boxes":[{"bounds":[1,1,3,3],"score":0.8}]}`),
 				containerWorker: stub(&dino, `{"model":"tiny","sha":"`+tc.sha+`","seq":2,"viewports":[[0,0,8,8]],"boxes":[{"bounds":[0,0,5,5],"score":0.9}]}`),
 			}}
-			result, err := workers.Detect(context.Background(), p, Request{Tool: Object, Object: "tile", Container: tc.container, ROI: []int{1, 1}, Relation: []string{"LEFT"}})
+			result, err := workers.Detect(context.Background(), p, Request{Tool: Object, Object: "tile", Container: tc.container, Position: "top right", ROI: []int{1, 1}, Relation: []string{"LEFT"}})
 			if err != tc.wantErr {
 				t.Fatal(err)
 			}

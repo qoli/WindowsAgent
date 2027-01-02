@@ -521,7 +521,7 @@ use different locators for its two endpoints.
 ```json
 {
   "action": "drag",
-  "target": {"tool":"locate-object","object":"red jewel","container":"left grid","relation":"LEFT@1, BOTTOM@2"},
+  "target": {"tool":"locate-object","object":"red jewel","container":"grid","position":"left","relation":"LEFT@1, BOTTOM@2"},
   "destination": {"tool":"locate-text","text":"Settings","roi":[2,4]},
   "reason": "The jewel and Settings label are both visible."
 }
@@ -551,8 +551,8 @@ Without `observePrompt`, Decide supplies locator arguments inline.
 
 ```text
 CLICK {"tool":"locate-text","text":"Settings","roi":[2,4]}
-MOVE {"tool":"locate-object","object":"blue gem","container":"left panel","relation":"LEFT@1, BOTTOM@2"}
-DRAG {"tool":"locate-object","object":"red tile","container":"left panel"} | {"tool":"locate-text","text":"Archive","roi":[6,2]}
+MOVE {"tool":"locate-object","object":"blue gem","container":"panel","position":"left","relation":"LEFT@1, BOTTOM@2"}
+DRAG {"tool":"locate-object","object":"red tile","container":"panel","position":"left"} | {"tool":"locate-text","text":"Archive","roi":[6,2]}
 RIGHT {"tool":"locate-vlm","target":"small red icon below the title"}
 ```
 
@@ -570,8 +570,19 @@ The last command requires adding `locate-vlm` to the default list. The VLM-only 
 - An object request names the `object` and its required `container`.
   SAM 3 searches for the object. Grounding DINO Tiny locates the container. The two detectors receive
   the same full pinned image through separate workers.
-  Object requests ignore legacy `roi` fields. Go
-  selects its highest-scoring box above 0.30 and keeps objects whose
+  Use one shape noun for `container` and the container center's full-frame
+  `position` from the following three rows.
+
+  ```text
+  top left     top     top right
+  left         center  right
+  bottom left  bottom  bottom right
+  ```
+
+  Object requests ignore legacy `roi` fields. Go ranks boxes scoring above
+  0.30 by normalized center distance to the position anchor (25%, 50% or
+  75% on each axis). Higher confidence breaks ties and remains the selection
+  rule for legacy requests without `position`. Go keeps objects whose
   centers lie inside it. Missing containers return `CONTAINER_NOT_FOUND`
   and no matching objects return `OBJECT_NOT_FOUND`. Go chooses the
   highest remaining object score above 0.30 unless the request
@@ -682,7 +693,7 @@ Legacy tasks use one command per decision. The following examples illustrate the
 
 | Model reply | Authorized effect |
 | --- | --- |
-| `CLICK {"tool":"locate-text","text":"Start","roi":[1,8]}` or `RIGHT {"tool":"locate-object","object":"selected row","container":"file list"}` | Locate a target and click it within the pointer grant |
+| `CLICK {"tool":"locate-text","text":"Start","roi":[1,8]}` or `RIGHT {"tool":"locate-object","object":"selected row","container":"list","position":"center"}` | Locate a target and click it within the pointer grant |
 | `MOVE {"tool":"locate-object","object":"blue tile"}` | Move the pointer without pressing a button |
 | `DRAG {"tool":"locate-object","object":"blue tile"} \| {"tool":"locate-object","object":"empty slot"}` | Locate both endpoints and drag once with the left button |
 | `CLICK Key_LeftShift {"tool":"locate-object","object":"selected item"}` | Locate the item and hold the named key through one left click |

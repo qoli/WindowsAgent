@@ -88,7 +88,7 @@ test("switching locator endpoints replaces candidates and never invents a failed
     const containers = [{bounds:[0,0,50,100],score:0.4}, {bounds:[50,0,200,100],score:0.6}];
     Object.assign(turns[1], {op:"DRAG", steps:[{stage:"decide"}], locations:[
       {request, result:{containers, boxes:[{bounds:[60,20,80,40],score:0.9}]},point:{x:70,y:30}},
-      {request, result:{containers, boxes:[]},failure:"OBJECT_NOT_FOUND"}
+      {request:{...request, position:"left"}, result:{containers, selectedContainer:0, boxes:[]},failure:"OBJECT_NOT_FOUND"}
     ]});
     stage = 1; updateTargets();
   `);
@@ -99,7 +99,8 @@ test("switching locator endpoints replaces candidates and never invents a failed
   run("stage = 2; updateTargets()");
   assert.match(svg.innerHTML, /container-box/);
   assert.doesNotMatch(svg.innerHTML, /object-box|class="aim"/);
-  assert.match(key.innerHTML, /終點.*OBJECT_NOT_FOUND/);
+  assert.match(key.innerHTML, /終點.*left.*實線為選中容器.*OBJECT_NOT_FOUND/);
+  assert.match(svg.innerHTML, /container-best" x="0" y="25" width="25" height="50"/);
   run("stage = 0; updateTargets()");
   assert.equal(svg.innerHTML, "");
   assert.equal(key.hidden, true);
