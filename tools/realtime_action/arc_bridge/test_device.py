@@ -4,6 +4,7 @@ import base64
 from contextlib import ExitStack
 import http.server
 import io
+import itertools
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from PIL import Image
 
@@ -42,12 +43,16 @@ class Surface(Page):
         return {}
 
     def call(self, method, **event):
-        assert method == "Input.dispatchMouseEvent"
+        assert method in (
+            "Input.dispatchMouseEvent",
+            "Input.dispatchKeyEvent",
+            "Input.insertText",
+        )
         self.times.append(time.monotonic_ns())
         self.events.append(event)
-        if event["type"] == "mousePressed":
+        if event.get("type") == "mousePressed":
             self.pressed.set()
-        if event["type"] == "mouseReleased":
+        if event.get("type") == "mouseReleased":
             self.released = True
 
     def frame(self, *, encode_png=False):
@@ -69,6 +74,90 @@ DRAG = {
     "drag": [[0, 0, 0], [16000, 10, 8], [32000, 112, 68], [64000, 160, 96]],
     "releaseDelayMs": 16,
 }
+
+
+class KeyboardTests(unittest.TestCase):
+    def test_press_cleanup(self):
+        p = Surface()
+        request = dict(type="dispatch", op="PRESS", key="Key_Enter", holdMs=60)
+
+        def cancel():
+            if p.events:
+                raise Cancelled()
+
+        with self.assertRaises(Cancelled):
+            p.project(request, cancel)
+        self.assertEqual([e["type"] for e in p.events], ["keyDown", "keyUp"])
+        self.assertEqual(p.events[0]["text"], "\r")
+        self.assertNotIn("text", p.events[1])
+        self.assertIsNone(p.last_move)
+        p.project(dict(request, key="Key_Backspace"), lambda: None)
+        self.assertEqual(p.events[2]["type"], "rawKeyDown")
+        self.assertEqual(p.events[3]["key"], "Backspace")
+        self.assertGreaterEqual(p.times[3] - p.times[2], 60_000_000)
+
+    def test_reject_before_input(self):
+        p = Surface()
+        log = io.StringIO()
+        for keyboard, payload in [
+            (False, dict(op="TEXT", text="private")),
+            (True, dict(op="TEXT", text="private", approach=[])),
+            (True, dict(op="PRESS", key="Key_A", holdMs=60)),
+            (True, dict(op="PRESS", key="Key_Tab", holdMs=True)),
+            *(
+                (True, dict(op="TEXT", text=value))
+                for value in ("", "a" * 257, "\0", "\ud800", 3, None)
+            ),
+        ]:
+            d = Device(p, p, log, keyboard=keyboard)
+            d.seq = 2
+            pre = dict(type="preflight", id=1, epoch=1, sequence=1, op=payload["op"])
+            req = dict(type="dispatch", id=2, epoch=1, sequence=2, **payload)
+            a, b = socket.socketpair()
+            with a, b, self.assertRaises(RuntimeError):
+                d.actions(a, [pre, req])
+        self.assertFalse(p.events)
+        self.assertNotIn("private", log.getvalue())
+
+    def test_child_navigation_does_not_rebind_the_tab(self):
+        for kind, params, changed in [
+            (
+                "Page.navigatedWithinDocument",
+                {"frameId": "child", "url": "about:blank#link"},
+                False,
+            ),
+            ("Page.frameNavigated", {"frame": {"parentId": "top"}}, False),
+            (
+                "Page.navigatedWithinDocument",
+                {"frameId": "top", "url": "https://winxp.si/#web=https://example.org"},
+                False,
+            ),
+            (
+                "Page.navigatedWithinDocument",
+                {"frameId": "top", "url": "https://winxp.si/other#web=x"},
+                True,
+            ),
+            (
+                "Page.navigatedWithinDocument",
+                {"frameId": "top", "url": "https://winxp.si/?new=1"},
+                True,
+            ),
+            (
+                "Page.navigatedWithinDocument",
+                {"frameId": "top", "url": "https://example.org/#web=x"},
+                True,
+            ),
+            ("Page.frameNavigated", {"frame": {"id": "top"}}, True),
+        ]:
+            page = Page.__new__(Page)
+            page.ids, page.ws = itertools.count(1), Mock()
+            page.binding, page.changed = ("top",), False
+            page.ws.recv.side_effect = [
+                json.dumps(dict(method=kind, params=params)),
+                '{"id":1,"result":{}}',
+            ]
+            page.call("Page.getFrameTree")
+            self.assertIs(page.changed, changed)
 
 
 class PointerTests(unittest.TestCase):
@@ -219,34 +308,53 @@ class BinaryTests(unittest.TestCase):
     def exercise(self, mode):
         surface = Surface()
         inputs = mode != "readonly"
+
+        def pointer(action, target, destination=None):
+            request = dict(action=action, target=dict(tool="locate-vlm", target=target))
+            if destination:
+                request["destination"] = dict(tool="locate-vlm", target=destination)
+            return json.dumps(request)
+
         answers = (
             [
                 "WAIT",
                 "READY",
                 "before",
-                "DRAG source | destination",
+                pointer("drag", "source", "destination"),
                 "0,0",
                 "999,999",
                 "READY",
                 "after",
-                "HANDOFF",
+                '{"action":"handoff"}',
             ]
             if inputs
-            else ["READY", "unchanged", "HANDOFF"]
+            else ["READY", "unchanged", '{"action":"handoff"}']
         )
         if mode == "sequence":
             answers[1:1] = [
                 "READY",
                 "start",
-                "MOVE corner",
+                pointer("move", "corner"),
                 "999,0",
                 "READY",
                 "moved",
-                "CLICK button",
+                pointer("click", "button"),
                 "0,999",
             ]
         observed = []
         errors = []
+        if mode == "keyboard":
+            answers = [
+                "READY",
+                "field",
+                '{"action":"text","text":"測試🌤"}',
+                "READY",
+                "filled",
+                '{"action":"press","keys":["Key_Enter"]}',
+                "READY",
+                "submitted",
+                '{"action":"handoff"}',
+            ]
 
         class Model(http.server.BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -255,7 +363,7 @@ class BinaryTests(unittest.TestCase):
             def do_POST(self):
                 data = json.loads(self.rfile.read(int(self.headers["content-length"])))
                 images = []
-                for piece in data["messages"][0]["content"]:
+                for piece in data["messages"][-1]["content"]:
                     if piece["type"] == "image_url":
                         raw = base64.b64decode(piece["image_url"]["url"].split(",")[1])
                         with Image.open(io.BytesIO(raw)) as im:
@@ -299,7 +407,7 @@ class BinaryTests(unittest.TestCase):
                 guide="Inspect\nObserve the fixture.",
                 condition="Changed",
             )
-            doc = dict(task=task)
+            doc = dict(task=task, locators=["locate-vlm"])
             if mode == "stop":
                 doc["dragDurationMs"] = 2000
             if mode == "unsupported":
@@ -354,7 +462,9 @@ class BinaryTests(unittest.TestCase):
 
             def serve():
                 try:
-                    Device(surface, surface, log).serve(listener)
+                    Device(surface, surface, log, keyboard=mode == "keyboard").serve(
+                        listener
+                    )
                 except Exception as e:
                     errors.append(e)
 
@@ -394,11 +504,34 @@ class BinaryTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, stderr)
             self.assertFalse(answers)
             self.assertEqual(result["end"], "handoff")
-            count = 3 if mode == "sequence" else int(inputs)
+            count = {"sequence": 3, "keyboard": 2}.get(mode, int(inputs))
             self.assertEqual((result["inputs"], result["receipts"]), (count, count))
             self.assertEqual(surface.tap, inputs)
             meta = json.loads((root / "journal/manifest.json").read_text())
             self.assertEqual(meta["device"]["name"], "arc-cdp")
+            if mode == "keyboard":
+                scope = meta["configuration"]["scope"]
+                self.assertIn("Key_Enter", scope["keyboard"]["keys"])
+                self.assertEqual(scope["keyboard"]["maxTextChars"], 256)
+                self.assertEqual(
+                    scope["operations"], ["CLICK", "MOVE", "DRAG", "TEXT", "PRESS"]
+                )
+                self.assertEqual([len(r) for r in observed], [4, 1, 1] * 3)
+                self.assertEqual(surface.events[0], {"text": "測試🌤"})
+                self.assertEqual(
+                    [e["type"] for e in surface.events[1:]], ["keyDown", "keyUp"]
+                )
+                self.assertIsNone(surface.last_move)
+                rows = [json.loads(line) for line in log.getvalue().splitlines()]
+                self.assertNotIn("測試", json.dumps(rows, ensure_ascii=False))
+                self.assertNotIn("測試", (root / "journal/events.jsonl").read_text())
+                requests = [r["request"] for r in rows if "request" in r]
+                self.assertEqual(requests[1]["characters"], 3)
+                self.assertEqual(requests[3]["key"], "Key_Enter")
+                self.assertTrue(
+                    all("cursor" not in r["reply"] for r in rows if "reply" in r)
+                )
+                return
             if inputs:
                 self.assertEqual(
                     meta["configuration"]["scope"]["operations"],
@@ -472,6 +605,9 @@ class BinaryTests(unittest.TestCase):
 
     def test_move_click_drag_sequence(self):
         self.exercise("sequence")
+
+    def test_unicode_then_press(self):
+        self.exercise("keyboard")
 
     def test_production_runner(self):
         self.exercise("drag")

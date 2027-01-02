@@ -86,7 +86,10 @@ uses the same feed, inference session, guard and receipt loop for both
 transports. Windows keeps its Evidence lease and direct input adapters.
 An explicitly selected local [Unix socket](../../cmd/realtime-action/device-protocol.md)
 implements `frame-stream-v1` plus optional `input-action-v2`. Local input
-preflight supplies the cursor origin. Go samples the same
+preflight supplies the cursor origin for pointer gestures. Optional TEXT
+and PRESS capabilities specify character limits and supported keys.
+Keyboard dispatch uses the same fresh-frame guard and receipt lifecycle.
+Go samples the same
 [motion curves](../../internal/pointermotion/motion.go) used by Windows.
 One dispatch carries the unpressed approach, button delays and any held
 drag path. Device code schedules those samples and owns release. The

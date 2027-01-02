@@ -14,7 +14,7 @@ import socket
 import threading
 import time
 
-from arc import Page, POINTER_OPS, address, check
+from arc import MAX_TEXT_CHARS, PRESS_KEYS, Page, POINTER_OPS, address, check
 
 FRAMES = "frame-stream-v1"
 ACTIONS = "input-action-v2"
@@ -59,9 +59,17 @@ class Cancelled(Exception):
 
 
 class Device:
-    def __init__(self, video, mouse=None, log=None):
+    def __init__(self, video, mouse=None, log=None, *, keyboard=False):
         self.video = video
         self.mouse = mouse
+        self.operations = list(POINTER_OPS)
+        self.capabilities = dict(operations=self.operations)
+        if keyboard:
+            check(mouse is not None, "keyboard requires input")
+            self.operations.extend(("TEXT", "PRESS"))
+            self.capabilities.update(
+                pressKeys=list(PRESS_KEYS), maxTextChars=MAX_TEXT_CHARS
+            )
         self.log = log
         self.reader = secrets.token_hex(16)
         self.seq = 0
@@ -105,8 +113,8 @@ class Device:
             check(
                 type(req.get("id")) is int and req["id"] == index, "invalid action ID"
             )
-            trace(self.log, request=req)
             try:
+                check(req.get("op") in self.operations, "unsupported operation")
                 check(
                     type(req.get("epoch")) is int and req["epoch"] == 1,
                     "invalid binding",
@@ -114,7 +122,11 @@ class Device:
                 seq = req.get("sequence")
                 check(type(seq) is int and 0 < seq <= self.seq, "unknown frame")
                 fields = {"type", "op", "id", "epoch", "sequence"}
-                if req["type"] == "dispatch":
+                if req["type"] == "dispatch" and req["op"] == "TEXT":
+                    fields.add("text")
+                elif req["type"] == "dispatch" and req["op"] == "PRESS":
+                    fields.update(("key", "holdMs"))
+                elif req["type"] == "dispatch":
                     fields.update(("from", "approach"))
                     if req["op"] != "MOVE":
                         fields.update(("pressDelayMs", "releaseDelayMs"))
@@ -122,14 +134,15 @@ class Device:
                         fields.update(("to", "drag"))
                 check(set(req) == fields, "unexpected action fields")
                 self.mouse.validate(req)
+                metadata = req.copy()
+                if "text" in metadata:
+                    metadata["characters"] = len(metadata.pop("text"))
+                trace(self.log, request=metadata)
                 if req["type"] == "preflight":
                     pending = (req["op"], seq)
-                    ready = dict(
-                        id=index,
-                        state="READY",
-                        cursor=self.mouse.cursor,
-                        cursorSource="virtual",
-                    )
+                    ready = dict(id=index, state="READY")
+                    if req["op"] in POINTER_OPS:
+                        ready.update(cursor=self.mouse.cursor, cursorSource="virtual")
                     trace(self.log, reply=ready)
                     send(conn, **ready)
                     continue
@@ -199,7 +212,7 @@ class Device:
                 stack.callback(
                     lambda: self.mouse.js("tap.close()", contextId=self.mouse.realm)
                 )
-                send(ic, protocol=ACTIONS, operations=POINTER_OPS, **identity)
+                send(ic, protocol=ACTIONS, **self.capabilities, **identity)
 
                 def work():
                     try:
@@ -249,9 +262,15 @@ def main():
         action="store_true",
         help="allow a client to negotiate pointer input",
     )
+    parser.add_argument(
+        "--enable-keyboard",
+        action="store_true",
+        help="also advertise Unicode text and editing/navigation keys",
+    )
     args = parser.parse_args()
     os.umask(0o077)
     check(not args.enable_input or args.socket, "input requires socket")
+    check(not args.enable_keyboard or args.enable_input, "keyboard requires input")
     root = (
         Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
         / "windowsagent/Tools/realtime-action"
@@ -311,7 +330,7 @@ def main():
                 ),
                 flush=True,
             )
-            Device(video, mouse, log).serve(listener)
+            Device(video, mouse, log, keyboard=args.enable_keyboard).serve(listener)
         finally:
             if path.exists() and path.lstat().st_ino == stat.st_ino:
                 path.unlink()

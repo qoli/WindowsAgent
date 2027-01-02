@@ -30,11 +30,12 @@ type DeviceRequest struct {
 
 // DeviceInfo is safe to journal. No endpoint, credentials or native handles.
 type DeviceInfo struct {
-	Name       string      `json:"name"`
-	Frames     string      `json:"frames"`
-	Actions    string      `json:"actions,omitempty"`
-	Operations []Operation `json:"operations,omitempty"`
-	Desktop    bool        `json:"desktop,omitempty"`
+	Name       string         `json:"name"`
+	Frames     string         `json:"frames"`
+	Actions    string         `json:"actions,omitempty"`
+	Operations []Operation    `json:"operations,omitempty"`
+	Keyboard   *KeyboardScope `json:"keyboard,omitempty"`
+	Desktop    bool           `json:"desktop,omitempty"`
 }
 
 type Connection struct {
@@ -52,7 +53,7 @@ func (c *Connection) bind(cfg *Config) error {
 		return ErrBinding
 	}
 	if cfg.Limits.Actions == 0 {
-		if c.Input != nil || c.Info.Actions != "" || len(c.Info.Operations) > 0 || c.Info.Desktop {
+		if c.Input != nil || c.Info.Actions != "" || len(c.Info.Operations) > 0 || c.Info.Keyboard != nil || c.Info.Desktop {
 			return ErrScope
 		}
 		return nil
@@ -64,16 +65,37 @@ func (c *Connection) bind(cfg *Config) error {
 		return nil
 	}
 	ops := c.Info.Operations
-	if len(ops) == 0 || cfg.Scope.Keyboard != nil || len(cfg.Scope.ModifiedClicks) > 0 {
+	if len(ops) == 0 || len(cfg.Scope.ModifiedClicks) > 0 {
 		return ErrScope
 	}
-	for i, op := range ops {
-		if !op.Pointer() || slices.Contains(ops[:i], op) {
-			return ErrScope
-		}
+	available := Scope{Operations: ops, FullScreen: slices.ContainsFunc(ops, Operation.Pointer), Keyboard: c.Info.Keyboard}
+	if err := available.validate(); err != nil {
+		return err
 	}
 	if cfg.Scope.Desktop {
-		cfg.Scope = Scope{Operations: slices.Clone(ops), FullScreen: true}
+		cfg.Scope = fixedScope(available)
+		return cfg.Validate()
+	}
+	if requested := cfg.Scope.Keyboard; requested != nil {
+		k := available.Keyboard
+		if k == nil || requested.MaxTextChars > k.MaxTextChars {
+			return ErrScope
+		}
+		for _, key := range requested.Keys {
+			if !slices.Contains(k.Keys, key) {
+				return ErrScope
+			}
+		}
+		for _, keys := range requested.Chords {
+			if !slices.ContainsFunc(k.Chords, func(seq []string) bool { return slices.Equal(seq, keys) }) {
+				return ErrScope
+			}
+		}
+		for _, h := range requested.Holds {
+			if !slices.ContainsFunc(k.Holds, func(g HoldGrant) bool { return h.MaxMS <= g.MaxMS && slices.Equal(g.Keys, h.Keys) }) {
+				return ErrScope
+			}
+		}
 	}
 	for _, op := range cfg.Scope.Operations {
 		if !slices.Contains(ops, op) {

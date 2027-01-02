@@ -74,12 +74,14 @@ func (c *channel) read(v any) error {
 }
 
 type hello struct {
-	Protocol   string               `json:"protocol"`
-	Session    string               `json:"session"`
-	Device     string               `json:"device"`
-	ReaderID   string               `json:"readerId"`
-	Format     string               `json:"format,omitempty"`
-	Operations []realtime.Operation `json:"operations,omitempty"`
+	Protocol     string               `json:"protocol"`
+	Session      string               `json:"session"`
+	Device       string               `json:"device"`
+	ReaderID     string               `json:"readerId"`
+	Format       string               `json:"format,omitempty"`
+	Operations   []realtime.Operation `json:"operations,omitempty"`
+	PressKeys    []string             `json:"pressKeys,omitempty"`
+	MaxTextChars int                  `json:"maxTextChars,omitempty"`
 }
 
 // Only connect to a user-selected socket in a private directory. There
@@ -137,7 +139,7 @@ func (d Device) Attach(ctx context.Context, req realtime.DeviceRequest) (*realti
 	if err != nil {
 		return nil, fmt.Errorf("frame handshake: %w", err)
 	}
-	if h.Format != pixelFormat || len(h.Operations) != 0 {
+	if h.Format != pixelFormat || len(h.Operations) != 0 || h.PressKeys != nil || h.MaxTextChars != 0 {
 		fc.Close()
 		return nil, ErrProtocol
 	}
@@ -155,7 +157,10 @@ func (d Device) Attach(ctx context.Context, req realtime.DeviceRequest) (*realti
 			return nil, ErrProtocol
 		}
 		conn.Info.Actions, conn.Info.Operations = reply.Protocol, reply.Operations
-		conn.Input = &actions{channel: ic, run: req.RunID, reader: h.ReaderID, ops: reply.Operations}
+		if reply.PressKeys != nil || reply.MaxTextChars != 0 {
+			conn.Info.Keyboard = &realtime.KeyboardScope{Keys: reply.PressKeys, MaxTextChars: reply.MaxTextChars}
+		}
+		conn.Input = &actions{channel: ic, run: req.RunID, reader: h.ReaderID, ops: reply.Operations, keyboard: conn.Info.Keyboard}
 	}
 	conn.Attachment = map[string]any{"readerId": h.ReaderID, "runId": req.RunID, "fps": req.FPS, "device": conn.Info}
 	return conn, nil

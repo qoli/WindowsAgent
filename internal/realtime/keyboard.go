@@ -212,21 +212,26 @@ func (s Scope) permitKeyboard(d Decision) bool {
 		return d.Op.Keyboard() && d.Target == "" && d.ModifiedInput == (ModifiedInput{}) && d.KeyInput.valid(d.Op)
 	}
 	k := s.Keyboard
-	if k == nil || d.Target != "" || d.ModifiedInput != (ModifiedInput{}) || !slices.Contains(s.Operations, d.Op) || !d.KeyInput.valid(d.Op) {
+	return k != nil && d.Target == "" && d.ModifiedInput == (ModifiedInput{}) && slices.Contains(s.Operations, d.Op) && k.Allows(d.Op, d.KeyInput)
+}
+
+// Allows checks a literal keyboard payload against the advertised capabilities.
+func (k KeyboardScope) Allows(op Operation, input KeyInput) bool {
+	if !input.valid(op) {
 		return false
 	}
-	keys := d.Keys.names()
-	switch d.Op {
+	keys := input.Keys.names()
+	switch op {
 	case Press:
 		return slices.Contains(k.Keys, keys[0])
 	case Chord:
 		return slices.ContainsFunc(k.Chords, func(seq []string) bool { return slices.Equal(keys, seq) })
 	case Hold:
 		return slices.ContainsFunc(k.Holds, func(h HoldGrant) bool {
-			return d.HoldMS <= h.MaxMS && slices.Equal(keys, h.Keys)
+			return input.HoldMS <= h.MaxMS && slices.Equal(keys, h.Keys)
 		})
 	case Text:
-		return d.Characters <= k.MaxTextChars
+		return input.Characters <= k.MaxTextChars
 	}
 	return false
 }

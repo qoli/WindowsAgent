@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -276,6 +277,12 @@ func (s *Session) buildDecisionPrompt(read string, debugDone bool) (qwen4.Decisi
 	var system, prefix, current string
 	if s.task.ObservePrompt != "" {
 		system = decisionSystem(s.locators)
+		if scope.Keyboard != nil && slices.Contains(scope.Operations, Text) {
+			system += "\n輸入文字用 text 欄位放完整字串，格式為 {\"action\":\"text\",\"text\":\"…\"}，不帶 target。"
+		}
+		if scope.Keyboard != nil && slices.Contains(scope.Operations, Press) {
+			system += "\n短按單鍵用 keys 陣列，格式為 {\"action\":\"press\",\"keys\":[\"Key_…\"]}，填入一個可用鍵名，不帶 target。"
+		}
 		if debugDone {
 			system += "\n完成時在 reason 說明可見的完成證據。"
 		}

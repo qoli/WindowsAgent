@@ -13,7 +13,7 @@ import (
 )
 
 // Keep wire fields independent of realtime.Call. Send only a binding and
-// a literal native-pixel operation.
+// a literal operation. Text only appears on the dispatch wire.
 type command struct {
 	Type           string   `json:"type"`
 	ID             uint64   `json:"id"`
@@ -26,6 +26,9 @@ type command struct {
 	PressDelayMS   int      `json:"pressDelayMs,omitempty"`
 	Drag           []sample `json:"drag,omitempty"`
 	ReleaseDelayMS int      `json:"releaseDelayMs,omitempty"`
+	Key            string   `json:"key,omitempty"`
+	HoldMS         uint32   `json:"holdMs,omitempty"`
+	Text           string   `json:"text,omitempty"`
 }
 
 type reply struct {
@@ -47,6 +50,7 @@ type actions struct {
 	*channel
 	run, reader string
 	ops         []realtime.Operation
+	keyboard    *realtime.KeyboardScope
 	id          uint64
 	pending     *preflight
 }
@@ -58,7 +62,7 @@ func (a *actions) request(ctx context.Context, h evidencepull.Header, op realtim
 		return command{}, err
 	}
 	if h.ReaderID != a.reader || h.RunID != a.run || h.Source == nil || h.Source.Epoch == 0 || h.Sequence == 0 ||
-		!op.Pointer() || !slices.Contains(a.ops, op) {
+		(!op.Pointer() && op != realtime.Press && op != realtime.Text) || !slices.Contains(a.ops, op) {
 		return command{}, realtime.ErrBinding
 	}
 	a.id++
@@ -102,17 +106,23 @@ func (a *actions) Preflight(ctx context.Context, h evidencepull.Header, op realt
 	if err = a.expect("READY", &r); err != nil {
 		return err
 	}
-	if len(r.Cursor) != 2 || r.Cursor[0] == nil || r.Cursor[1] == nil || (r.CursorSource != "native" && r.CursorSource != "virtual") {
-		return ErrProtocol
-	}
-	x, y := *r.Cursor[0], *r.Cursor[1]
-	if x < 0 || y < 0 || x >= h.Width || y >= h.Height {
-		return ErrProtocol
-	}
-	a.pending = &preflight{
+	p := &preflight{
 		frame: realtime.FrameRef{Run: h.RunID, Reader: h.ReaderID, Epoch: h.Source.Epoch, Sequence: h.Sequence, Digest: h.SHA256},
-		op:    op, width: h.Width, height: h.Height, cursor: [2]int{x, y},
+		op:    op, width: h.Width, height: h.Height,
 	}
+	if op.Pointer() {
+		if len(r.Cursor) != 2 || r.Cursor[0] == nil || r.Cursor[1] == nil || (r.CursorSource != "native" && r.CursorSource != "virtual") {
+			return ErrProtocol
+		}
+		x, y := *r.Cursor[0], *r.Cursor[1]
+		if x < 0 || y < 0 || x >= h.Width || y >= h.Height {
+			return ErrProtocol
+		}
+		p.cursor = [2]int{x, y}
+	} else if r.Cursor != nil || r.CursorSource != "" {
+		return ErrProtocol
+	}
+	a.pending = p
 	return nil
 }
 
@@ -126,11 +136,19 @@ func (a *actions) Dispatch(ctx context.Context, h evidencepull.Header, c realtim
 	}
 	if prev == nil || prev.frame != c.Frame || prev.op != c.Op || prev.frame.Epoch != h.Source.Epoch || prev.frame.Sequence >= h.Sequence ||
 		prev.width != h.Width || prev.height != h.Height ||
-		c.Protocol != realtime.ToolProtocol || c.ID == "" || c.ModifierKeys != "" || c.KeyInput != (realtime.KeyInput{}) || accept == nil ||
+		c.Protocol != realtime.ToolProtocol || c.ID == "" || c.ModifierKeys != "" || accept == nil ||
 		c.Guard != (realtime.FrameRef{Run: h.RunID, Reader: h.ReaderID, Epoch: h.Source.Epoch, Sequence: h.Sequence, Digest: h.SHA256}) {
 		return zero, realtime.ErrBinding
 	}
-	if err = req.plan(c, prev); err != nil {
+	if c.Op.Keyboard() {
+		if a.keyboard == nil || !a.keyboard.Allows(c.Op, c.KeyInput) || c.Point != (realtime.Point{}) ||
+			c.To != (realtime.Point{}) || c.DurationMS != 0 || c.SpringDrag {
+			return zero, realtime.ErrVeto
+		}
+		req.Key, req.HoldMS, req.Text = string(c.Keys), c.HoldMS, c.Text
+	} else if c.KeyInput != (realtime.KeyInput{}) {
+		return zero, realtime.ErrBinding
+	} else if err = req.plan(c, prev); err != nil {
 		return zero, err
 	}
 	if err = a.SetDeadline(time.Now().Add(8 * time.Second)); err != nil {

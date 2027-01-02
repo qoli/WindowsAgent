@@ -7,15 +7,32 @@ client implementing these two protocols can attach. The included Go CLI
 uses the same episode loop for a local device and for WindowsAgent.
 
 - [arc.py](arc.py) verifies the tab, document, viewport and scale, captures
-  the visible surface and translates pointer events. It leaves browser
+  the visible surface and translates pointer and keyboard events. It leaves browser
   focus, viewport and tab selection alone. Retina pixels are reduced
   locally to CSS size. The coordinate space matches the CSS viewport.
 - [bridge.py](bridge.py) serves one session with independent frame and action
-  connections. Input is off by default. The only advertised operations are
-  CLICK, MOVE and DRAG. Navigation, resizing or a binding mismatch stops
+  connections. Input is off by default. With `--enable-input` the operations are
+  CLICK, MOVE and DRAG. Top-level document replacement, resizing or a binding mismatch stops
   the session. The event trace never decides whether to retry.
 - The Go CLI owns profiles, inference, 0–999 conversion, task links and the
   journal. Switching model or effort only changes its private `--config`.
+
+## Keyboard input
+
+Pass `--enable-input --enable-keyboard` to the bridge to also advertise
+TEXT and PRESS to an updated client. The Go CLI still takes `--enable-input`.
+The input hello lists the supported editing and navigation keys and the
+256-character limit. Old pointer-only clients can omit the bridge's keyboard
+flag. An explicit episode scope must fit the advertised capabilities.
+
+TEXT calls CDP `Input.insertText` on the current focus. PRESS sends one
+page-local key down and up. Neither operation selects an element, moves the
+cursor, changes the system clipboard or sends a macOS shortcut. Verify
+focus, text and submission on separate frames. The device trace stores
+character counts. Screenshots and model prompts can contain visible text.
+Navigation inside an embedded frame and changes to the XP URL fragment
+leave the outer XP document bound. The frame ID, loader, origin, path,
+query, viewport and scale must still match.
 
 ## Pointer playback
 

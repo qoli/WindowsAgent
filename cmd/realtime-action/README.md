@@ -380,7 +380,9 @@ unsupported scopes fail before inference or input. Local input requires
 `input-action-v2` at both ends. Go uses the same motion curves as the
 Windows driver and sends the complete timed approach, button delays and
 any held drag path. The device supplies the cursor origin and plays the
-gesture. Read-only attachment still uses `frame-stream-v1`.
+gesture. A device can also advertise Unicode TEXT and the specific PRESS
+keys it supports. These use a fresh guard and a receipt without cursor
+sampling or localization. Read-only attachment still uses `frame-stream-v1`.
 
 ### Windows Evidence
 

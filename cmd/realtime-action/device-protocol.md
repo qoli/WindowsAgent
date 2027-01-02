@@ -1,7 +1,7 @@
 # Local device protocols
 
 A device runs independently. It supplies fresh full frames and, if authorized,
-performs literal native-pixel input. The ordinary Go [episode runner](README.md)
+performs literal pointer or keyboard input. The ordinary Go [episode runner](README.md)
 owns inference, profiles, target selection, normalized coordinate conversion,
 the pinned turn, dispatch and the journal. Device processes receive no model
 settings, task text or credentials. See the [Arc implementation](../../tools/realtime_action/arc_bridge/README.md).
@@ -85,7 +85,9 @@ rejects a v1 peer. Read-only devices still use frame-stream-v1 alone.
 ```
 
 Advertise only supported operations. V2 supports a nonempty subset of
-`MOVE`, `CLICK`, `RIGHT`, `DRAG`. No keyboard or modifiers. An implicit
+`MOVE`, `CLICK`, `RIGHT`, `DRAG`, `TEXT`, `PRESS`. No modifiers, chords or
+long holds. Keyboard capability fields are optional for pointer-only devices
+and must be omitted in that case. An implicit
 desktop grant becomes exactly the advertised set on the visible surface.
 An explicit scope remains unchanged and must be completely supported.
 The Go manifest records the effective scope. Offline `--check` opens no
@@ -104,7 +106,7 @@ example uses a short approach and a 32 ms linear drag.
 {"id":2,"state":"COMPLETED"}
 ```
 
-Preflight checks capability and binding without sending input. READY
+Preflight checks capability and binding without sending input. Pointer READY
 includes the current released cursor and its source. A `native` device
 samples the actual cursor. A `virtual` device owns a session-local position
 and documents its initial value. All positions are integer frame pixels
@@ -116,7 +118,35 @@ already have arrived. Consume the preflight once. Validate all fields,
 both paths, the cursor origin and the live binding before playback. Abort
 on a stale origin or binding. Report ACCEPTED before sending input.
 
-### Playback
+### Keyboard extension
+
+A device offering PRESS includes `pressKeys` with distinct supported Key_*
+names. A device offering TEXT includes `maxTextChars` in 1–256. Both fields
+belong only to the input hello and must match its operations. A pointer-only
+peer can keep using the original handshake. Older strict clients reject the
+extended reply, so enable it only with a compatible client.
+
+```json
+{"protocol":"input-action-v2","session":"run_example","device":"sample","readerId":"reader_xyz","operations":["CLICK","TEXT","PRESS"],"pressKeys":["Key_Enter","Key_Backspace"],"maxTextChars":256}
+{"type":"preflight","id":1,"op":"TEXT","epoch":1,"sequence":4}
+{"id":1,"state":"READY"}
+{"type":"dispatch","id":2,"op":"TEXT","epoch":1,"sequence":5,"text":"Example"}
+{"id":2,"state":"ACCEPTED"}
+{"id":2,"state":"COMPLETED"}
+{"type":"preflight","id":3,"op":"PRESS","epoch":1,"sequence":9}
+{"id":3,"state":"READY"}
+{"type":"dispatch","id":4,"op":"PRESS","epoch":1,"sequence":10,"key":"Key_Enter","holdMs":60}
+{"id":4,"state":"ACCEPTED"}
+{"id":4,"state":"COMPLETED"}
+```
+
+Keyboard requests use the same epoch, fresh frame and receipt rules. Omit
+cursor, point, path and button fields. TEXT inserts 1–maxTextChars Unicode
+scalar values excluding NUL into the current focus. Never log the payload.
+PRESS holds one advertised key for 60 ms and always releases it, including
+on cancellation. Focus selection and submission are separate model decisions.
+
+### Pointer playback
 
 Go samples the [shared pointer motion](../../internal/pointermotion/motion.go)
 and sends one complete gesture. Devices play the supplied samples and

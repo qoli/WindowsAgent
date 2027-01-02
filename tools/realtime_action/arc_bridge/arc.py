@@ -1,4 +1,4 @@
-"""Capture one existing Arc tab and play native CSS pointer gestures via CDP."""
+"""Capture one existing Arc tab and deliver literal page-local input via CDP."""
 
 import base64
 import io
@@ -20,10 +20,29 @@ def check(ok, msg):
 
 TARGET_URL = "https://winxp.si/"
 POINTER_OPS = ["CLICK", "MOVE", "DRAG"]
+MAX_TEXT_CHARS = 256
+# Canonical physical names -> DOM key, Windows virtual key. Printable
+# strings use insertText independently of the keyboard layout.
+PRESS_KEYS = {
+    "Key_Enter": ("Enter", 13),
+    "Key_Backspace": ("Backspace", 8),
+    "Key_Tab": ("Tab", 9),
+    "Key_Escape": ("Escape", 27),
+    "Key_Delete": ("Delete", 46),
+    "Key_Home": ("Home", 36),
+    "Key_End": ("End", 35),
+    "Key_PageUp": ("PageUp", 33),
+    "Key_PageDown": ("PageDown", 34),
+    "Key_Left": ("ArrowLeft", 37),
+    "Key_Up": ("ArrowUp", 38),
+    "Key_Right": ("ArrowRight", 39),
+    "Key_Down": ("ArrowDown", 40),
+}
 
 
 def tab_url(url):
-    return url == TARGET_URL
+    # XP encodes the virtual browser's location after "#".
+    return url.partition("#")[0] == TARGET_URL
 
 
 def address(target):
@@ -110,17 +129,18 @@ class Page:
         self.ws.send(json.dumps(dict(id=i, method=method, params=params)))
         while True:
             v = json.loads(self.ws.recv(timeout=5))
-            if v.get("method") in (
-                "Page.frameNavigated",
-                "Page.navigatedWithinDocument",
-                "Inspector.detached",
-                "Inspector.targetCrashed",
-            ):
-                if (
-                    v["method"] != "Page.frameNavigated"
-                    or "parentId" not in v["params"]["frame"]
-                ):
-                    self.changed = True
+            method_name = v.get("method")
+            if method_name == "Page.frameNavigated":
+                self.changed |= "parentId" not in v["params"]["frame"]
+            elif method_name == "Page.navigatedWithinDocument":
+                # Same-document history in an embedded browser is visible content.
+                # Keep rejecting top-level path or query changes, including A-B-A.
+                params = v["params"]
+                binding = getattr(self, "binding", None)
+                if binding is None or params["frameId"] == binding[0]:
+                    self.changed |= not tab_url(params["url"])
+            elif method_name in ("Inspector.detached", "Inspector.targetCrashed"):
+                self.changed = True
             if v.get("id") == i:
                 check("error" not in v, str(v.get("error")))
                 return v["result"]
@@ -144,7 +164,7 @@ class Page:
         return (
             f["id"],
             f["loaderId"],
-            f["url"],
+            f["url"].partition("#")[0],
             int(v["clientWidth"]),
             int(v["clientHeight"]),
             self.js("window.devicePixelRatio"),
@@ -249,11 +269,30 @@ class Page:
             check(last >= 32_000, "invalid drag duration")
 
     def validate(self, c):
-        check(c["op"] in POINTER_OPS, "unsupported operation")
+        check(c["op"] in (*POINTER_OPS, "TEXT", "PRESS"), "unsupported operation")
         self.guard()
         if c["type"] == "preflight":
             return
         check(c["type"] == "dispatch", "invalid request")
+        if c["op"] == "TEXT":
+            text = c.get("text")
+            check(
+                isinstance(text, str)
+                and 1 <= len(text) <= MAX_TEXT_CHARS
+                and "\0" not in text
+                and not any(0xD800 <= ord(ch) <= 0xDFFF for ch in text),
+                "invalid text",
+            )
+            return
+        if c["op"] == "PRESS":
+            check(
+                isinstance(c.get("key"), str)
+                and c["key"] in PRESS_KEYS
+                and type(c.get("holdMs")) is int
+                and c["holdMs"] == 60,
+                "invalid key press",
+            )
+            return
         self.point(c.get("from"))
         self.validate_path(c.get("approach"), self.cursor, c["from"])
         if c["op"] != "MOVE":
@@ -296,10 +335,37 @@ class Page:
             self.last_move = (x, y)
             i += 1
 
+    def keyboard(self, c, check_active):
+        check_active()
+        if c["op"] == "TEXT":
+            self.call("Input.insertText", text=c["text"])
+            result = {"characters": len(c["text"])}
+        else:
+            key, vk = PRESS_KEYS[c["key"]]
+            fields = dict(key=key, code=key, windowsVirtualKeyCode=vk)
+            down = (
+                dict(type="keyDown", text="\r")
+                if key == "Enter"
+                else dict(type="rawKeyDown")
+            )
+            try:
+                self.call("Input.dispatchKeyEvent", **down, **fields)
+                self.wait_until(
+                    time.monotonic_ns() + c["holdMs"] * 1_000_000, check_active
+                )
+            finally:
+                self.call("Input.dispatchKeyEvent", type="keyUp", **fields)
+            result = {"key": c["key"]}
+        self.guard()
+        check_active()
+        return result
+
     def project(self, c, check_active):
         """Play one validated dispatch. Events are recorded for diagnostics only."""
         check(c["type"] == "dispatch", "not a dispatch")
         self.validate(c)
+        if c["op"] in ("TEXT", "PRESS"):
+            return self.keyboard(c, check_active)
         self.js("tap.begin()", contextId=self.realm)
         check_active()
         self.play(c["approach"], check_active)
