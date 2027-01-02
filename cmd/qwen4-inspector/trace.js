@@ -85,7 +85,7 @@ function stabilityImages(frames, episodeIndex, pending) {
   if (!Array.isArray(frames) || !frames.length) return "";
   const images = frames.map(({ sequence, sha256 }) => {
     const label = "#" + esc(sequence);
-    if (pending || (!Number.isInteger(episodeIndex) && !/^jr_\d{8}_[a-f0-9]{32}$/.test(episodeIndex)) || !/^[a-f0-9]{64}$/.test(sha256))
+    if (pending || (!Number.isInteger(episodeIndex) && !/^(?:jr_\d{8}_[a-f0-9]{32}|legacy_[a-f0-9]{64})$/.test(episodeIndex)) || !/^[a-f0-9]{64}$/.test(sha256))
       return `<span>${label}</span>`;
     const src = `episode/${episodeIndex}/${sha256}`;
     return `<a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="">${label}</a>`;

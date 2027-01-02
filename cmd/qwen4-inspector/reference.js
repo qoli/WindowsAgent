@@ -73,7 +73,7 @@ async function copyReference(code, label) {
 }
 
 function episodeLabel(e) {
-  const j = e.journal;
+  const j = e.journal ?? e;
   const parts = [e.name];
   if (j?.episodeIndex === 1) parts.push("首輪");
   else if (j?.continuationReason === "handoff")
@@ -86,7 +86,7 @@ function episodeLabel(e) {
     }[j.continuationReason] ?? "接續";
     parts.push("第 " + j.episodeIndex + " 輪 " + reason);
   } else if (j?.producer) parts.push(j.producer);
-  const start = new Date(e.manifest.start);
+  const start = new Date(e.manifest?.start ?? e.start);
   if (Number.isFinite(start.getTime()))
     parts.push(start.toLocaleString("zh-TW", { hour12: false }));
   return parts.join(" · ");

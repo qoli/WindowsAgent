@@ -22,11 +22,22 @@
       ><button data-page="Guide">Guide</button
       ><button data-page="Performance">Performance</button>
     </nav>
-    <label
-      >Episode
-      <select id="catalog"></select
-    ></label>
+    <div class="episode-tools">
+      <label>Episode<select id="catalog"></select></label>
+      <button id="history-open">歷史紀錄</button>
+    </div>
   </header>
+  <dialog id="history" aria-labelledby="history-title">
+    <div class="row"><strong id="history-title">歷史紀錄</strong><button id="history-close">關閉</button></div>
+    <form id="history-search">
+      <input type="search" id="history-query" aria-label="搜尋歷史紀錄" placeholder="名稱、ID、來源或 YYYY-MM-DD" />
+      <button>搜尋</button>
+    </form>
+    <div id="history-list"></div>
+    <div class="row"><span id="history-status" role="status"></span>
+      <button id="history-prev">上一頁</button><button id="history-next">下一頁</button>
+    </div>
+  </dialog>
   <main>
     <div id="live" role="status"></div>
     <div id="stats"></div>

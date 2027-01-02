@@ -15,7 +15,7 @@ test("reconnecting preserves the pinned trace and skips replayed rows", () => {
         this.onmessage({ target: this, data: JSON.stringify({ event, data: {} }) });
       }
     },
-    comparisonIndex: () => -1,
+    episodeLabel: x => x.key,
     appendThinking: () => null,
     requestAnimationFrame: () => 1,
     fetch: () => new Promise(() => {}),
@@ -24,7 +24,7 @@ test("reconnecting preserves the pinned trace and skips replayed rows", () => {
   });
   const run = code => vm.runInContext(code, context);
   run(fs.readFileSync(require.resolve("./inspector.js"), "utf8"));
-  run('catalog = [{journal:{journalId:"jr_test"}}, {}]; openEpisode(0)');
+  run('openEpisode({key:"jr_test"})');
   run('stream.send("bound"); stream.send("inference.thinking")');
   run("raf = null; selected = 2; stage = 1; follow = false");
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -37,7 +37,7 @@ test("reconnecting preserves the pinned trace and skips replayed rows", () => {
   }
   run('stream.send("inference.thinking"); follow = true; stream.send("new")');
   assert.equal(run("events[1].event"), "new");
-  run("stream.onerror({target: stream}); openEpisode(1)");
+  run("stream.onerror({target: stream}); openEpisode({key:'next'})");
   const next = run("stream");
   timers.shift()();
   assert.equal(run("stream"), next);

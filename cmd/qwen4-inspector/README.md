@@ -9,7 +9,12 @@ go run ./cmd/qwen4-inspector
 **Live** opens the newest active task automatically. When idle it shows
 the last known record and waits for the next announcement. Service mode
 and launches without arguments automatically index valid episode journals
-under the private WindowsAgent state root at startup and every ten seconds.
+under the private WindowsAgent state root at startup and every ten minutes.
+Every ten seconds the viewer also checks today's UTC journal directory and open journals.
+The Episode menu receives at most ten recent summaries. **歷史紀錄** searches
+by name, producer, date (YYYY-MM-DD), task or journal ID in pages of 25.
+Selecting a result loads its details and event stream. Guide comparison
+fetches only the comparison manifest and metadata.
 This includes tests, synthetic runs and episodes completed while the viewer
 was offline. [Journal retention](../realtime-action/README.md#journal-retention)
 is independent of Live. A stored journal with journal.json and events.jsonl

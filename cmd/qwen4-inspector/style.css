@@ -870,3 +870,54 @@ body:has(#model-input[open]) { overflow: hidden; }
 .step b {
   overflow-wrap: anywhere;
 }
+
+.episode-tools, .compare, #history-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.episode-tools { justify-content: end; max-width: 100%; }
+.episode-tools label, .compare label, .compare select { min-width: 0; }
+.episode-tools button, .compare button { flex: none; }
+#history-open { font-size: 13px; min-height: 28px; padding: 3px 8px; }
+@media (max-width: 980px) {
+  .episode-tools:has(label:not([hidden])) { width: 100%; }
+  #catalog { flex: 1; min-width: 0; max-width: 100%; }
+  #history-open { min-height: 34px; }
+}
+body:has(#history[open]) { overflow: hidden; }
+#history {
+  width: min(94vw, 660px);
+  height: 85dvh;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #10191d;
+  color: inherit;
+}
+#history[open] { display: grid; grid-template-rows: auto auto 1fr auto; gap: 12px; }
+#history::backdrop { background: #000a; }
+#history .row > :first-child { flex: 1; }
+#history-query {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 16px;
+  color: inherit;
+  background: #0c1114;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px;
+}
+#history-list { overflow: auto; overscroll-behavior: contain; }
+#history-list button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+#history-list small { display: block; margin-top: 4px; }
+#history-status { font-size: 13px; }

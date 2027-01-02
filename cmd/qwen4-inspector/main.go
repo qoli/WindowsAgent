@@ -37,7 +37,11 @@ type episode struct {
 	start      time.Time
 }
 
-func load(dir string) (episode, error) {
+func load(dir string) (episode, error) { return readEpisode(dir, true) }
+
+func indexEpisode(dir string) (episode, error) { return readEpisode(dir, false) }
+
+func readEpisode(dir string, detail bool) (episode, error) {
 	var e episode
 	path, err := filepath.EvalSymlinks(dir)
 	if err != nil {
@@ -58,6 +62,24 @@ func load(dir string) (episode, error) {
 	} else if !os.IsNotExist(readErr) {
 		return e, readErr
 	}
+	// Keep only the start time in the index. Journal identity and creation
+	// time are available even before the runner writes a manifest.
+	if !detail && e.Journal != nil {
+		f, err := e.open("manifest.json")
+		if os.IsNotExist(err) {
+			e.Incomplete = true
+			return e, nil
+		}
+		if err != nil {
+			return e, err
+		}
+		defer f.Close()
+		var header struct{ Start time.Time }
+		if json.NewDecoder(io.LimitReader(f, 2<<20)).Decode(&header) == nil && !header.Start.IsZero() {
+			e.start = header.Start
+		}
+		return e, nil
+	}
 	b, err := e.read("manifest.json")
 	if os.IsNotExist(err) && e.Journal != nil {
 		e.Incomplete = true
@@ -75,7 +97,9 @@ func load(dir string) (episode, error) {
 		return e, fmt.Errorf("invalid episode %s", dir)
 	}
 	e.start = m.Start
-	e.Manifest = b
+	if detail {
+		e.Manifest = b
+	}
 	e.Verified = fmt.Sprintf("%x", sha256.Sum256([]byte(m.Configuration.Task.Guide))) == m.GuideSHA256
 	return e, nil
 }
@@ -188,34 +212,37 @@ var digest = regexp.MustCompile("^[0-9a-f]{64}$")
 func (lib *library) handler(host, base string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /live", lib.live)
-	mux.HandleFunc("GET /catalog", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		lib.RLock()
-		snapshot := append([]episode{}, lib.items...)
-		lib.RUnlock()
-		json.NewEncoder(w).Encode(snapshot)
-	})
+	mux.HandleFunc("GET /catalog", lib.catalog)
+	mux.HandleFunc("GET /history", lib.catalog)
 	mux.HandleFunc("GET /episode/{id}/{item}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		i, err := strconv.Atoi(id)
-		lib.RLock()
-		items := lib.items
+		lib.Lock()
 		if err != nil {
-			for n, item := range items {
-				if item.Journal != nil && item.Journal.ID == id {
-					i, err = n, nil
-					break
-				}
+			lib.ensureIndex()
+			var ok bool
+			if i, ok = lib.byKey[id]; ok {
+				err = nil
 			}
 		}
-		if err != nil || i < 0 || i >= len(items) || items[i].Missing {
-			lib.RUnlock()
+		if err != nil || i < 0 || i >= len(lib.items) || lib.items[i].Missing {
+			lib.Unlock()
 			http.NotFound(w, r)
 			return
 		}
-		e := items[i]
-		lib.RUnlock()
+		e := lib.items[i]
+		lib.Unlock()
 		item := r.PathValue("item")
+		if item == "detail" {
+			full, err := load(e.dir)
+			if err != nil || full.key() != e.key() {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(full)
+			return
+		}
 		if item == "events" {
 			e.stream(w, r)
 			return
@@ -307,7 +334,7 @@ func main() {
 		cfg.Key = fmt.Sprintf("%x", key)
 	}
 	for _, dir := range cfg.Episodes {
-		e, err := load(dir)
+		e, err := indexEpisode(dir)
 		if err != nil {
 			if *service != "" && os.IsNotExist(err) {
 				continue
@@ -340,8 +367,12 @@ func main() {
 	lib := &library{items: episodes, revision: uint64(time.Now().UnixMilli())}
 	if *service != "" || flag.NArg() == 0 {
 		go func() {
-			for {
-				lib.scanHistory()
+			for round := 0; ; round++ {
+				if round%60 == 0 {
+					lib.scanHistory()
+				} else {
+					lib.scanRecent()
+				}
 				time.Sleep(10 * time.Second)
 			}
 		}()

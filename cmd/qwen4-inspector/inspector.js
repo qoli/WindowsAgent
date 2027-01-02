@@ -9,17 +9,17 @@ const details = (title, text, open = false) =>
   `<details ${open ? "open" : ""}><summary>${title}</summary><pre>${esc(text)}</pre></details>`;
 const card = (title, text) =>
   `<article><h3 class="heading">${title}</h3><pre>${esc(text)}</pre></article>`;
-let latest = -1,
+let latest = "",
   active = 0,
   discoveryError = false;
 let revision,
   journalClosed,
   catalog = [],
   episode,
-  index,
+  catalogCount,
   stream,
   events,
-  turns,
+  turns = [],
   result,
   pending,
   proofPrompt,
@@ -50,21 +50,21 @@ function schedule() {
     render();
   });
 }
-function openEpisode(i) {
+function openEpisode(item) {
   stop();
   stream?.close();
-  index = i;
   guideChoice = null;
-  episode = catalog[i];
+  episode = item;
   journalClosed = false;
   events = [];
   turns = [];
   result = pending = proofPrompt = proofTrace = null;
   selected = stage = 0;
   follow = true;
-  compare = comparisonIndex(catalog, i);
+  compare = null;
   notice("");
-  $("#catalog").value = i;
+  updateSelector();
+  if (page === "Guide") compareParent();
   connectStream(0);
   schedule();
 }
@@ -72,7 +72,7 @@ function connectStream(received) {
   // The journal is append-only. Each connection replays from the first row,
   // including input and thinking events that are absent from the events array.
   let position = 0;
-  stream = new EventSource("episode/" + (episode.journal?.journalId ?? index) + "/events");
+  stream = new EventSource("episode/" + episode.key + "/events");
   stream.onopen = (e) => {
     if (e.target === stream) notice("");
   };
@@ -216,7 +216,7 @@ function connectStream(received) {
     if (episode.missing) return notice("紀錄來源已移除，保留已載入內容。");
     notice("事件串流中斷，正在重新連線…");
     setTimeout(() => {
-      if (e.target === stream && catalog[index] && !episode.missing)
+      if (e.target === stream && episode && !episode.missing)
         connectStream(received);
     }, 1500);
   };
@@ -245,11 +245,15 @@ function status() {
 }
 function changePage(p) {
   stop();
+  selection++;
   page = p;
-  if (p === "Guide") guideChoice = null;
+  if (p === "Guide") {
+    guideChoice = null;
+    if (!compare) compareParent();
+  }
   if (page === "Live") {
-    if (latest >= 0 && latest !== index) {
-      openEpisode(latest);
+    if (latest && latest !== episode?.key) {
+      selectEpisode(latest, "Live");
       return;
     }
     follow = true;
@@ -277,7 +281,7 @@ function trace(t) {
  <div class="steps">${rows.join("")}</div>
  ${proofPrompt && !turns.at(-1)?.proof && t === turns.at(-1) ? details("Proof prompt", proofPrompt.prompt) : ""}
  </section>
- <div id="step-panels">${inferencePanels(t, stage, episode.journal?.journalId ?? index)}</div>
+ <div id="step-panels">${inferencePanels(t, stage, episode.key)}</div>
  <section class="trace-details">${details("Action & events · " + t.events.length, json({ proposal: t.op, target: t.target, point: t.point, to: t.to, events: t.events }))}
  ${details("Frame · 來源", json(t.source))}
  ${result ? details("Assessment", json(result)) : ""}</section>`;
@@ -311,7 +315,7 @@ function replay() {
       details("Events", json(events))
     );
   const frame = t.source
-    ? `<img alt="" data-src="episode/${episode.journal?.journalId ?? index}/${t.proof ? "proof" : esc(t.frame.sha256)}">`
+    ? `<img alt="" data-src="episode/${episode.key}/${t.proof ? "proof" : esc(t.frame.sha256)}">`
     : "";
   const actions = actionTimings(events);
   const action =
@@ -524,7 +528,10 @@ function guide() {
  <div class="stack">${card("Snapshot · " + (episode.verified ? "指南雜湊相符" : "⚠ 指南雜湊未通過驗證"), [m.start, m.episodePath || "未記錄來源路徑", m.guideSha256].join("\n"))}
  ${episode.journal?.taskId ? details("Journal · 第 " + episode.journal.episodeIndex + " 輪 · HANDOFF " + episode.journal.handoffRound, json(episode.journal)) : ""}
  ${card("Limits · 預算", json(c.limits))}${details("Scope · 權限", json(c.scope), true)}${details("Runtime", json(m.runtime))}${m.tools ? details("Tools · 各步驟設定", json(m.tools)) : ""}</div></div>
- ${catalog.length > 1 ? `<article class="timeline"><label class="compare">比較指南<select id="compare">${catalog.map((x, i) => (i === index ? "" : `<option value="${i}" ${i === compare ? "selected" : ""}>${esc(episodeLabel(x))}</option>`)).join("")}</select> → 目前版本</label><pre>${diff(guideComparison(catalog[compare].manifest.configuration.task, catalog[compare].manifest.mode), guideComparison(t, m.mode))}</pre></article>` : ""}`;
+ <article class="timeline"><div class="compare">
+ <label>比較指南<select id="compare"><option value="">選擇紀錄</option>${options(catalog.filter(x => x.key !== episode.key), compare)}</select></label>
+ <button data-compare-history>從歷史比較</button></div>
+ ${compare ? (compare.incomplete ? "比較對象尚無指南" : `<pre>${diff(guideComparison(compare.manifest.configuration.task, compare.manifest.mode), guideComparison(t, m.mode))}</pre>`) : ""}</article>`;
 }
 function timingReport() {
   const actions = actionTimings(events);
@@ -606,7 +613,7 @@ function render() {
   const live = page === "Live";
   $("#catalog").parentElement.hidden = live;
   $("#live").hidden = !live;
-  const current = active > 0 && index === latest && !result;
+  const current = active > 0 && episode?.key === latest && !result;
   const state =
     episode && !follow
       ? "檢視中"
@@ -663,10 +670,7 @@ function render() {
     nextImage.replaceWith(priorImage);
   if (page === "Replay" || live) wire();
   if ($("#compare"))
-    $("#compare").onchange = (e) => {
-      compare = +e.target.value;
-      render();
-    };
+    $("#compare").onchange = e => loadComparison(e.target.value);
 }
 $("#dismiss-copy").onclick = () => {
   $("#copy-status").hidden = true;
@@ -675,6 +679,7 @@ document.onclick = (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   const d = b.dataset;
+  if (d.compareHistory !== undefined) return showHistory(true);
   if (d.guideStep !== undefined) {
     guideChoice = { turn: +$("#guide-turn").value, step: +d.guideStep };
     return updateGuideRequests();
@@ -715,7 +720,7 @@ document.onclick = (e) => {
       const copy = $(".trace .copy");
       copy.dataset.reference = code || "";
       copy.disabled = !code;
-      $("#step-panels").innerHTML = inferencePanels(t, stage, episode.journal?.journalId ?? index);
+      $("#step-panels").innerHTML = inferencePanels(t, stage, episode.key);
     }
     $("#follow").classList.remove("active");
     $("#follow").textContent = "回到最新";
@@ -731,75 +736,160 @@ document.onchange = (e) => {
   guideChoice = { turn: +e.target.value, step: 0 };
   updateGuideRequests();
 };
-$("#catalog").onchange = (e) => {
-  if (page !== "Guide") page = "Replay";
-  openEpisode(+e.target.value);
-};
+function options(items, pinned) {
+  if (pinned && !items.some(x => x.key === pinned.key))
+    items = [pinned, ...items.slice(0, 9)];
+  return items.map(x =>
+    `<option value="${esc(x.key)}" ${x.key === pinned?.key ? "selected" : ""}>${esc(episodeLabel(x))} · ${esc(x.key.slice(-6))}</option>`
+  ).join("");
+}
+function updateSelector() {
+  $("#catalog").innerHTML = options(catalog, episode);
+}
+async function getJSON(path) {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error(String(response.status));
+  return response.json();
+}
+async function loadDetail(key) {
+  const item = await getJSON("episode/" + encodeURIComponent(key) + "/detail");
+  item.key = key;
+  if (item.incomplete) {
+    item.manifest = { start: item.journal.created, configuration: { task: {
+      goal: "尚無 manifest · " + item.journal.producer, guide: "",
+    } } };
+  }
+  if (item.journal) item.manifest.journalId = item.journal.journalId;
+  return item;
+}
+let selection = 0, comparison = 0;
+async function selectEpisode(key, destination) {
+  const request = ++selection;
+  try {
+    const item = await loadDetail(key);
+    if (request !== selection) return;
+    page = destination;
+    openEpisode(item);
+  } catch {
+    if (request !== selection) return;
+    updateSelector();
+    notice("無法讀取這筆紀錄");
+  }
+}
+$("#catalog").onchange = e => selectEpisode(e.target.value, page);
+function compareParent() {
+  const parent = episode?.journal?.parentJournalId;
+  if (parent && parent !== episode.key) loadComparison(parent);
+}
+async function loadComparison(key) {
+  const current = episode, request = ++comparison;
+  try {
+    const item = key ? await loadDetail(key) : null;
+    if (current !== episode || request !== comparison) return;
+    compare = item;
+    if (page === "Guide") render();
+  } catch {
+    if (current === episode && request === comparison && page === "Guide") {
+      $("#compare").value = compare?.key ?? "";
+      notice("無法讀取比較指南");
+    }
+  }
+}
+
+const archive = $("#history");
+let historyRequest = 0;
+function showHistory(comparing = false) {
+  $("#history-title").textContent = comparing ? "選擇比較指南" : "歷史紀錄";
+  $("#history-query").value = "";
+  const search = () => historyPage(comparing, $("#history-query").value.trim());
+  $("#history-search").onsubmit = e => {
+    e.preventDefault();
+    search();
+  };
+  archive.showModal();
+  search();
+}
+$("#history-open").onclick = () => showHistory();
+$("#history-close").onclick = () => archive.close();
+async function historyPage(comparing, query, offset = 0, bound = "") {
+  const request = ++historyRequest;
+  const list = $("#history-list"), status = $("#history-status");
+  const prev = $("#history-prev"), next = $("#history-next");
+  prev.disabled = next.disabled = true;
+  status.textContent = "查詢中…";
+  list.replaceChildren();
+  try {
+    const params = new URLSearchParams({q: query, offset, bound});
+    const data = await getJSON("history?" + params);
+    if (request !== historyRequest || !archive.open) return;
+    const {items, total, limit} = data;
+    const start = data.offset, end = start + items.length;
+    status.textContent = items.length ? `${start + 1}–${end} / ${total}` : "找不到紀錄";
+    prev.disabled = !start;
+    next.disabled = end >= total;
+    prev.onclick = () => historyPage(comparing, query, Math.max(0, start - limit), data.bound);
+    next.onclick = () => historyPage(comparing, query, end, data.bound);
+    for (const item of items) {
+      const button = document.createElement("button");
+      button.innerHTML = esc(episodeLabel(item)) + `<small>${esc(item.producer)} · ${esc(item.key)}</small>`;
+      button.disabled = comparing && item.key === episode?.key;
+      button.onclick = () => {
+        archive.close();
+        if (comparing) return loadComparison(item.key);
+        if (page === "Live") follow = false;
+        selectEpisode(item.key, page === "Live" ? "Replay" : page);
+      };
+      list.append(button);
+    }
+    list.scrollTop = 0;
+  } catch {
+    if (request === historyRequest) status.textContent = "查詢失敗，請重新搜尋";
+  }
+}
 async function refresh() {
   try {
-    const response = await fetch("live");
-    if (!response.ok) throw Error();
-    const state = await response.json();
-    const changed =
-      state.latest !== latest ||
-      state.active !== active;
-    if (state.count !== catalog.length || revision !== state.revision) {
-      const data = await fetch("catalog").then((r) => r.json());
-      for (const item of data) {
-        if (item.incomplete) {
-          item.manifest = { start: item.journal.created, configuration: { task: {
-            goal: "尚無 manifest · " + item.journal.producer, guide: "",
-          } } };
-        }
-        if (item.journal) item.manifest.journalId = item.journal.journalId;
-      }
+    const current = episode;
+    const state = await getJSON(current ? "live?selected=" + encodeURIComponent(current.key) : "live");
+    const changed = state.latestKey !== latest || state.active !== active;
+    if (state.count !== catalogCount || revision !== state.revision) {
+      catalog = await getJSON("catalog");
       revision = state.revision;
-      catalog = data;
-      if (episode) {
-        // Numeric slots may change across a service restart.
-        index = catalog.findIndex((item) => episode.journal
-          ? item.journal?.journalId === episode.journal.journalId
-          : item.manifest.runId === episode.manifest.runId &&
-            item.manifest.start === episode.manifest.start);
-        episode = catalog[index] ?? { ...episode, missing: true };
-        if (!catalog[compare] || compare === index) compare = comparisonIndex(catalog, index);
-        if (episode.missing) {
-          stream?.close();
-          notice("紀錄來源已移除，保留已載入內容。");
-        }
-        schedule();
-      }
-      $("#catalog").innerHTML = data
-        .map((e, i) => ({ e, i }))
-        .filter(({ e }) => !e.missing)
-        .sort((a, b) => Date.parse(b.e.manifest.start) - Date.parse(a.e.manifest.start))
-        .map(({ e, i }) => `<option value="${i}">${esc(episodeLabel(e))}</option>`)
-        .join("");
-      if (index !== undefined) $("#catalog").value = index;
+      catalogCount = state.count;
+      updateSelector();
     }
-    latest = state.latest;
+    if (current && current === episode && state.selectedState) {
+      if (state.selectedState === "missing" && !current.missing) {
+        current.missing = true;
+        stream?.close();
+        notice("紀錄來源已移除，保留已載入內容。");
+      } else if (state.selectedState !== "missing" && (current.missing ||
+          (current.incomplete && state.selectedState.startsWith("ready")) ||
+          (!current.journal?.closed && state.selectedState.endsWith("-closed")))) {
+        const detail = await loadDetail(current.key);
+        if (episode === current) {
+          if (current.missing) openEpisode(detail);
+          else {
+            episode = detail;
+            schedule();
+          }
+        }
+      }
+    }
+    latest = state.latestKey;
     active = state.active;
     discoveryError = state.failed;
     notice();
-    if (
-      page === "Live" &&
-      (follow || !episode) &&
-      latest >= 0 &&
-      latest !== index
-    )
-      openEpisode(latest);
+    if (page === "Live" && (follow || !episode) && latest && latest !== episode?.key)
+      await selectEpisode(latest, "Live");
     else if (page === "Live" && (changed || !episode)) render();
   } catch {
-    if (!discoveryError) {
-      discoveryError = true;
-      notice();
-    }
+    discoveryError = true;
+    notice();
   } finally {
     setTimeout(refresh, 750);
   }
 }
 refresh();
-
 // Hold the selected request still while Live advances in the background.
 function showInput(turn, i, turnIndex = selected) {
   const step = turn.steps[i], input = step.input;
