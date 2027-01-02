@@ -43,10 +43,10 @@ func (w *Workers) start(tool string) (*child, error) {
 	case Object:
 		python, path = w.SAMPython, w.Model
 	}
-	if python == "" {
-		python = "python3"
+	cmd, err := workerCommand(tool, python, path)
+	if err != nil {
+		return nil, err
 	}
-	cmd := exec.Command(python, "-B", "-u", "-m", "tools.realtime_action.locator", tool, path)
 	cmd.Dir = w.Root
 	cmd.Stderr = w.Stderr
 	in, err := cmd.StdinPipe()

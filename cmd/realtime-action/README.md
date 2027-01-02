@@ -584,20 +584,27 @@ The last command requires adding `locate-vlm` to the default list. The VLM-only 
   the first extreme within half the median object extent, then applies the
   tie-break. Go returns the native box center.
 - Local detectors run lazily over private pipes. Start in the checkout or
-  pass `--locator-root` with its absolute path. Use `--ocr-python` with
-  [PP-OCR dependencies](../../tools/realtime_action/requirements-ppocr.txt)
-  and `--ppocr-bundle` for the pinned files (default
-  `~/.cache/windowsagent/realtime`). Use `--sam-python` with MLX,
-  mlx-vlm SAM 3 support and Transformers on Apple Silicon. Set
-  `--sam-model` to a local BF16 snapshot or install the pinned
-  mlx-community/sam3-bf16 snapshot in the local HF cache.
-- Use `--dino-python` with the [Tiny dependencies](../../tools/realtime_action/requirements-dino.txt)
-  and `--dino-model` with a local Grounding DINO Tiny snapshot. By default
+  pass `--locator-root` with its absolute path. From the checkout root on
+  Apple Silicon, run `go run ./tools/realtime_action/locators` with uv
+  installed. This creates or syncs three private CPython 3.12.11 environments
+  using the [pinned dependencies](../../tools/realtime_action/locators).
+  The runner uses `Tools/realtime-action/cache/locators/{ocr,sam,dino}/bin/python`
+  under the Harness state root. Re-run setup after lock changes or cache removal.
+  Setup accepts `--hf-home /absolute/cache/home` to remember an existing
+  Hugging Face home in each vision environment's private `hf-home` file.
+  An explicit runtime `HF_HOME` takes precedence.
+- `--ocr-python`, `--sam-python` and `--dino-python` override the corresponding
+  environment. Missing managed interpreters fail at first use. The runner
+  never installs packages or selects a global interpreter automatically.
+  Use `--ppocr-bundle` for pinned OCR files (default
+  `~/.cache/windowsagent/realtime`). Set `--sam-model` to a local BF16 snapshot
+  or install the pinned mlx-community/sam3-bf16 snapshot in the local HF cache.
+- Use `--dino-model` with a local Grounding DINO Tiny snapshot. By default
   the worker looks up `IDEA-Research/grounding-dino-tiny` revision
   `a2bb814dd30d776dcf7e30523b00659f4f141c71` in the local HF cache.
   It runs FP32 on Apple MPS with CPU fallback disabled. The journal records
   `model` for the object and `containerModel` for the container.
-  All interpreters default to `python3`. No model downloads occur. Offline profile checks
+  No model downloads occur. Offline profile checks
   do not load detector dependencies.
 - Domain misses discard the proposal and pass the error to the next
   decision. A broken worker is released. The next request for that tool

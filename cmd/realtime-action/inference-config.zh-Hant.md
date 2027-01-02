@@ -38,6 +38,8 @@ episode 明列的 `locators` 會取代預設清單。只接受直接座標時可
 
 `point` 只適用於 ACT。以全圖左上角 (0,0)、右下角 (999,999) 為基準，向右增加 x、向下增加 y。兩軸都必須是 0 到 999 的整數。Go 分別依原生寬高換算，Inspector 在 ACT 回應下顯示原值與像素位置。換算不增加推理請求。任一端參數無效時不派發，下一輪由模型重新選擇。
 
+在 Apple Silicon 安裝 uv 後，從倉庫根目錄執行 `go run ./tools/realtime_action/locators`。PP-OCR、SAM 3、Grounding DINO Tiny 各自使用獨立的 Python 3.12.11 虛擬環境。若模型已在自訂快取目錄，安裝時可加上 `--hf-home /絕對路徑`。可用 `--ocr-python`、`--sam-python`、`--dino-python` 個別覆寫。
+
 文字定位必須提供 8×8 網格的單格 ROI，左上角為 [1,1]。物件定位忽略舊請求中的 `roi`。SAM 3 在全圖搜尋物件。物件定位必須提供非空的 `container`，由 Grounding DINO Tiny 在同一張全圖搜尋容器。可用 `--dino-python` 與 `--dino-model` 指定其 Python 環境與本機模型目錄。Go 保留中心落在最高分容器框內的物件，再按 `relation` 排序。
 
 `relation` 用 `@1` 指定第一順位，`@2` 指定第二順位。例如 `"LEFT@1, BOTTOM@2"` 取最左欄中最下方的物件，`"BOTTOM@1, LEFT@2"` 取最底排中最左方的物件。標記優先於書寫順序。只指定一個方向時可寫 `"RIGHT@1"`。舊版未標記的陣列仍依原順序執行。

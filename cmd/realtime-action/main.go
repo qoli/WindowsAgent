@@ -113,10 +113,10 @@ func load(path string, input bool) (realtime.Config, error) {
 
 func run() (retErr error) {
 	var cfg inferenceConfig
-	ocrPython := flag.String("ocr-python", "python3", "PP-OCR Python executable")
-	dinoPython := flag.String("dino-python", "python3", "PyTorch MPS Grounding DINO Tiny Python executable")
+	ocrPython := flag.String("ocr-python", "", "override managed PP-OCR Python executable")
+	dinoPython := flag.String("dino-python", "", "override managed PyTorch MPS Grounding DINO Tiny Python executable")
 	dinoModel := flag.String("dino-model", "", "local Grounding DINO Tiny snapshot directory")
-	samPython := flag.String("sam-python", "python3", "MLX SAM 3 Python executable")
+	samPython := flag.String("sam-python", "", "override managed MLX SAM 3 Python executable")
 	bundle := flag.String("ppocr-bundle", "", "local PP-OCRv6 small directory")
 	samModel := flag.String("sam-model", "", "local SAM 3 BF16 snapshot directory")
 	root := flag.String("locator-root", "", "checkout root for Python modules (default current directory)")
