@@ -253,6 +253,8 @@ var positionAnchors = map[string][2]float64{
 }
 
 type Result struct {
+	CenterColor       string   `json:"centerColor,omitempty"`
+	ColorRejected     []Box    `json:"colorRejected,omitempty"`
 	SelectedContainer *int     `json:"selectedContainer,omitempty"` // Zero-based index into Containers, set by Go.
 	ContainerModel    string   `json:"containerModel,omitempty"`
 	Containers        []Box    `json:"containers,omitempty"`

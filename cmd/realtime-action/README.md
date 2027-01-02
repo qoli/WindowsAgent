@@ -570,6 +570,14 @@ The last command requires adding `locate-vlm` to the default list. The VLM-only 
 - An object request names the `object` and its required `container`.
   SAM 3 searches for the object. Grounding DINO Tiny locates the container. The two detectors receive
   the same full pinned image through separate workers.
+  For a literal suffix such as `with blue center` (also `centre`, optional
+  article), the SAM worker checks the central half-width and half-height
+  of each box on the pinned image. More than half its pixels must match
+  the named hue (red, yellow, green, cyan, blue or magenta, within 30°
+  exclusive, saturation and value each at least 20%). The journal records
+  `centerColor` and nonempty `colorRejected` alongside unchanged scores for
+  retained boxes. No survivors yields the usual object miss. Other phrases
+  use SAM scores alone.
   Use one shape noun for `container` and the container center's full-frame
   `position` from the following three rows.
 

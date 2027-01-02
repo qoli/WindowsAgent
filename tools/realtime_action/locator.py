@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -42,6 +43,33 @@ class TextDetector:
             return dict(boxes=[], viewports=self.regions, miss=exc.code)
         return dict(boxes=[dict(bounds=match.box.bounds(), score=match.recognition)],
                     viewports=self.regions)
+
+
+def verify_center_color(image, phrase, result):
+    """Check only explicit center descriptions, preserving SAM scores and rejected boxes."""
+    match = re.search(r"\bwith (?:an? )?(red|green|blue|cyan|magenta|yellow) cent(?:er|re)[.]?$",
+                      " ".join(phrase.lower().split()))
+    if not match:
+        return result
+
+    import numpy as np
+
+    color = match[1]
+    # Pillow HSV uses one byte per channel. Compare circular hue on a unit scale.
+    hue = ("red", "yellow", "green", "cyan", "blue", "magenta").index(color) / 6
+    kept, rejected = [], []
+    for box in result["boxes"]:
+        l, t, r, b = box["bounds"]
+        if not (0 <= l < r <= image.width and 0 <= t < b <= image.height):
+            raise ValueError("SAM3_INVALID_DETECTIONS")
+        dx, dy = (r - l) / 4, (b - t) / 4
+        x, y = int(l + dx), int(t + dy)
+        patch = image.crop((x, y, max(x + 1, round(r - dx)), max(y + 1, round(b - dy))))
+        h, s, v = np.asarray(patch.convert("HSV"), dtype=np.float32).transpose(2, 0, 1) / 255
+        delta = np.abs(h - hue)
+        matches = (np.minimum(delta, 1 - delta) < 1 / 12) & (s >= .2) & (v >= .2)
+        (kept if matches.mean() > .5 else rejected).append(box)
+    return dict(result, boxes=kept, centerColor=color, colorRejected=rejected)
 
 
 class ObjectDetector:
@@ -89,7 +117,8 @@ class ObjectDetector:
                 continue
             bounds = rect.clip(0, 1) * ([image.width, image.height] * 2)
             boxes.append(dict(bounds=bounds.tolist(), score=float(score)))
-        return dict(boxes=boxes, viewports=[[0, 0, image.width, image.height]])
+        result = dict(boxes=boxes, viewports=[[0, 0, image.width, image.height]])
+        return verify_center_color(image, request["object"], result)
 
 
 class ContainerDetector:
